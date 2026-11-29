@@ -16,7 +16,18 @@ sentence beside it.
 - A lookup by name takes the whole name or the name before its unit address. `b"serial"` no
   longer names `serial-bus`, and an empty name names no node. A caller that passed `b"x@"` passes
   `b"x"`.
-- `node_properties` refuses a full output slice with `TooManyRegions`, as the region lookups do.
+- `node_properties` refuses a full output slice with `BufferTooSmall`, as the region lookups do.
+- `Error` is a struct of a kind and a byte offset. `Error::kind` returns an `ErrorKind`, which holds
+  the variants `Error` held, and `Error::offset` returns where in the blob the walk stopped. A
+  caller that matched `Err(Error::Truncated)` matches `err.kind()` against
+  `ErrorKind::Truncated`. `Error` displays its kind and its offset.
+- `TooManyRegions` is now `BufferTooSmall`, the name of a full output slice for all six lookups
+  that fill one, `node_properties` among them.
+- The variants with a value name it: `BadMagic { found }`, `BadToken { token }`,
+  `UnsupportedVersion { last_compatible_version }` and `TooLarge { total_size_bytes }`. Each is
+  `#[non_exhaustive]`, so a pattern ends in `..`.
+- `Error` and `ErrorKind` are `Clone`, `Copy`, `PartialEq`, `Eq` and `Hash`, and each message is
+  lower case with no closing period.
 - `root`, `nodes` and `find_node` hand out a `Node`, which walks its `children` and `properties`
   and reads one `property`, so a caller can visit the whole tree.
 - `Region` is `#[non_exhaustive]`, gains `Region::new`, `Default`, `PartialOrd`, `Ord` and `Hash`,

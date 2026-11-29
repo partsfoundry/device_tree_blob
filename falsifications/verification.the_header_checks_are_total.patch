@@ -11,12 +11,12 @@ Expected to fail: the bounds check on `&bytes[..total]`, for any buffer whose he
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -239,7 +239,7 @@
+@@ -325,7 +325,7 @@
          }
  
-         let total = be32(bytes, 4)? as usize;
+         let total = header_field(bytes, 4)? as usize;
 -        if bytes.len() < total || total < HEADER_BYTES {
 +        if total < HEADER_BYTES {
-             return Err(Error::Truncated);
+             return Err(Error::new(ErrorKind::Truncated, 4));
          }
  

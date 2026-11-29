@@ -10,12 +10,12 @@ Kani picks near `usize::MAX`.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -150,7 +150,7 @@
+@@ -148,7 +148,7 @@
  }
  
- fn be64(bytes: &[u8], at: usize) -> Result<u64, Error> {
--    let end = at.checked_add(8).ok_or(Error::Truncated)?;
+ fn be64(bytes: &[u8], at: usize) -> Result<u64, ErrorKind> {
+-    let end = at.checked_add(8).ok_or(ErrorKind::Truncated)?;
 +    let end = at + 8;
-     let slice = bytes.get(at..end).ok_or(Error::Truncated)?;
+     let slice = bytes.get(at..end).ok_or(ErrorKind::Truncated)?;
      Ok(u64::from_be_bytes(slice.try_into().unwrap()))
  }

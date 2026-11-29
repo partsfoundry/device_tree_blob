@@ -1,6 +1,6 @@
 //! The crate's common traits and its `Debug` output, read on the fixtures.
 
-use device_tree_blob::{DeviceTreeBlob, Error, Region};
+use device_tree_blob::{DeviceTreeBlob, Error, ErrorKind, Region};
 use std::collections::HashSet;
 
 const RISCV: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
@@ -78,8 +78,12 @@ fn regions_sort_by_start_then_size_and_hash() {
     assert_eq!(set.len(), 3);
     assert_eq!(Region::default(), Region::new(0, 0));
 
-    let errors: HashSet<Error> = [Error::Truncated, Error::Truncated, Error::BadValue]
-        .into_iter()
-        .collect();
+    // An error is a plain value: copied, compared and hashed, as is its kind.
+    let magic = DeviceTreeBlob::from_bytes(&[0; 8]).unwrap_err();
+    let short = DeviceTreeBlob::from_bytes(&[0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0, 64]).unwrap_err();
+    let errors: HashSet<Error> = [magic, magic, short].into_iter().collect();
     assert_eq!(errors.len(), 2);
+    let kinds: HashSet<ErrorKind> = errors.iter().map(|error| error.kind()).collect();
+    assert_eq!(kinds.len(), 2);
+    assert!(kinds.contains(&ErrorKind::Truncated));
 }

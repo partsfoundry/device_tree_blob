@@ -10,12 +10,12 @@ sum passes `usize::MAX`.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1225,7 +1225,7 @@
+@@ -1931,7 +1931,7 @@
  /// Where the token after `n` bytes of padded data at `at` starts, or `Truncated` when the sum wraps.
- fn skip_padded(at: usize, n: usize) -> Result<usize, Error> {
+ fn skip_padded(at: usize, n: usize) -> Result<usize, ErrorKind> {
      align4(n)
 -        .and_then(|padded| at.checked_add(padded))
 +        .map(|padded| at.wrapping_add(padded))
-         .ok_or(Error::Truncated)
+         .ok_or(ErrorKind::Truncated)
  }
  

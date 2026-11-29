@@ -57,7 +57,11 @@ A few behaviors a stranger may not expect:
 - Every lookup walks the structure block from its first token and holds nothing between calls.
 - Output goes into a caller's `&mut [Region]` (or, for `node_properties`, a slice of values) and
   the count comes back, because the crate has no allocator. A slice too short is
-  `Error::TooManyRegions` for all six, never a silent truncation.
+  `ErrorKind::BufferTooSmall` for all six, never a silent truncation.
+- An `Error` carries the kind of fault, `Error::kind`, and the byte offset into the blob where the
+  walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
+  the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
+  `#[non_exhaustive]`, so a match needs a wildcard arm and `..` in each pattern with fields.
 - Cell widths come from the nearest ancestor that declares them, as Linux does, and not from the
   specification's default of 2 and 1. A reader that follows the specification returns a different
   region for a tree that is silent.
@@ -67,8 +71,8 @@ A few behaviors a stranger may not expect:
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
   length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB.
-- A tree nested deeper than `MAXIMUM_DEPTH` (64) is refused with `Error::TooDeep`, and a `reg`
-  under more than `MAXIMUM_CELLS` (4) cells is `Error::BadValue`.
+- A tree nested deeper than `MAXIMUM_DEPTH` (64) is refused with `ErrorKind::TooDeep`, and a
+  `reg` under more than `MAXIMUM_CELLS` (4) cells is `ErrorKind::BadValue`.
 
 ## What the proofs cover
 

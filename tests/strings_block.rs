@@ -5,7 +5,7 @@
 //! name offset, or a name's end, outside that block, and check the parser refuses each one when
 //! the tree is built.
 
-use device_tree_blob::{DeviceTreeBlob, Error};
+use device_tree_blob::{DeviceTreeBlob, ErrorKind};
 
 /// The header word `size_dt_strings`, at byte 32.
 const STRINGS_SIZE_FIELD_OFFSET_BYTES: usize = 32;
@@ -113,8 +113,10 @@ fn one_property(strings: &[u8], name_offset: u32) -> Vec<u8> {
 fn a_property_name_without_a_terminator_inside_the_strings_block_is_refused() {
     let blob = one_property(b"abc", 0);
     assert_eq!(
-        DeviceTreeBlob::from_bytes(&blob).err(),
-        Some(Error::BadValue)
+        DeviceTreeBlob::from_bytes(&blob)
+            .err()
+            .map(|error| error.kind()),
+        Some(ErrorKind::BadValue)
     );
 }
 
@@ -125,14 +127,19 @@ fn a_property_name_without_a_terminator_inside_the_strings_block_is_refused() {
 fn a_property_name_offset_past_the_strings_block_is_refused() {
     let at = |name_offset: u32| {
         let blob = one_property(b"ab\0", name_offset);
-        let tree = DeviceTreeBlob::from_bytes(&blob)?;
+        let tree = DeviceTreeBlob::from_bytes(&blob).map_err(|error| error.kind())?;
         tree.node_property(b"chosen", b"b")
             .map(|value| value.is_some())
+            .map_err(|error| error.kind())
     };
     assert_eq!(at(1), Ok(true), "the name at offset 1 is `b`");
     assert_eq!(at(2), Ok(false), "the last byte is the empty name");
-    assert_eq!(at(3), Err(Error::Truncated), "one past the block");
-    assert_eq!(at(u32::MAX), Err(Error::Truncated), "far past the block");
+    assert_eq!(at(3), Err(ErrorKind::Truncated), "one past the block");
+    assert_eq!(
+        at(u32::MAX),
+        Err(ErrorKind::Truncated),
+        "far past the block"
+    );
 }
 
 /// **The search for a property name's terminator stops at the end of the strings block.** The
@@ -165,8 +172,10 @@ fn the_property_name_search_stops_at_the_end_of_the_strings_block() {
 
     let short = patched(&whole, STRINGS_SIZE_FIELD_OFFSET_BYTES, 1);
     assert_eq!(
-        DeviceTreeBlob::from_bytes(&short).err(),
-        Some(Error::BadValue)
+        DeviceTreeBlob::from_bytes(&short)
+            .err()
+            .map(|error| error.kind()),
+        Some(ErrorKind::BadValue)
     );
 
     // The strings block reaching exactly to the blob's end is accepted; one byte further is not,
@@ -178,12 +187,14 @@ fn the_property_name_search_stops_at_the_end_of_the_strings_block() {
     );
     assert_eq!(
         DeviceTreeBlob::from_bytes(&patched(&whole, STRINGS_SIZE_FIELD_OFFSET_BYTES, exact + 1))
-            .err(),
-        Some(Error::Truncated)
+            .err()
+            .map(|error| error.kind()),
+        Some(ErrorKind::Truncated)
     );
     assert_eq!(
         DeviceTreeBlob::from_bytes(&patched(&whole, STRINGS_SIZE_FIELD_OFFSET_BYTES, u32::MAX))
-            .err(),
-        Some(Error::Truncated)
+            .err()
+            .map(|error| error.kind()),
+        Some(ErrorKind::Truncated)
     );
 }

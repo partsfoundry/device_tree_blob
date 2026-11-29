@@ -12,12 +12,12 @@ arm, for any value of three or more cells with a nonzero cell above the low two.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1198,9 +1198,6 @@
+@@ -1904,9 +1904,6 @@
      let mut number = 0u64;
      let (whole, _) = value.as_chunks::<4>();
      for cell in whole {
 -        if number >> 32 != 0 {
--            return Err(Error::BadValue);
+-            return Err(ErrorKind::BadValue);
 -        }
          // An add, not an or: the shift leaves the low 32 bits zero, so the two agree, and an add
          // has no twin (`^` reads the same as `|` here) for a mutation run to report as alive.

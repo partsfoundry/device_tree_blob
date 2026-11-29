@@ -92,7 +92,7 @@ fn cells_refuses_a_value_wider_than_64_bits() {
             assert_eq!(number, expected);
         }
         Err(error) => {
-            assert_eq!(error, Error::BadValue);
+            assert_eq!(error, ErrorKind::BadValue);
             assert!(value[..low].iter().any(|&byte| byte != 0));
         }
     }
@@ -112,7 +112,7 @@ fn decode_regions_stays_inside_its_output() {
         start: 0,
         size_bytes: 0,
     }; 2];
-    if let Ok(found) = decode_regions(&bytes[..length], kani::any(), kani::any(), &mut out) {
+    if let Ok(found) = decode_regions(&bytes[..length], 0, kani::any(), kani::any(), &mut out) {
         assert!(found <= out.len());
     }
 }
