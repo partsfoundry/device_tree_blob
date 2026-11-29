@@ -400,11 +400,14 @@ impl<'a> DeviceTreeBlob<'a> {
     /// entry past the blob's end ([`ErrorKind::Truncated`]) and one that wraps
     /// ([`ErrorKind::RegionOverflow`]).
     fn check_reservations(&self) -> Result<(), Error> {
-        let mut at = self.reservations_offset;
-        while self.reservation(at)?.is_some() {
-            at += 16;
+        // The walk stops at the blob's end even if every read there succeeded, so it ends however
+        // the entries read. An entry that starts there is refused as `reservation` would refuse it.
+        for at in (self.reservations_offset..self.bytes.len()).step_by(16) {
+            if self.reservation(at)?.is_none() {
+                return Ok(());
+            }
         }
-        Ok(())
+        Err(Error::new(ErrorKind::Truncated, self.bytes.len()))
     }
 
     /// The memory reservation entry at `at`: its region, or `None` for the all-zero entry that
