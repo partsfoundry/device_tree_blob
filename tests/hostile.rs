@@ -1566,6 +1566,60 @@ fn a_refusal_names_the_byte_offset_where_the_walk_stopped() {
         (error.kind(), error.offset()),
         (ErrorKind::BufferTooSmall, second_at)
     );
+
+    // A `reg` of two pairs whose second wraps is refused at the second pair, not the first.
+    let pairs = [reg64(0x1000, 0x1000), reg64(u64::MAX, u64::MAX)].concat();
+    let mut b = Blob::new();
+    b.begin_node(b"");
+    b.prop(b"#address-cells", &2u32.to_be_bytes());
+    b.prop(b"#size-cells", &2u32.to_be_bytes());
+    b.begin_node(b"memory@0");
+    b.prop(b"reg", &pairs);
+    b.end_node();
+    b.end_node();
+    let blob = b.finish();
+    let value_at = blob
+        .windows(pairs.len())
+        .position(|window| window == pairs)
+        .unwrap();
+    let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let mut out = [Region::default(); 4];
+    let error = dt.memory_regions(&mut out).unwrap_err();
+    assert_eq!(
+        (error.kind(), error.offset()),
+        (ErrorKind::RegionOverflow, value_at + 16)
+    );
+}
+
+/// The header and property bounds, met exactly, with the offset each refusal names. A `totalsize`
+/// below the header is refused at that field, and one equal to it gets past the field to be
+/// refused further on. A property value that ends exactly at the end of the structure block fits,
+/// so the walk is refused where the next token would start, not at the property.
+#[test]
+fn a_refusal_at_an_exact_bound_names_the_next_place() {
+    let blob = minimal_tree();
+    let blocks_at = |blob: &[u8], at: u32| {
+        let mut blob = blob.to_vec();
+        for off in [8, 12, 16] {
+            blob = patched(&blob, off, at);
+        }
+        blob
+    };
+
+    let short = blocks_at(&patched(&blob, 4, 39), 0);
+    assert_eq!(refused_at(&short), Some((ErrorKind::Truncated, 4)));
+    let bare = patched(&blocks_at(&patched(&blob, 4, 40), 8), 36, 0);
+    assert!(matches!(refused_at(&bare), Some((_, offset)) if offset != 4));
+
+    // The structure block ends with END_NODE and END; cutting both off leaves the last property's
+    // value ending exactly at the block's end.
+    let word = |at: usize| u32::from_be_bytes(blob[at..at + 4].try_into().unwrap()) as usize;
+    let cut = word(36) - 8;
+    let cut_blob = patched(&blob, 36, cut as u32);
+    assert_eq!(
+        refused_at(&cut_blob),
+        Some((ErrorKind::Truncated, word(8) + cut))
+    );
 }
 
 /// The structure block's declared size is honored: a size that runs past the blob is refused when
