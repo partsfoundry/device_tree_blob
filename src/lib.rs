@@ -596,7 +596,7 @@ impl<'a> DeviceTreeBlob<'a> {
         let mut named_memory = false;
         let mut typed_memory = false;
         let mut available = true;
-        let mut register_value: Option<(&[u8], usize)> = None;
+        let mut register_value: Option<&[u8]> = None;
         let mut tokens = self.tokens();
 
         while let Some((depth, token)) = tokens.step()? {
@@ -613,8 +613,9 @@ impl<'a> DeviceTreeBlob<'a> {
                     if depth == 2
                         && (named_memory || typed_memory)
                         && available
-                        && let Some((value, value_at)) = register_value
+                        && let Some(value) = register_value
                     {
+                        let value_at = self.offset_of(value);
                         let remaining = out
                             .get_mut(found..)
                             .ok_or(Error::new(ErrorKind::BufferTooSmall, value_at))?;
@@ -627,11 +628,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         )?;
                     }
                 }
-                Token::Property {
-                    name,
-                    value,
-                    value_at,
-                } => {
+                Token::Property { name, value } => {
                     // The root's cell counts. A node's properties precede its children, so by the
                     // time a memory node closes these are the root's.
                     if depth == 1 {
@@ -639,7 +636,7 @@ impl<'a> DeviceTreeBlob<'a> {
                     }
                     if depth == 2 {
                         if name.is(b"reg") {
-                            register_value = Some((value, value_at));
+                            register_value = Some(value);
                         } else if name.is(b"device_type") {
                             typed_memory = value == b"memory\0";
                         } else if name.is(b"status") {
@@ -722,11 +719,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(0);
                     }
                 }
-                Token::Property {
-                    name,
-                    value,
-                    value_at,
-                } => {
+                Token::Property { name, value } => {
                     declare_cells(
                         name,
                         value,
@@ -737,7 +730,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         // A node's own `reg` uses its parent's cells, one level up.
                         return decode_regions(
                             value,
-                            value_at,
+                            self.offset_of(value),
                             bus_address_cells[depth - 1],
                             bus_size_cells[depth - 1],
                             out,
@@ -793,7 +786,7 @@ impl<'a> DeviceTreeBlob<'a> {
         let mut bus_size_cells = [1u32; DEPTH_SLOTS];
         // Per open node: its `reg` value and where it starts, with the parent's cell counts it
         // decodes with, and whether its `compatible` named the device being looked for.
-        let mut register_values = [None::<(&'a [u8], usize, u32, u32)>; DEPTH_SLOTS];
+        let mut register_values = [None::<(&'a [u8], u32, u32)>; DEPTH_SLOTS];
         let mut matched = [false; DEPTH_SLOTS];
         let mut tokens = self.tokens();
 
@@ -810,8 +803,8 @@ impl<'a> DeviceTreeBlob<'a> {
                     // would have no parent to decode against.
                     if depth >= 2 && matched[depth] {
                         return match register_values[depth] {
-                            Some((value, value_at, address, size)) => {
-                                decode_regions(value, value_at, address, size, out)
+                            Some((value, address, size)) => {
+                                decode_regions(value, self.offset_of(value), address, size, out)
                             }
                             // Compatible but no `reg`: the device exists and has no register block
                             // to name. Zero regions, not an error.
@@ -819,11 +812,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         };
                     }
                 }
-                Token::Property {
-                    name,
-                    value,
-                    value_at,
-                } => {
+                Token::Property { name, value } => {
                     declare_cells(
                         name,
                         value,
@@ -833,7 +822,6 @@ impl<'a> DeviceTreeBlob<'a> {
                     if depth >= 2 && name.is(b"reg") {
                         register_values[depth] = Some((
                             value,
-                            value_at,
                             bus_address_cells[depth - 1],
                             bus_size_cells[depth - 1],
                         ));
@@ -1327,17 +1315,14 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(found);
                     }
                 }
-                Token::Property {
-                    name,
-                    value,
-                    value_at,
-                } => {
+                Token::Property { name, value } => {
                     // The root's cell counts are the defaults for the reserved-memory children,
                     // and the node may declare its own.
                     if depth == 1 || (depth == 2 && in_reserved_memory) {
                         declare_cells(name, value, &mut bus_address_cells, &mut bus_size_cells);
                     }
                     if depth == 3 && in_reserved_memory && name.is(b"reg") {
+                        let value_at = self.offset_of(value);
                         let remaining = out
                             .get_mut(found..)
                             .ok_or(Error::new(ErrorKind::BufferTooSmall, value_at))?;
@@ -1403,16 +1388,12 @@ impl<'a> DeviceTreeBlob<'a> {
                         in_chosen = false;
                     }
                 }
-                Token::Property {
-                    name,
-                    value,
-                    value_at,
-                } => {
+                Token::Property { name, value } => {
                     if depth == 2 && in_chosen {
                         if name.is(b"linux,initrd-start") {
-                            start = Some(integer(value, value_at)?);
+                            start = Some(integer(value, self.offset_of(value))?);
                         } else if name.is(b"linux,initrd-end") {
-                            end = Some(integer(value, value_at)?);
+                            end = Some(integer(value, self.offset_of(value))?);
                         }
                     }
                 }
@@ -1587,6 +1568,13 @@ impl<'a> DeviceTreeBlob<'a> {
         Some(node)
     }
 
+    /// Where `value`, a property value the walk handed out, starts in the blob. The value is a
+    /// slice of `structure`, which starts at the blob's first byte, so the distance between the two
+    /// addresses is the offset. The walk hands out values without it, since only a refusal reads it.
+    fn offset_of(&self, value: &[u8]) -> usize {
+        value.as_ptr() as usize - self.structure.as_ptr() as usize
+    }
+
     /// A walk over the structure block's tokens, from its first.
     fn tokens(&self) -> Tokens<'a> {
         Tokens {
@@ -1669,11 +1657,10 @@ enum Token<'a> {
     /// The node open at this depth closes.
     EndNode,
     /// A property of the node open at this depth: where its name starts in the strings block, and
-    /// its value, which lies inside the structure block at `value_at`.
+    /// its value, a slice of the structure block ([`DeviceTreeBlob::offset_of`] says where).
     Property {
         name: PropertyName<'a>,
         value: &'a [u8],
-        value_at: usize,
     },
 }
 
@@ -1727,56 +1714,52 @@ struct Tokens<'a> {
 impl<'a> Tokens<'a> {
     /// The next token, with the depth of the node it belongs to; `Ok(None)` at `FDT_END`.
     ///
-    /// A refusal carries the offset of the token it refused: [`token_at`](Self::token_at) as the
-    /// walk leaves it.
+    /// A refusal carries the offset of the token it refused, and each token read records where it
+    /// starts in [`token_at`](Self::token_at), so an `FDT_NOP` it skips is never the one blamed.
+    /// The error is built here, at each refusal, rather than by converting every result on the way
+    /// out: that conversion copied each token handed out and made the walk about a fifth slower.
     fn step(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
-        let result = self.next_token();
-        result.at_offset(self.token_at)
-    }
-
-    /// [`step`](Self::step) without the offset: each token read records where it starts in
-    /// `token_at`, so an `FDT_NOP` it skips is never the one blamed.
-    fn next_token(&mut self) -> Result<Option<(usize, Token<'a>)>, ErrorKind> {
         loop {
-            self.token_at = self.at;
-            let token = be32(self.tree.structure, self.at)?;
+            let token_at = self.at;
+            self.token_at = token_at;
+            let token = be32(self.tree.structure, self.at).at_offset(token_at)?;
             // `be32` succeeded, so four bytes lay inside the block at `at`, and this cannot wrap.
             self.at += 4;
             match token {
                 FDT_BEGIN_NODE => {
-                    let name = self.tree.node_name(self.at)?;
-                    self.at = skip_name(self.at, name)?;
+                    let name = self.tree.node_name(self.at).at_offset(token_at)?;
+                    self.at = skip_name(self.at, name).at_offset(token_at)?;
                     if self.depth == MAXIMUM_DEPTH {
-                        return Err(ErrorKind::TooDeep);
+                        return Err(Error::new(ErrorKind::TooDeep, token_at));
                     }
                     self.depth += 1;
                     return Ok(Some((self.depth, Token::BeginNode { name })));
                 }
                 FDT_END_NODE => {
                     let depth = self.depth;
-                    self.depth = depth.checked_sub(1).ok_or(ErrorKind::BadStructure)?;
+                    self.depth = depth
+                        .checked_sub(1)
+                        .ok_or(Error::new(ErrorKind::BadStructure, token_at))?;
                     return Ok(Some((depth, Token::EndNode)));
                 }
                 FDT_PROP => {
-                    let header = self.tree.property_header(self.at)?;
+                    let header = self.tree.property_header(self.at).at_offset(token_at)?;
                     self.at = header.next;
-                    let name = self.tree.property_name(header.name_offset)?;
+                    let name = self
+                        .tree
+                        .property_name(header.name_offset)
+                        .at_offset(token_at)?;
                     // `property_header` checked the value lies inside the structure block.
                     let value = &self.tree.structure
                         [header.value_at..header.value_at + header.length_bytes];
-                    return Ok(Some((
-                        self.depth,
-                        Token::Property {
-                            name,
-                            value,
-                            value_at: header.value_at,
-                        },
-                    )));
+                    return Ok(Some((self.depth, Token::Property { name, value })));
                 }
                 FDT_NOP => {}
                 FDT_END if self.depth == 0 => return Ok(None),
-                FDT_END => return Err(ErrorKind::BadStructure),
-                other => return Err(ErrorKind::BadToken { token: other }),
+                FDT_END => return Err(Error::new(ErrorKind::BadStructure, token_at)),
+                other => {
+                    return Err(Error::new(ErrorKind::BadToken { token: other }, token_at));
+                }
             }
         }
     }

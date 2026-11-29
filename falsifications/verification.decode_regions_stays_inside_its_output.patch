@@ -11,7 +11,7 @@ under one-cell addresses and sizes (24 bytes, two slots).
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1886,8 +1886,7 @@
+@@ -1869,8 +1869,7 @@
              return Err(Error::new(ErrorKind::RegionOverflow, pair_at));
          }
  
