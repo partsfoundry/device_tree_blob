@@ -134,6 +134,50 @@ fn the_header_checks_are_total() {
     }
 }
 
+/// Falsification: replayable `falsifications/verification.a_header_refusal_names_a_header_field.patch`
+/// **A header refusal names a header field.** For any buffer of up to 48 bytes, an error from the
+/// header checks of `from_bytes` carries the offset of one of the header's 4-byte fields, so a
+/// caller reading the offset of a bad header is pointed at the field to blame and never past the
+/// header.
+#[kani::proof]
+fn a_header_refusal_names_a_header_field() {
+    let bytes: [u8; 48] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    if let Err(error) = DeviceTreeBlob::from_header(&bytes[..length]) {
+        assert!(error.offset() < HEADER_BYTES);
+        assert!(error.offset().is_multiple_of(4));
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_token_refusal_names_its_token.patch`
+/// **A refusal of the token walk names the token it refused.** Over the blobs of the next
+/// harness, an error from any of three steps carries the offset where the refused token starts,
+/// which the walk records in `token_at` and which lies at or after where the step began, so an
+/// `FDT_NOP` the step skipped is never the one blamed.
+#[kani::proof]
+#[kani::unwind(17)]
+fn a_token_refusal_names_its_token() {
+    let bytes: [u8; 56] = kani::any();
+    let Ok(tree) = DeviceTreeBlob::from_header(&bytes) else {
+        return;
+    };
+    kani::assume(tree.structure_offset == HEADER_BYTES && tree.strings_offset >= HEADER_BYTES);
+    let mut tokens = tree.tokens();
+    for _ in 0..3 {
+        let before = tokens.at;
+        match tokens.step() {
+            Ok(Some(_)) => {}
+            Ok(None) => return,
+            Err(error) => {
+                assert_eq!(error.offset(), tokens.token_at);
+                assert!(error.offset() >= before);
+                return;
+            }
+        }
+    }
+}
+
 /// Falsification: replayable `falsifications/verification.a_token_step_is_total_and_moves_forward.patch`
 /// **One step of the token walk is total, moves forward, and keeps the depth in bounds.** Over
 /// any 56-byte blob whose header `from_bytes` accepts and whose structure and strings blocks

@@ -27,7 +27,8 @@ sentence beside it.
   `UnsupportedVersion { last_compatible_version }` and `TooLarge { total_size_bytes }`. Each is
   `#[non_exhaustive]`, so a pattern ends in `..`.
 - `Error` and `ErrorKind` are `Clone`, `Copy`, `PartialEq`, `Eq` and `Hash`, and each message is
-  lower case with no closing period.
+  lower case with no closing period. `BadStructure` reads "device tree structure is not one tree",
+  since it covers a missing or second root and a misplaced property as well as unbalanced nodes.
 - `root`, `nodes` and `find_node` hand out a `Node`, which walks its `children` and `properties`
   and reads one `property`, so a caller can visit the whole tree.
 - `Region` is `#[non_exhaustive]`, gains `Region::new`, `Default`, `PartialOrd`, `Ord` and `Hash`,

@@ -1,0 +1,22 @@
+Falsifies `device_tree_blob::verification::a_header_refusal_names_a_header_field`.
+
+The defect: a strings block that runs past the blob is refused at the offset where the block
+starts, not at the header field that gives its size. The kind is still `Truncated` and the offset
+still names a place in the blob, so the refusal reads as located; but it points a firmware author
+at the block rather than at the field that claims too many bytes.
+
+Expected to fail: the assertion that the offset lies inside the header, for any header whose
+strings block starts past the header and runs past the blob.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -365,7 +365,7 @@
+         let strings_end = strings_offset
+             .checked_add(header_field(bytes, 32)? as usize)
+             .filter(|&end| end <= total)
+-            .ok_or(Error::new(ErrorKind::Truncated, 32))?;
++            .ok_or(Error::new(ErrorKind::Truncated, strings_offset))?;
+         let reservations_offset = header_field(bytes, 16)? as usize;
+ 
+         // Each block starts inside the blob, refused at the field that places it.

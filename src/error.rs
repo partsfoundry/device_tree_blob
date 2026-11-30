@@ -179,7 +179,7 @@ impl core::fmt::Display for ErrorKind {
                 write!(formatter, "unknown device tree token {token:#x}")
             }
             ErrorKind::BufferTooSmall => formatter.write_str("output slice too small"),
-            ErrorKind::BadStructure => formatter.write_str("device tree nodes do not balance"),
+            ErrorKind::BadStructure => formatter.write_str("device tree structure is not one tree"),
             ErrorKind::TooDeep => formatter.write_str("device tree nests deeper than the maximum"),
             ErrorKind::TooLarge { total_size_bytes } => write!(
                 formatter,
@@ -245,6 +245,7 @@ mod tests {
         assert_eq!(shown[1], "unsupported device tree version 18");
         assert_eq!(shown[4], "unknown device tree token 0x7");
         assert_eq!(shown[5], "output slice too small");
+        assert_eq!(shown[6], "device tree structure is not one tree");
         assert_eq!(
             shown[8],
             "device tree claims 3145728 bytes, above the ceiling"
