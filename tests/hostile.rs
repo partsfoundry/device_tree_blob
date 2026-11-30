@@ -7,7 +7,7 @@
 //! testing. They run on the host in milliseconds, so inputs that cost real time to find cost
 //! nothing to keep.
 
-use device_tree_blob::{DeviceTreeBlob, Error, MAXIMUM_DEPTH, Region};
+use device_tree_blob::{DeviceTreeBlob, Error, ErrorKind, MAXIMUM_DEPTH, Region};
 
 /// Enough of a device tree to reach the structure block, built from parts.
 ///
@@ -111,9 +111,18 @@ impl Blob {
     }
 }
 
-/// What `from_bytes` refuses the blob with, or `None` when it accepts it.
-fn refused(blob: &[u8]) -> Option<Error> {
-    DeviceTreeBlob::from_bytes(blob).err()
+/// What kind of fault `from_bytes` refuses the blob with, or `None` when it accepts it.
+fn refused(blob: &[u8]) -> Option<ErrorKind> {
+    DeviceTreeBlob::from_bytes(blob)
+        .err()
+        .map(|error| error.kind())
+}
+
+/// Where `from_bytes` refuses the blob: the kind of fault and its byte offset.
+fn refused_at(blob: &[u8]) -> Option<(ErrorKind, usize)> {
+    DeviceTreeBlob::from_bytes(blob)
+        .err()
+        .map(|error| (error.kind(), error.offset()))
 }
 
 /// Two big-endian 64-bit cells: the `#address-cells = 2, #size-cells = 2` layout every 64-bit board
@@ -172,7 +181,7 @@ fn a_node_at_the_deepest_depth_is_found_and_one_deeper_is_refused() {
     }
 
     let blob = nested(MAXIMUM_DEPTH + 1);
-    assert_eq!(refused(&blob), Some(Error::TooDeep));
+    assert_eq!(refused(&blob), Some(ErrorKind::TooDeep));
 }
 
 /// **A `reg` pair whose `start + size` wraps is refused, not passed out.**
@@ -195,8 +204,8 @@ fn a_memory_region_that_wraps_around_is_refused() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let mut out = [Region::default(); 4];
     assert_eq!(
-        tree.memory_regions(&mut out),
-        Err(Error::RegionOverflow),
+        tree.memory_regions(&mut out).map_err(|error| error.kind()),
+        Err(ErrorKind::RegionOverflow),
         "a region past the top of the address space is not a region"
     );
 }
@@ -263,32 +272,26 @@ fn the_header_boundaries_are_exact() {
         "the blob ends where its header says"
     );
     assert_eq!(
-        DeviceTreeBlob::from_bytes(&blob[..total - 1]).err(),
-        Some(Error::Truncated),
+        refused(&blob[..total - 1]),
+        Some(ErrorKind::Truncated),
         "one byte short of totalsize"
     );
 
     // last_comp_version 17 is the newest we accept, and 18 is refused as itself.
     assert!(DeviceTreeBlob::from_bytes(&patched(&blob, 24, 17)).is_ok());
-    assert_eq!(
-        DeviceTreeBlob::from_bytes(&patched(&blob, 24, 18)).err(),
-        Some(Error::UnsupportedVersion(18)),
-    );
+    assert!(matches!(
+        refused(&patched(&blob, 24, 18)),
+        Some(ErrorKind::UnsupportedVersion {
+            last_compatible_version: 18,
+            ..
+        }),
+    ));
 
     // Each block offset alone can be the thing that is out of bounds.
     let t = total as u32;
-    assert_eq!(
-        DeviceTreeBlob::from_bytes(&patched(&blob, 8, t)).err(),
-        Some(Error::Truncated)
-    );
-    assert_eq!(
-        DeviceTreeBlob::from_bytes(&patched(&blob, 12, t)).err(),
-        Some(Error::Truncated)
-    );
-    assert_eq!(
-        DeviceTreeBlob::from_bytes(&patched(&blob, 16, t)).err(),
-        Some(Error::Truncated)
-    );
+    assert_eq!(refused(&patched(&blob, 8, t)), Some(ErrorKind::Truncated));
+    assert_eq!(refused(&patched(&blob, 12, t)), Some(ErrorKind::Truncated));
+    assert_eq!(refused(&patched(&blob, 16, t)), Some(ErrorKind::Truncated));
 }
 
 /// The reservation block, with entries in it. The fixtures' is empty, so `memory_reservations` could
@@ -321,11 +324,11 @@ fn reservations_are_read_entry_by_entry() {
         b.finish_with_reservations(entries)
     };
     let blob = reservations(&[(0x1000, 0x1000), (u64::MAX - 0xfff, 0x1000)]);
-    assert_eq!(refused(&blob), Some(Error::RegionOverflow));
+    assert_eq!(refused(&blob), Some(ErrorKind::RegionOverflow));
     // An entry with no size is not the terminator, so the walk that judges the block when the
     // tree is built reads on past it to the entry that wraps.
     let blob = reservations(&[(0x2000, 0), (u64::MAX - 0xfff, 0x1000)]);
-    assert_eq!(refused(&blob), Some(Error::RegionOverflow));
+    assert_eq!(refused(&blob), Some(ErrorKind::RegionOverflow));
     let blob = reservations(&[(u64::MAX - 0x1000, 0x1000)]);
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
     assert_eq!(dt.memory_reservations(&mut out), Ok(1));
@@ -438,7 +441,7 @@ fn a_property_after_a_child_is_refused() {
     b.prop(b"reg", &reg64(0xAB00, 0x40));
     b.end_node();
     b.end_node();
-    assert_eq!(refused(&b.finish()), Some(Error::BadStructure));
+    assert_eq!(refused(&b.finish()), Some(ErrorKind::BadStructure));
 
     // The same property before the child is accepted and answers for the node, and the child's
     // own `reg` is never read as the parent's.
@@ -715,10 +718,7 @@ fn totalsize_meets_the_header_length_exactly() {
     for off in [8, 12, 16] {
         short = patched(&short, off, 0);
     }
-    assert_eq!(
-        DeviceTreeBlob::from_bytes(&short).err(),
-        Some(Error::Truncated)
-    );
+    assert_eq!(refused(&short), Some(ErrorKind::Truncated));
 
     let mut bare = patched(&blob, 4, 40);
     for off in [8, 12, 16] {
@@ -726,7 +726,7 @@ fn totalsize_meets_the_header_length_exactly() {
     }
     // No structure block either, so the size the header declares for it agrees with the total.
     let bare = patched(&bare, 36, 0);
-    assert_eq!(refused(&bare), Some(Error::Truncated));
+    assert_eq!(refused(&bare), Some(ErrorKind::Truncated));
 }
 
 /// The root cannot be a device for the name walker either (`compatible_respects_the_root...`
@@ -794,7 +794,7 @@ fn a_reg_before_the_root_is_refused() {
     b.prop(b"reg", &reg64(0x1000, 0x100));
     b.begin_node(b"");
     b.end_node();
-    assert_eq!(refused(&b.finish()), Some(Error::BadStructure));
+    assert_eq!(refused(&b.finish()), Some(ErrorKind::BadStructure));
 }
 
 /// The prop walker's target may only be a matched node: not the root, which is what `||` in the
@@ -985,7 +985,7 @@ fn every_walker_answers_at_the_deepest_depth_and_refuses_one_deeper() {
         Ok(Some(frequency))
     );
 
-    assert_eq!(refused(&tree(MAXIMUM_DEPTH + 1)), Some(Error::TooDeep));
+    assert_eq!(refused(&tree(MAXIMUM_DEPTH + 1)), Some(ErrorKind::TooDeep));
 }
 
 /// **A tree whose nesting does not balance is refused.** A node that closes when none is open, and
@@ -1009,8 +1009,8 @@ fn a_tree_whose_nesting_does_not_balance_is_refused() {
     b.end_node();
     let left_open = b.finish();
 
-    assert_eq!(refused(&closes_first), Some(Error::BadStructure));
-    assert_eq!(refused(&left_open), Some(Error::BadStructure));
+    assert_eq!(refused(&closes_first), Some(ErrorKind::BadStructure));
+    assert_eq!(refused(&left_open), Some(ErrorKind::BadStructure));
 }
 
 /// **A node's slot is cleared when the node opens, and a sibling must not inherit what the last
@@ -1133,17 +1133,20 @@ fn a_totalsize_past_the_ceiling_is_refused_before_a_slice_is_built() {
     // SAFETY: `buffer` is longer than `claimed`, so every byte a slice of that length could
     // cover is owned, initialized memory that outlives the call.
     let refused = unsafe { DeviceTreeBlob::from_pointer(buffer.as_ptr()) };
-    assert_eq!(refused.err(), Some(Error::TooLarge(claimed)));
+    assert!(matches!(
+        refused.map_err(|error| (error.kind(), error.offset())),
+        Err((ErrorKind::TooLarge { total_size_bytes, .. }, 4)) if total_size_bytes == claimed
+    ));
 
     // Exactly the ceiling is still believed: the header lies about the length, so the parse fails
     // on its offsets, but it fails as a parse and not as a refusal to look.
     buffer[4..8].copy_from_slice(&(MAXIMUM_TOTAL_SIZE_BYTES as u32).to_be_bytes());
     // SAFETY: as above; `buffer` is longer than `MAXIMUM_TOTAL_SIZE_BYTES`.
     let looked = unsafe { DeviceTreeBlob::from_pointer(buffer.as_ptr()) };
-    assert_ne!(
-        looked.err(),
-        Some(Error::TooLarge(MAXIMUM_TOTAL_SIZE_BYTES))
-    );
+    assert!(!matches!(
+        looked.err().map(|error| error.kind()),
+        Some(ErrorKind::TooLarge { .. })
+    ));
 }
 
 /// `from_pointer` reads the magic and `totalsize`, 8 bytes, before it trusts anything, and no more:
@@ -1156,7 +1159,10 @@ fn from_ptr_reads_eight_bytes_before_it_trusts_the_size() {
     // SAFETY: the 8 bytes are a live local array, all `from_pointer` may read before the magic
     // check, which fails.
     let refused = unsafe { DeviceTreeBlob::from_pointer(wrong.as_ptr()) };
-    assert_eq!(refused.err(), Some(Error::BadMagic(0)));
+    assert!(matches!(
+        refused.err().map(|error| error.kind()),
+        Some(ErrorKind::BadMagic { found: 0, .. })
+    ));
 
     let mut short = [0u8; 8];
     short[..4].copy_from_slice(&0xd00d_feed_u32.to_be_bytes());
@@ -1164,7 +1170,10 @@ fn from_ptr_reads_eight_bytes_before_it_trusts_the_size() {
     // SAFETY: as above; the size the bytes claim, 8, is the array's length, so the slice
     // `from_pointer` builds is the array.
     let refused = unsafe { DeviceTreeBlob::from_pointer(short.as_ptr()) };
-    assert_eq!(refused.err(), Some(Error::Truncated));
+    assert_eq!(
+        refused.err().map(|error| error.kind()),
+        Some(ErrorKind::Truncated)
+    );
 }
 
 /// The ceiling is 2 MiB, a figure borrowed from Linux, so a tree well under it (a board with a
@@ -1178,7 +1187,10 @@ fn a_tree_of_one_and_a_half_mebibytes_is_not_too_large() {
     // SAFETY: `buffer` is longer than `claimed`, so every byte a slice of that length could
     // cover is owned, initialized memory that outlives the call.
     let looked = unsafe { DeviceTreeBlob::from_pointer(buffer.as_ptr()) };
-    assert_ne!(looked.err(), Some(Error::TooLarge(claimed)));
+    assert!(!matches!(
+        looked.err().map(|error| error.kind()),
+        Some(ErrorKind::TooLarge { .. })
+    ));
 }
 
 /// A `#address-cells` that is not one cell long is ignored, and the width inherited from above
@@ -1456,7 +1468,7 @@ fn a_property_length_past_the_blob_is_truncated() {
         b.structure.extend_from_slice(&name_off.to_be_bytes());
         b.end_node();
         b.end_node();
-        assert_eq!(refused(&b.finish()), Some(Error::Truncated), "{len:#x}");
+        assert_eq!(refused(&b.finish()), Some(ErrorKind::Truncated), "{len:#x}");
     }
 }
 
@@ -1485,7 +1497,7 @@ fn a_structure_block_without_its_end_token_is_truncated_not_read_into_the_string
     // The structure block ends where the strings block starts, four bytes after the last token.
     let off_strings = u32::from_be_bytes(blob[12..16].try_into().unwrap()) as usize;
     let no_end = patched(&blob, off_strings - 4, 4); // FDT_NOP in place of FDT_END
-    assert_eq!(refused(&no_end), Some(Error::Truncated));
+    assert_eq!(refused(&no_end), Some(ErrorKind::Truncated));
 }
 
 /// The structure block's declared size is honored: a size that runs past the blob is refused when
@@ -1496,20 +1508,19 @@ fn the_declared_structure_size_bounds_the_walk() {
     let blob = minimal_tree();
     let total = blob.len() as u32;
     assert_eq!(
-        DeviceTreeBlob::from_bytes(&patched(&blob, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, total)).err(),
-        Some(Error::Truncated),
+        refused(&patched(&blob, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, total)),
+        Some(ErrorKind::Truncated),
         "a structure block longer than the blob"
     );
     assert_eq!(
-        DeviceTreeBlob::from_bytes(&patched(&blob, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, u32::MAX))
-            .err(),
-        Some(Error::Truncated),
+        refused(&patched(&blob, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, u32::MAX)),
+        Some(ErrorKind::Truncated),
         "a structure size that wraps the offset"
     );
 
     // Two bytes short of the first token: no walker may read it.
     let short = patched(&blob, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, 2);
-    assert_eq!(refused(&short), Some(Error::Truncated));
+    assert_eq!(refused(&short), Some(ErrorKind::Truncated));
 }
 
 /// Before version 17 the header has no structure size, and the structure block runs to the strings
@@ -1581,7 +1592,7 @@ fn a_property_value_is_bounded_by_the_structure_block_exactly() {
     b.end_node();
     b.end_node();
     let past = b.finish();
-    assert_eq!(refused(&past), Some(Error::Truncated));
+    assert_eq!(refused(&past), Some(ErrorKind::Truncated));
 
     // At the end: the declared structure size stops at the value's last byte. The root declares
     // two size cells, so the value is one whole pair and the walk goes on past it.
@@ -1602,10 +1613,10 @@ fn a_property_value_is_bounded_by_the_structure_block_exactly() {
     let last_size = size_dt_struct - AFTER_THE_VALUE;
     let at_the_end = patched(&blob, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, last_size);
     assert_eq!(reg64(0x4000_0000, 0x1000).len(), VALUE_BYTES as usize);
-    assert_eq!(refused(&at_the_end), Some(Error::Truncated));
+    assert_eq!(refused(&at_the_end), Some(ErrorKind::Truncated));
     // One byte more holds the value and the first close, and still no end token.
     let one_more = patched(&blob, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, last_size + 4);
-    assert_eq!(refused(&one_more), Some(Error::Truncated));
+    assert_eq!(refused(&one_more), Some(ErrorKind::Truncated));
     // The whole size reads.
     assert!(refused(&blob).is_none());
 }
@@ -1625,7 +1636,10 @@ fn a_value_of_the_wrong_shape_is_a_bad_value() {
     b.end_node();
     let blob = b.finish();
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    assert_eq!(dt.initial_ramdisk(), Err(Error::BadValue));
+    assert_eq!(
+        dt.initial_ramdisk().map_err(|error| error.kind()),
+        Err(ErrorKind::BadValue)
+    );
 
     // A property name at the end of the strings block, with no NUL after it.
     let mut b = Blob::new();
@@ -1636,7 +1650,7 @@ fn a_value_of_the_wrong_shape_is_a_bad_value() {
     b.structure.extend_from_slice(&0u32.to_be_bytes());
     b.structure.extend_from_slice(&name_off.to_be_bytes());
     b.end_node();
-    assert_eq!(refused(&b.finish()), Some(Error::BadValue));
+    assert_eq!(refused(&b.finish()), Some(ErrorKind::BadValue));
 
     // A node name that runs to the end of the structure block. The strings block must not be
     // empty, or its offset is the blob's end and the header is refused first.
@@ -1651,36 +1665,20 @@ fn a_value_of_the_wrong_shape_is_a_bad_value() {
             .unwrap(),
     ) - 4;
     let blob = patched(&blob, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, name_ends);
-    assert_eq!(refused(&blob), Some(Error::BadValue));
+    assert_eq!(refused(&blob), Some(ErrorKind::BadValue));
 }
 
-/// `Error` is what a stranger expects of a public error type: it displays, each fault as its own
-/// sentence, and it is a `core::error::Error`, so `?` carries it into a boxed error.
+/// `Error` is what a stranger expects of a public error type: it displays its fault and where the
+/// walk stopped, and it is a `core::error::Error`, so `?` carries it into a boxed error. Each
+/// kind's own message is pinned by the crate's unit tests.
 #[test]
-fn every_error_displays_as_its_own_sentence() {
-    let all = [
-        Error::BadMagic(0x1234_5678),
-        Error::UnsupportedVersion(18),
-        Error::Truncated,
-        Error::BadValue,
-        Error::BadToken(7),
-        Error::BadStructure,
-        Error::TooDeep,
-        Error::TooManyRegions,
-        Error::TooLarge(3 << 20),
-        Error::RegionOverflow,
-    ];
-    let shown: Vec<String> = all.iter().map(|error| error.to_string()).collect();
-    for (index, text) in shown.iter().enumerate() {
-        assert!(!text.is_empty());
-        assert!(
-            !shown[..index].contains(text),
-            "two errors display as {text:?}"
-        );
-    }
-    assert!(shown[0].contains("0x12345678"));
-    let boxed: Box<dyn std::error::Error> = Box::new(Error::Truncated);
-    assert_eq!(boxed.to_string(), "device tree truncated");
+fn an_error_boxes_and_displays_its_offset() {
+    let error = DeviceTreeBlob::from_bytes(&[0; 8]).unwrap_err();
+    let boxed: Box<dyn std::error::Error> = Box::new(error);
+    assert_eq!(
+        boxed.to_string(),
+        "bad device tree magic 0x00000000 at byte offset 0x0"
+    );
 }
 
 /// A `reg` that a `Region` cannot hold is refused by every lookup that decodes one, never read as
@@ -1711,7 +1709,7 @@ fn a_reg_that_does_not_fit_a_region_is_a_bad_value() {
         b.end_node();
         b.finish()
     }
-    fn answers(blob: &[u8]) -> Vec<Result<Vec<Region>, Error>> {
+    fn answers(blob: &[u8]) -> Vec<Result<Vec<Region>, ErrorKind>> {
         let dt = DeviceTreeBlob::from_bytes(blob).unwrap();
         type Lookup<'t> = &'t dyn Fn(&mut [Region]) -> Result<usize, Error>;
         let lookups: [Lookup<'_>; 4] = [
@@ -1724,7 +1722,9 @@ fn a_reg_that_does_not_fit_a_region_is_a_bad_value() {
             .iter()
             .map(|lookup| {
                 let mut out = [Region::default(); 4];
-                lookup(&mut out).map(|n| out[..n].to_vec())
+                lookup(&mut out)
+                    .map(|n| out[..n].to_vec())
+                    .map_err(|error| error.kind())
             })
             .collect()
     }
@@ -1751,7 +1751,7 @@ fn a_reg_that_does_not_fit_a_region_is_a_bad_value() {
         tree(2, 1, &[0, 0x1000, 0x10, 0]),
     ] {
         for answer in answers(&blob) {
-            assert_eq!(answer, Err(Error::BadValue));
+            assert_eq!(answer, Err(ErrorKind::BadValue));
         }
     }
 }
@@ -1886,14 +1886,18 @@ fn a_blob_is_judged_whole_when_the_tree_is_built() {
         let word = |at: usize| u32::from_be_bytes(blob[at..at + 4].try_into().unwrap()) as usize;
         word(8) + word(36)
     };
-    assert_eq!(
-        refused(&patched(&blob, structure_end - 4, 10)),
-        Some(Error::BadToken(10))
-    );
+    assert!(matches!(
+        refused_at(&patched(&blob, structure_end - 4, 10)),
+        Some((ErrorKind::BadToken { token: 10, .. }, at)) if at == structure_end - 4
+    ));
 
     let mut b = Blob::new();
     b.string(b"unused");
-    assert_eq!(refused(&b.finish()), Some(Error::BadStructure), "no root");
+    assert_eq!(
+        refused(&b.finish()),
+        Some(ErrorKind::BadStructure),
+        "no root"
+    );
 
     let mut b = Blob::new();
     b.begin_node(b"");
@@ -1901,7 +1905,11 @@ fn a_blob_is_judged_whole_when_the_tree_is_built() {
     b.end_node();
     b.begin_node(b"");
     b.end_node();
-    assert_eq!(refused(&b.finish()), Some(Error::BadStructure), "two roots");
+    assert_eq!(
+        refused(&b.finish()),
+        Some(ErrorKind::BadStructure),
+        "two roots"
+    );
 
     let mut b = Blob::new();
     b.begin_node(b"");
@@ -1909,7 +1917,7 @@ fn a_blob_is_judged_whole_when_the_tree_is_built() {
     b.prop(b"model", b"after\0");
     assert_eq!(
         refused(&b.finish()),
-        Some(Error::BadStructure),
+        Some(ErrorKind::BadStructure),
         "a property after the root"
     );
 }

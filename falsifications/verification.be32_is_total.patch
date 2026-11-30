@@ -12,12 +12,12 @@ nothing else in it that could fail first.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -144,7 +144,7 @@
+@@ -142,7 +142,7 @@
      // `at + 4` is a checked add, not a bare one: `at` comes straight out of the (untrusted) blob,
      // and a near-`usize::MAX` offset would otherwise panic on the overflow before `get` ever runs.
      // Proved total in the verification module.
--    let end = at.checked_add(4).ok_or(Error::Truncated)?;
+-    let end = at.checked_add(4).ok_or(ErrorKind::Truncated)?;
 +    let end = at + 4;
-     let slice = bytes.get(at..end).ok_or(Error::Truncated)?;
+     let slice = bytes.get(at..end).ok_or(ErrorKind::Truncated)?;
      Ok(u32::from_be_bytes(slice.try_into().unwrap()))
  }

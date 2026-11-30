@@ -69,7 +69,13 @@ impl<'a> Node<'a> {
     /// ```
     pub fn property(&self, name: &[u8]) -> Option<&'a [u8]> {
         let mut tokens = self.walk();
-        while let Ok(Some((depth, Token::Property { name: found, value }))) = tokens.step() {
+        while let Ok(Some((
+            depth,
+            Token::Property {
+                name: found, value, ..
+            },
+        ))) = tokens.step()
+        {
             if depth == self.depth && found.is(name) {
                 return Some(value);
             }
@@ -135,6 +141,7 @@ impl<'a> Node<'a> {
         Tokens {
             tree: self.tree,
             at: self.contents_at,
+            token_at: self.contents_at,
             depth: self.depth,
         }
     }
@@ -287,7 +294,7 @@ impl<'a> Iterator for Properties<'a> {
         let tokens = self.tokens.as_mut()?;
         // A node's properties come before its first child, as `from_bytes` checked, so the first
         // token that is not a property of this node ends them.
-        if let Ok(Some((depth, Token::Property { name, value }))) = tokens.step()
+        if let Ok(Some((depth, Token::Property { name, value, .. }))) = tokens.step()
             && depth == self.depth
             && let Ok(name) = name.read()
         {

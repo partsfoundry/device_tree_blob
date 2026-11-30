@@ -83,7 +83,7 @@ impl Region {
     /// `start + size_bytes` wraps, and a caller placing an allocator over every RAM region may call this
     /// before it can report a failure; a plain add would panic there under overflow checks
     /// (regression in `tests/hostile.rs`). A saturated end is still wrong, so the parser refuses a
-    /// wrapping region with [`Error::RegionOverflow`]; this is the backstop, not the check.
+    /// wrapping region with [`ErrorKind::RegionOverflow`]; this is the backstop, not the check.
     ///
     /// # Examples
     ///
@@ -98,79 +98,10 @@ impl Region {
     }
 }
 
-/// Why parsing the blob failed.
-///
-/// Each fault has its own variant, as libfdt separates `FDT_ERR_TRUNCATED`, `FDT_ERR_BADVALUE` and
-/// `FDT_ERR_BADSTRUCTURE`, so a caller printing the error at boot names the fault the firmware made.
-/// The enum is `#[non_exhaustive]`: a later fault gets its own variant without breaking a caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Error {
-    /// The first four bytes were not `0xd00dfeed`. Either the pointer is wrong or the
-    /// bootloader did not hand over a device tree at all.
-    BadMagic(u32),
-    /// The blob claims a version this parser does not read: its `last_compatible_version` is above 17.
-    UnsupportedVersion(u32),
-    /// The blob, or one of its blocks, ends before something it must hold: an offset in the header
-    /// points outside the blob, the strings block runs past the blob's end, a property's name
-    /// offset lies past the strings block, a property's value runs past the structure block, or the
-    /// walk reaches the end of the structure block without its end token.
-    Truncated,
-    /// A value has the wrong shape for what it holds: an integer property that is neither 4 nor 8
-    /// bytes long, a node or property name with no terminating zero byte inside its block, or a `reg`
-    /// that does not fit a [`Region`]. That last is a cell count above [`MAXIMUM_CELLS`], a
-    /// nonzero cell above the low two (a value wider than 64 bits), or a length that is not a
-    /// whole number of (address, size) pairs.
-    BadValue,
-    /// A token this parser does not recognize. The structure block is malformed.
-    BadToken(u32),
-    /// The caller's output slice was too small to hold every region found, or, for
-    /// [`node_properties`](DeviceTreeBlob::node_properties), a value for every matching node.
-    TooManyRegions,
-    /// The structure block is not one tree: a node closes when none is open, the block's end
-    /// token arrives while a node is still open, there is no root node or a second one, or a
-    /// property lies outside every node or after its node's first child.
-    BadStructure,
-    /// The structure block nests deeper than [`MAXIMUM_DEPTH`].
-    TooDeep,
-    /// The header's `totalsize` is larger than [`MAXIMUM_TOTAL_SIZE_BYTES`], so
-    /// [`from_pointer`](DeviceTreeBlob::from_pointer) refused to build a slice of that length over
-    /// memory nobody has checked. Carries the size claimed.
-    TooLarge(usize),
-    /// A `reg` pair whose `start + size` does not fit in 64 bits, so the region names memory that
-    /// cannot exist.
-    ///
-    /// Refused rather than clamped, and here rather than left to [`Region::end`]: a caller deciding
-    /// where RAM is should be told the firmware's memory map is impossible rather than quietly
-    /// work around it.
-    RegionOverflow,
-}
+mod error;
 
-impl core::fmt::Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Error::BadMagic(magic) => write!(formatter, "bad device tree magic {magic:#010x}"),
-            Error::UnsupportedVersion(version) => {
-                write!(formatter, "unsupported device tree version {version}")
-            }
-            Error::Truncated => formatter.write_str("device tree truncated"),
-            Error::BadValue => formatter.write_str("malformed device tree property value or name"),
-            Error::BadToken(token) => write!(formatter, "unknown device tree token {token:#x}"),
-            Error::BadStructure => formatter.write_str("device tree nodes do not balance"),
-            Error::TooDeep => formatter.write_str("device tree nests deeper than the maximum"),
-            Error::TooManyRegions => formatter.write_str("too many regions for the output slice"),
-            Error::TooLarge(size) => {
-                write!(
-                    formatter,
-                    "device tree claims {size} bytes, above the ceiling"
-                )
-            }
-            Error::RegionOverflow => formatter.write_str("region wraps the 64-bit address space"),
-        }
-    }
-}
-
-impl core::error::Error for Error {}
+use error::AtOffset;
+pub use error::{Error, ErrorKind};
 
 // Structure-block tokens.
 const FDT_BEGIN_NODE: u32 = 0x1;
@@ -194,7 +125,7 @@ const HEADER_BYTES: usize = 40;
 pub const MAXIMUM_TOTAL_SIZE_BYTES: usize = 2 * 1024 * 1024;
 
 /// The most cells a `#address-cells` or `#size-cells` declaration may give a `reg` value, as
-/// libfdt's `FDT_MAX_NCELLS`. A `reg` read under a larger count is [`Error::BadValue`].
+/// libfdt's `FDT_MAX_NCELLS`. A `reg` read under a larger count is [`ErrorKind::BadValue`].
 #[doc(alias = "FDT_MAX_NCELLS")]
 pub const MAXIMUM_CELLS: u32 = 4;
 
@@ -202,33 +133,38 @@ pub const MAXIMUM_CELLS: u32 = 4;
 /// `FDT_MAX_DEPTH`.
 ///
 /// A lookup keeps a few words per open node on the caller's stack, so the nesting has a bound. A
-/// tree nested deeper is refused with [`Error::TooDeep`] by every lookup alike, rather than read by
+/// tree nested deeper is refused with [`ErrorKind::TooDeep`] by every lookup alike, rather than read by
 /// some and not others. Real trees nest well under ten deep.
 #[doc(alias = "FDT_MAX_DEPTH")]
 pub const MAXIMUM_DEPTH: usize = 64;
 
-fn be32(bytes: &[u8], at: usize) -> Result<u32, Error> {
+fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {
     // `at + 4` is a checked add, not a bare one: `at` comes straight out of the (untrusted) blob,
     // and a near-`usize::MAX` offset would otherwise panic on the overflow before `get` ever runs.
     // Proved total in the verification module.
-    let end = at.checked_add(4).ok_or(Error::Truncated)?;
-    let slice = bytes.get(at..end).ok_or(Error::Truncated)?;
+    let end = at.checked_add(4).ok_or(ErrorKind::Truncated)?;
+    let slice = bytes.get(at..end).ok_or(ErrorKind::Truncated)?;
     Ok(u32::from_be_bytes(slice.try_into().unwrap()))
 }
 
-fn be64(bytes: &[u8], at: usize) -> Result<u64, Error> {
-    let end = at.checked_add(8).ok_or(Error::Truncated)?;
-    let slice = bytes.get(at..end).ok_or(Error::Truncated)?;
+fn be64(bytes: &[u8], at: usize) -> Result<u64, ErrorKind> {
+    let end = at.checked_add(8).ok_or(ErrorKind::Truncated)?;
+    let slice = bytes.get(at..end).ok_or(ErrorKind::Truncated)?;
     Ok(u64::from_be_bytes(slice.try_into().unwrap()))
+}
+
+/// A header field: the big-endian word at `at`, refused at its own offset.
+fn header_field(bytes: &[u8], at: usize) -> Result<u32, Error> {
+    be32(bytes, at).at_offset(at)
 }
 
 /// A parsed, borrowed device tree blob.
 ///
 /// Each lookup walks the structure block from its first token, so a lookup costs one pass over the
 /// tree and holds nothing between calls. Every walk refuses the same faults when it reaches them:
-/// a tree whose nesting does not balance ([`Error::BadStructure`]), one nested deeper than
-/// [`MAXIMUM_DEPTH`] ([`Error::TooDeep`]), and a structure block that ends before its end token
-/// ([`Error::Truncated`]). A lookup that finds its answer first returns it without walking on.
+/// a tree whose nesting does not balance ([`ErrorKind::BadStructure`]), one nested deeper than
+/// [`MAXIMUM_DEPTH`] ([`ErrorKind::TooDeep`]), and a structure block that ends before its end token
+/// ([`ErrorKind::Truncated`]). A lookup that finds its answer first returns it without walking on.
 ///
 /// The tree is `Copy`: it is a borrow of the blob and a few offsets, so two consumers can each hold
 /// one. Its `Debug` prints the total size and the block offsets, never the blob's bytes.
@@ -289,7 +225,7 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Errors
     ///
-    /// Those of [`from_bytes`](Self::from_bytes), and [`Error::TooLarge`] when the header's
+    /// Those of [`from_bytes`](Self::from_bytes), and [`ErrorKind::TooLarge`] when the header's
     /// `totalsize` is above [`MAXIMUM_TOTAL_SIZE_BYTES`].
     ///
     /// # Examples
@@ -313,13 +249,18 @@ impl<'a> DeviceTreeBlob<'a> {
         // Read just enough to learn how long the thing claims to be.
         // SAFETY: the caller's contract is that `pointer` points at a blob valid for `'a`. This reads only the magic and the size, the deliberate leap of faith the magic check on the next line exists to catch.
         let header = unsafe { core::slice::from_raw_parts(pointer, 8) };
-        let magic = be32(header, 0)?;
+        let magic = header_field(header, 0)?;
         if magic != MAGIC {
-            return Err(Error::BadMagic(magic));
+            return Err(Error::new(ErrorKind::BadMagic { found: magic }, 0));
         }
-        let total = be32(header, 4)? as usize;
+        let total = header_field(header, 4)? as usize;
         if total > MAXIMUM_TOTAL_SIZE_BYTES {
-            return Err(Error::TooLarge(total));
+            return Err(Error::new(
+                ErrorKind::TooLarge {
+                    total_size_bytes: total,
+                },
+                4,
+            ));
         }
 
         // SAFETY: the magic checked out, so `pointer` really is a blob, and `total` is the length it
@@ -345,15 +286,15 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Errors
     ///
-    /// - [`Error::BadMagic`] when the first word is not `0xd00dfeed`.
-    /// - [`Error::UnsupportedVersion`] when `last_compatible_version` is above 17.
-    /// - [`Error::Truncated`] when the header, a block or a value runs past the blob, or the
-    ///   structure block ends before its `FDT_END`; [`Error::BadToken`] for a token the
-    ///   specification does not define; [`Error::BadValue`] for a name with no terminating zero
-    ///   byte; [`Error::TooDeep`] for nesting deeper than [`MAXIMUM_DEPTH`].
-    /// - [`Error::BadStructure`] for nesting that does not balance, no root node or a second one, a
+    /// - [`ErrorKind::BadMagic`] when the first word is not `0xd00dfeed`.
+    /// - [`ErrorKind::UnsupportedVersion`] when `last_compatible_version` is above 17.
+    /// - [`ErrorKind::Truncated`] when the header, a block or a value runs past the blob, or the
+    ///   structure block ends before its `FDT_END`; [`ErrorKind::BadToken`] for a token the
+    ///   specification does not define; [`ErrorKind::BadValue`] for a name with no terminating zero
+    ///   byte; [`ErrorKind::TooDeep`] for nesting deeper than [`MAXIMUM_DEPTH`].
+    /// - [`ErrorKind::BadStructure`] for nesting that does not balance, no root node or a second one, a
     ///   property outside every node, or a property after its node's first child.
-    /// - [`Error::RegionOverflow`] for a reservation entry that wraps the address space.
+    /// - [`ErrorKind::RegionOverflow`] for a reservation entry that wraps the address space.
     ///
     /// # Examples
     ///
@@ -378,100 +319,128 @@ impl<'a> DeviceTreeBlob<'a> {
     /// The header checks of [`from_bytes`](Self::from_bytes), without its walks over the
     /// reservation and structure blocks: a tree whose blocks lie inside the blob, and nothing more.
     fn from_header(bytes: &'a [u8]) -> Result<Self, Error> {
-        let magic = be32(bytes, 0)?;
+        let magic = header_field(bytes, 0)?;
         if magic != MAGIC {
-            return Err(Error::BadMagic(magic));
+            return Err(Error::new(ErrorKind::BadMagic { found: magic }, 0));
         }
 
-        let total = be32(bytes, 4)? as usize;
+        let total = header_field(bytes, 4)? as usize;
         if bytes.len() < total || total < HEADER_BYTES {
-            return Err(Error::Truncated);
+            return Err(Error::new(ErrorKind::Truncated, 4));
         }
 
         // We only understand version 17 and later, which is everything made since about
         // 2005. The `last_compatible_version` field is the blob telling us the oldest reader
         // it is still compatible with.
-        let last_compatible_version = be32(bytes, 24)?;
+        let last_compatible_version = header_field(bytes, 24)?;
         if last_compatible_version > 17 {
-            return Err(Error::UnsupportedVersion(last_compatible_version));
+            return Err(Error::new(
+                ErrorKind::UnsupportedVersion {
+                    last_compatible_version,
+                },
+                24,
+            ));
         }
 
-        let structure_start = be32(bytes, 8)? as usize;
-        let strings_offset = be32(bytes, 12)? as usize;
+        let structure_start = header_field(bytes, 8)? as usize;
+        let strings_offset = header_field(bytes, 12)? as usize;
 
         // Where the structure block ends. From version 17 the header says how long it is; before
         // that the block runs up to the strings block, which is how libfdt reads such a blob. A
         // walk that reaches this end without `FDT_END` is truncated; without the bound it would
-        // read the strings block as tokens.
-        let structure_end = if be32(bytes, 20)? >= 17 {
-            structure_start
-                .checked_add(be32(bytes, 36)? as usize)
-                .ok_or(Error::Truncated)?
+        // read the strings block as tokens. A block that ends outside the blob is refused at the
+        // field that gives its end.
+        let (structure_end, structure_end_field) = if header_field(bytes, 20)? >= 17 {
+            let size = header_field(bytes, 36)? as usize;
+            (structure_start.checked_add(size), 36)
         } else {
-            strings_offset
+            (Some(strings_offset), 12)
         };
-        if structure_end > total || structure_end < structure_start {
-            return Err(Error::Truncated);
-        }
+        let structure_end = structure_end
+            .filter(|&end| end <= total && end >= structure_start)
+            .ok_or(Error::new(ErrorKind::Truncated, structure_end_field))?;
 
         // The strings block must lie inside the blob, as libfdt's `fdt_check_header` requires of
         // every version. Every property name is looked up inside it and nowhere else.
         let strings_end = strings_offset
-            .checked_add(be32(bytes, 32)? as usize)
-            .ok_or(Error::Truncated)?;
-        if strings_end > total {
-            return Err(Error::Truncated);
+            .checked_add(header_field(bytes, 32)? as usize)
+            .filter(|&end| end <= total)
+            .ok_or(Error::new(ErrorKind::Truncated, 32))?;
+        let reservations_offset = header_field(bytes, 16)? as usize;
+
+        // Each block starts inside the blob, refused at the field that places it.
+        for (offset, field) in [
+            (structure_start, 8),
+            (strings_offset, 12),
+            (reservations_offset, 16),
+        ] {
+            if offset >= total {
+                return Err(Error::new(ErrorKind::Truncated, field));
+            }
         }
 
-        let tree = DeviceTreeBlob {
+        Ok(DeviceTreeBlob {
             structure_offset: structure_start,
             strings_offset,
+            // `strings_offset` is below `total` and `strings_end` at most `total`, but a size of
+            // zero puts the end at the start, so the range is read with `get` all the same.
             strings: bytes
                 .get(strings_offset..strings_end)
-                .ok_or(Error::Truncated)?,
-            reservations_offset: be32(bytes, 16)? as usize,
+                .ok_or(Error::new(ErrorKind::Truncated, 32))?,
+            reservations_offset,
             bytes: &bytes[..total],
             structure: &bytes[..structure_end],
             root_name: &[],
             root_at: structure_start,
-        };
-
-        if tree.structure_offset >= total
-            || tree.strings_offset >= total
-            || tree.reservations_offset >= total
-        {
-            return Err(Error::Truncated);
-        }
-        Ok(tree)
+        })
     }
 
     /// Walk the memory reservation block to its all-zero terminator, refusing what
     /// [`memory_reservations`](Self::memory_reservations) would refuse other than a full `out`: an
-    /// entry past the blob's end ([`Error::Truncated`]) and one that wraps
-    /// ([`Error::RegionOverflow`]).
+    /// entry past the blob's end ([`ErrorKind::Truncated`]) and one that wraps
+    /// ([`ErrorKind::RegionOverflow`]).
     fn check_reservations(&self) -> Result<(), Error> {
-        let mut at = self.reservations_offset;
-        loop {
-            let start = be64(self.bytes, at)?;
-            let size = be64(self.bytes, at.checked_add(8).ok_or(Error::Truncated)?)?;
-            at = at.checked_add(16).ok_or(Error::Truncated)?;
-            if start == 0 && size == 0 {
+        // The walk stops at the blob's end even if every read there succeeded, so it ends however
+        // the entries read. An entry that starts there is refused as `reservation` would refuse it.
+        for at in (self.reservations_offset..self.bytes.len()).step_by(16) {
+            if self.reservation(at)?.is_none() {
                 return Ok(());
             }
-            if start.checked_add(size).is_none() {
-                return Err(Error::RegionOverflow);
-            }
         }
+        Err(Error::new(ErrorKind::Truncated, self.bytes.len()))
+    }
+
+    /// The memory reservation entry at `at`: its region, or `None` for the all-zero entry that
+    /// ends the list.
+    ///
+    /// Refuses an entry whose address or size field runs past the blob ([`ErrorKind::Truncated`],
+    /// at that field) and one whose `start + size` wraps ([`ErrorKind::RegionOverflow`], at the
+    /// entry). An entry it returns lies inside the blob, so `at + 16` does not wrap.
+    fn reservation(&self, at: usize) -> Result<Option<Region>, Error> {
+        let start = be64(self.bytes, at).at_offset(at)?;
+        // `be64` read 8 bytes at `at` inside the blob, so this cannot wrap.
+        let size_at = at + 8;
+        let size = be64(self.bytes, size_at).at_offset(size_at)?;
+        if start == 0 && size == 0 {
+            return Ok(None);
+        }
+        if start.checked_add(size).is_none() {
+            return Err(Error::new(ErrorKind::RegionOverflow, at));
+        }
+        Ok(Some(Region {
+            start,
+            size_bytes: size,
+        }))
     }
 
     /// Walk the whole structure block once, so that every later walk over it meets only what this
     /// one accepted.
     ///
-    /// Refuses every fault a walk can reach: a token it does not know ([`Error::BadToken`]), a
-    /// block that ends before its end token or a value past the block ([`Error::Truncated`]), a
-    /// node or property name with no terminator ([`Error::BadValue`]), nesting deeper than
-    /// [`MAXIMUM_DEPTH`] ([`Error::TooDeep`]), and a shape the specification's section 5.4 rules
-    /// out ([`Error::BadStructure`]): nesting that does not balance, no root node or a second one,
+    /// Refuses every fault a walk can reach: a token it does not know ([`ErrorKind::BadToken`]), a
+    /// block that ends before its end token or a value past the block ([`ErrorKind::Truncated`]), a
+    /// node or property name with no terminator ([`ErrorKind::BadValue`]), nesting deeper than
+    /// [`MAXIMUM_DEPTH`] ([`ErrorKind::TooDeep`]), and a shape the specification's section 5.4 rules
+    /// out ([`ErrorKind::BadStructure`]): nesting that does not balance, no root node or a second one,
     /// a property outside every node, and a property after its node's first child.
     ///
     /// Returns the root node's name and where its contents start.
@@ -487,7 +456,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 Token::BeginNode { name } => {
                     if depth == 1 {
                         if root.is_some() {
-                            return Err(Error::BadStructure);
+                            return Err(Error::new(ErrorKind::BadStructure, tokens.token_at));
                         }
                         root = Some((name, tokens.at));
                     }
@@ -496,14 +465,15 @@ impl<'a> DeviceTreeBlob<'a> {
                 }
                 Token::EndNode => {}
                 Token::Property { name, .. } => {
-                    name.read()?;
+                    name.read().at_offset(tokens.token_at)?;
                     if depth == 0 || has_child[depth] {
-                        return Err(Error::BadStructure);
+                        return Err(Error::new(ErrorKind::BadStructure, tokens.token_at));
                     }
                 }
             }
         }
-        root.ok_or(Error::BadStructure)
+        // The walk ended at `FDT_END`, which is where a tree with no root is refused.
+        root.ok_or(Error::new(ErrorKind::BadStructure, tokens.token_at))
     }
 
     /// How many bytes the blob occupies: the header's `totalsize`, which a longer slice given to
@@ -539,13 +509,13 @@ impl<'a> DeviceTreeBlob<'a> {
     /// empty, but a real board's firmware often does not, and a kernel that skips it
     /// will happily allocate over the firmware's own tables.
     ///
-    /// An entry whose `start + size` does not fit in 64 bits is [`Error::RegionOverflow`], as a
+    /// An entry whose `start + size` does not fit in 64 bits is [`ErrorKind::RegionOverflow`], as a
     /// `reg` pair of the same shape is. The specification places the block on an 8-byte boundary,
     /// and that is not checked: every read here is byte-wise, so a misplaced block reads the same.
     ///
     /// # Errors
     ///
-    /// [`Error::TooManyRegions`] when `out` is full before the list ends. A wrapping entry was already
+    /// [`ErrorKind::BufferTooSmall`] when `out` is full before the list ends. A wrapping entry was already
     /// refused by [`from_bytes`](Self::from_bytes).
     ///
     ///
@@ -569,25 +539,14 @@ impl<'a> DeviceTreeBlob<'a> {
         let mut at = self.reservations_offset;
         let mut n = 0;
 
-        loop {
-            let start = be64(self.bytes, at)?;
-            let size = be64(self.bytes, at.checked_add(8).ok_or(Error::Truncated)?)?;
-            at = at.checked_add(16).ok_or(Error::Truncated)?;
-
-            // The list is terminated by an all-zero entry.
-            if start == 0 && size == 0 {
-                return Ok(n);
-            }
-            if start.checked_add(size).is_none() {
-                return Err(Error::RegionOverflow);
-            }
-
-            *out.get_mut(n).ok_or(Error::TooManyRegions)? = Region {
-                start,
-                size_bytes: size,
-            };
+        // The list is terminated by an all-zero entry.
+        while let Some(region) = self.reservation(at)? {
+            *out.get_mut(n)
+                .ok_or(Error::new(ErrorKind::BufferTooSmall, at))? = region;
             n += 1;
+            at += 16;
         }
+        Ok(n)
     }
 
     /// Every memory node's `reg` property: the actual RAM, written into `out`.
@@ -598,8 +557,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// decoded with the root's cell widths. Linux's `linux,usable-memory`, which a kexec loader
     /// writes to narrow a bank, is not read.
     ///
-    /// Returns how many regions it wrote; refuses a full `out` with [`Error::TooManyRegions`] and a
-    /// wrapping pair with [`Error::RegionOverflow`].
+    /// Returns how many regions it wrote; refuses a full `out` with [`ErrorKind::BufferTooSmall`] and a
+    /// wrapping pair with [`ErrorKind::RegionOverflow`].
     ///
     /// # Examples
     ///
@@ -621,9 +580,9 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Errors
     ///
-    /// - [`Error::TooManyRegions`] when `out` is full before the last region.
-    /// - [`Error::RegionOverflow`] for a pair whose `start + size` wraps the address space.
-    /// - [`Error::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
+    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
+    /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
+    /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     pub fn memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
         // `reg` is a list of (address, size) pairs, but how many 32-bit cells each of those takes
@@ -659,9 +618,17 @@ impl<'a> DeviceTreeBlob<'a> {
                         && available
                         && let Some(value) = register_value
                     {
-                        let remaining = out.get_mut(found..).ok_or(Error::TooManyRegions)?;
-                        found +=
-                            decode_regions(value, bus_address_cells, bus_size_cells, remaining)?;
+                        let value_at = self.offset_of(value);
+                        let remaining = out
+                            .get_mut(found..)
+                            .ok_or(Error::new(ErrorKind::BufferTooSmall, value_at))?;
+                        found += decode_regions(
+                            value,
+                            value_at,
+                            bus_address_cells,
+                            bus_size_cells,
+                            remaining,
+                        )?;
                     }
                 }
                 Token::Property { name, value } => {
@@ -702,9 +669,9 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Errors
     ///
-    /// - [`Error::TooManyRegions`] when `out` is full before the last region.
-    /// - [`Error::RegionOverflow`] for a pair whose `start + size` wraps the address space.
-    /// - [`Error::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
+    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
+    /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
+    /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     ///
     ///
@@ -766,6 +733,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         // A node's own `reg` uses its parent's cells, one level up.
                         return decode_regions(
                             value,
+                            self.offset_of(value),
                             bus_address_cells[depth - 1],
                             bus_size_cells[depth - 1],
                             out,
@@ -807,9 +775,9 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Errors
     ///
-    /// - [`Error::TooManyRegions`] when `out` is full before the last region.
-    /// - [`Error::RegionOverflow`] for a pair whose `start + size` wraps the address space.
-    /// - [`Error::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
+    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
+    /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
+    /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     #[doc(alias = "reg")]
     pub fn node_register_regions_compatible(
@@ -819,8 +787,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ) -> Result<usize, Error> {
         let mut bus_address_cells = [2u32; DEPTH_SLOTS];
         let mut bus_size_cells = [1u32; DEPTH_SLOTS];
-        // Per open node: its `reg` value with the parent's cell counts it decodes with, and whether
-        // its `compatible` named the device being looked for.
+        // Per open node: its `reg` value and where it starts, with the parent's cell counts it
+        // decodes with, and whether its `compatible` named the device being looked for.
         let mut register_values = [None::<(&'a [u8], u32, u32)>; DEPTH_SLOTS];
         let mut matched = [false; DEPTH_SLOTS];
         let mut tokens = self.tokens();
@@ -839,7 +807,7 @@ impl<'a> DeviceTreeBlob<'a> {
                     if depth >= 2 && matched[depth] {
                         return match register_values[depth] {
                             Some((value, address, size)) => {
-                                decode_regions(value, address, size, out)
+                                decode_regions(value, self.offset_of(value), address, size, out)
                             }
                             // Compatible but no `reg`: the device exists and has no register block
                             // to name. Zero regions, not an error.
@@ -977,6 +945,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 Token::Property {
                     name: property_name,
                     value,
+                    ..
                 } => {
                     // Two independent `if`s, so asking for `compatible` itself still answers.
                     if property_name.is(name) {
@@ -1044,6 +1013,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 Token::Property {
                     name: property_name,
                     value,
+                    ..
                 } => {
                     if target_at == Some(depth) && property_name.is(name) {
                         return Ok(Some(value));
@@ -1117,6 +1087,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 Token::Property {
                     name: property_name,
                     value,
+                    ..
                 } => {
                     if property_name.is(name) {
                         values[depth] = Some(value);
@@ -1188,13 +1159,14 @@ impl<'a> DeviceTreeBlob<'a> {
                 Token::Property {
                     name: property_name,
                     value,
+                    ..
                 } => {
                     if property_name.is(name) {
                         found[depth] = Some(value);
                     }
                     if (property_name.is(b"phandle") || property_name.is(b"linux,phandle"))
-                        && value.len() == 4
-                        && be32(value, 0)? == pointer_handle
+                        && <[u8; 4]>::try_from(value)
+                            .is_ok_and(|cell| u32::from_be_bytes(cell) == pointer_handle)
                     {
                         matched[depth] = true;
                     }
@@ -1211,7 +1183,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// For a node that repeats, such as each hart's `cpu@` on a heterogeneous RISC-V machine like
     /// the JH7110, whose harts differ in their `riscv,isa`. `out[i]` is `None` when the *i*th match has no
     /// such property, which differs from there being no *i*th match. Returns the number of matching
-    /// **nodes**, and refuses a full `out` with [`Error::TooManyRegions`], as the region lookups
+    /// **nodes**, and refuses a full `out` with [`ErrorKind::BufferTooSmall`], as the region lookups
     /// refuse theirs: a caller never reads a short answer as the whole one.
     ///
     /// # Examples
@@ -1234,7 +1206,7 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::TooManyRegions`] when `out` is full before the last matching node.
+    /// [`ErrorKind::BufferTooSmall`] when `out` is full before the last matching node.
     pub fn node_properties(
         &self,
         node: &[u8],
@@ -1257,7 +1229,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 Token::BeginNode { name: node_name } => {
                     if depth >= 2 && target_at.is_none() && names_node(node, node_name) {
                         if matched == out.len() {
-                            return Err(Error::TooManyRegions);
+                            return Err(Error::new(ErrorKind::BufferTooSmall, tokens.token_at));
                         }
                         target_at = Some(depth);
                         matched += 1;
@@ -1271,6 +1243,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 Token::Property {
                     name: property_name,
                     value,
+                    ..
                 } => {
                     if target_at == Some(depth) && property_name.is(name) {
                         // `matched` counts this node and is at most `out.len()`, so the slot exists.
@@ -1294,9 +1267,9 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Errors
     ///
-    /// - [`Error::TooManyRegions`] when `out` is full before the last region.
-    /// - [`Error::RegionOverflow`] for a pair whose `start + size` wraps the address space.
-    /// - [`Error::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
+    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
+    /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
+    /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     ///
     ///
@@ -1352,9 +1325,17 @@ impl<'a> DeviceTreeBlob<'a> {
                         declare_cells(name, value, &mut bus_address_cells, &mut bus_size_cells);
                     }
                     if depth == 3 && in_reserved_memory && name.is(b"reg") {
-                        let remaining = out.get_mut(found..).ok_or(Error::TooManyRegions)?;
-                        found +=
-                            decode_regions(value, bus_address_cells, bus_size_cells, remaining)?;
+                        let value_at = self.offset_of(value);
+                        let remaining = out
+                            .get_mut(found..)
+                            .ok_or(Error::new(ErrorKind::BufferTooSmall, value_at))?;
+                        found += decode_regions(
+                            value,
+                            value_at,
+                            bus_address_cells,
+                            bus_size_cells,
+                            remaining,
+                        )?;
                     }
                 }
             }
@@ -1373,7 +1354,7 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::BadValue`] when `linux,initrd-start` or `linux,initrd-end` is neither 4 nor 8 bytes
+    /// [`ErrorKind::BadValue`] when `linux,initrd-start` or `linux,initrd-end` is neither 4 nor 8 bytes
     /// long.
     ///
     ///
@@ -1413,9 +1394,9 @@ impl<'a> DeviceTreeBlob<'a> {
                 Token::Property { name, value } => {
                     if depth == 2 && in_chosen {
                         if name.is(b"linux,initrd-start") {
-                            start = Some(integer(value)?);
+                            start = Some(integer(value, self.offset_of(value))?);
                         } else if name.is(b"linux,initrd-end") {
-                            end = Some(integer(value)?);
+                            end = Some(integer(value, self.offset_of(value))?);
                         }
                     }
                 }
@@ -1480,7 +1461,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(None);
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     if depth == 2 && in_chosen && name.is(b"bootargs") {
                         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());
                         return Ok(Some(&value[..end]));
@@ -1590,11 +1571,19 @@ impl<'a> DeviceTreeBlob<'a> {
         Some(node)
     }
 
+    /// Where `value`, a property value the walk handed out, starts in the blob. The value is a
+    /// slice of `structure`, which starts at the blob's first byte, so the distance between the two
+    /// addresses is the offset. The walk hands out values without it, since only a refusal reads it.
+    fn offset_of(&self, value: &[u8]) -> usize {
+        value.as_ptr() as usize - self.structure.as_ptr() as usize
+    }
+
     /// A walk over the structure block's tokens, from its first.
     fn tokens(&self) -> Tokens<'a> {
         Tokens {
             tree: *self,
             at: self.structure_offset,
+            token_at: self.structure_offset,
             depth: 0,
         }
     }
@@ -1606,14 +1595,16 @@ impl<'a> DeviceTreeBlob<'a> {
     /// Every sum is checked, because `len` and the name offset are `u32`s from the blob and a target
     /// whose `usize` is 32 bits wide can overflow them. The value's whole extent must lie inside
     /// the structure block, so a caller can slice `value_at..value_at + len` without a further check.
-    fn property_header(&self, at: usize) -> Result<PropertyHeader, Error> {
+    fn property_header(&self, at: usize) -> Result<PropertyHeader, ErrorKind> {
         let len = be32(self.structure, at)? as usize;
-        let name_offset =
-            be32(self.structure, at.checked_add(4).ok_or(Error::Truncated)?)? as usize;
-        let value_at = at.checked_add(8).ok_or(Error::Truncated)?;
-        let value_end = value_at.checked_add(len).ok_or(Error::Truncated)?;
+        let name_offset = be32(
+            self.structure,
+            at.checked_add(4).ok_or(ErrorKind::Truncated)?,
+        )? as usize;
+        let value_at = at.checked_add(8).ok_or(ErrorKind::Truncated)?;
+        let value_end = value_at.checked_add(len).ok_or(ErrorKind::Truncated)?;
         if value_end > self.structure.len() {
-            return Err(Error::Truncated);
+            return Err(ErrorKind::Truncated);
         }
         Ok(PropertyHeader {
             length_bytes: len,
@@ -1627,15 +1618,15 @@ impl<'a> DeviceTreeBlob<'a> {
     /// end inside it.
     ///
     /// The rules are libfdt's `fdt_get_string`: an offset at or past `size_dt_strings` is refused
-    /// (there `FDT_ERR_BADOFFSET`, here [`Error::Truncated`]), and the search for the terminating
+    /// (there `FDT_ERR_BADOFFSET`, here [`ErrorKind::Truncated`]), and the search for the terminating
     /// zero byte stops at the block's end, so a name with no terminator inside the block is refused
-    /// ([`Error::BadValue`], as a node name with none inside the structure block is) rather than
+    /// ([`ErrorKind::BadValue`], as a node name with none inside the structure block is) rather than
     /// read on into whatever follows the block. libfdt applies the bound from version 17; here it
     /// applies to every version, since `from_bytes` checks the block lies inside the blob for all
     /// of them, as libfdt's header check does.
-    fn property_name(&self, name_offset: usize) -> Result<PropertyName<'a>, Error> {
+    fn property_name(&self, name_offset: usize) -> Result<PropertyName<'a>, ErrorKind> {
         if name_offset >= self.strings.len() {
-            return Err(Error::Truncated);
+            return Err(ErrorKind::Truncated);
         }
         Ok(PropertyName {
             rest: &self.strings[name_offset..],
@@ -1643,9 +1634,12 @@ impl<'a> DeviceTreeBlob<'a> {
     }
 
     /// A node's name: the string at `at` in the structure block, which must end inside it.
-    fn node_name(&self, at: usize) -> Result<&'a [u8], Error> {
-        let rest = self.structure.get(at..).ok_or(Error::Truncated)?;
-        let end = rest.iter().position(|&b| b == 0).ok_or(Error::BadValue)?;
+    fn node_name(&self, at: usize) -> Result<&'a [u8], ErrorKind> {
+        let rest = self.structure.get(at..).ok_or(ErrorKind::Truncated)?;
+        let end = rest
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or(ErrorKind::BadValue)?;
         Ok(&rest[..end])
     }
 }
@@ -1666,7 +1660,7 @@ enum Token<'a> {
     /// The node open at this depth closes.
     EndNode,
     /// A property of the node open at this depth: where its name starts in the strings block, and
-    /// its value, which lies inside the structure block.
+    /// its value, a slice of the structure block ([`DeviceTreeBlob::offset_of`] says where).
     Property {
         name: PropertyName<'a>,
         value: &'a [u8],
@@ -1692,14 +1686,14 @@ impl<'a> PropertyName<'a> {
             && !wanted.contains(&0)
     }
 
-    /// The name, up to its terminating zero byte; [`Error::BadValue`] when the strings block ends
+    /// The name, up to its terminating zero byte; [`ErrorKind::BadValue`] when the strings block ends
     /// first.
-    fn read(self) -> Result<&'a [u8], Error> {
+    fn read(self) -> Result<&'a [u8], ErrorKind> {
         let end = self
             .rest
             .iter()
             .position(|&b| b == 0)
-            .ok_or(Error::BadValue)?;
+            .ok_or(ErrorKind::BadValue)?;
         Ok(&self.rest[..end])
     }
 }
@@ -1714,36 +1708,50 @@ impl<'a> PropertyName<'a> {
 struct Tokens<'a> {
     tree: DeviceTreeBlob<'a>,
     at: usize,
+    /// Where the token read last starts: the one handed out, or the one refused.
+    token_at: usize,
     /// How many nodes are open.
     depth: usize,
 }
 
 impl<'a> Tokens<'a> {
     /// The next token, with the depth of the node it belongs to; `Ok(None)` at `FDT_END`.
+    ///
+    /// A refusal carries the offset of the token it refused, and each token read records where it
+    /// starts in [`token_at`](Self::token_at), so an `FDT_NOP` it skips is never the one blamed.
+    /// The error is built here, at each refusal, rather than by converting every result on the way
+    /// out: that conversion copied each token handed out and made the walk about a fifth slower.
     fn step(&mut self) -> Result<Option<(usize, Token<'a>)>, Error> {
         loop {
-            let token = be32(self.tree.structure, self.at)?;
+            let token_at = self.at;
+            self.token_at = token_at;
+            let token = be32(self.tree.structure, self.at).at_offset(token_at)?;
             // `be32` succeeded, so four bytes lay inside the block at `at`, and this cannot wrap.
             self.at += 4;
             match token {
                 FDT_BEGIN_NODE => {
-                    let name = self.tree.node_name(self.at)?;
-                    self.at = skip_name(self.at, name)?;
+                    let name = self.tree.node_name(self.at).at_offset(token_at)?;
+                    self.at = skip_name(self.at, name).at_offset(token_at)?;
                     if self.depth == MAXIMUM_DEPTH {
-                        return Err(Error::TooDeep);
+                        return Err(Error::new(ErrorKind::TooDeep, token_at));
                     }
                     self.depth += 1;
                     return Ok(Some((self.depth, Token::BeginNode { name })));
                 }
                 FDT_END_NODE => {
                     let depth = self.depth;
-                    self.depth = depth.checked_sub(1).ok_or(Error::BadStructure)?;
+                    self.depth = depth
+                        .checked_sub(1)
+                        .ok_or(Error::new(ErrorKind::BadStructure, token_at))?;
                     return Ok(Some((depth, Token::EndNode)));
                 }
                 FDT_PROP => {
-                    let header = self.tree.property_header(self.at)?;
+                    let header = self.tree.property_header(self.at).at_offset(token_at)?;
                     self.at = header.next;
-                    let name = self.tree.property_name(header.name_offset)?;
+                    let name = self
+                        .tree
+                        .property_name(header.name_offset)
+                        .at_offset(token_at)?;
                     // `property_header` checked the value lies inside the structure block.
                     let value = &self.tree.structure
                         [header.value_at..header.value_at + header.length_bytes];
@@ -1751,8 +1759,10 @@ impl<'a> Tokens<'a> {
                 }
                 FDT_NOP => {}
                 FDT_END if self.depth == 0 => return Ok(None),
-                FDT_END => return Err(Error::BadStructure),
-                other => return Err(Error::BadToken(other)),
+                FDT_END => return Err(Error::new(ErrorKind::BadStructure, token_at)),
+                other => {
+                    return Err(Error::new(ErrorKind::BadToken { token: other }, token_at));
+                }
             }
         }
     }
@@ -1801,12 +1811,15 @@ fn lists_entry(value: &[u8], entry: &[u8]) -> bool {
 ///
 /// The specification lets these be either 32 or 64 bits wide, and **the only way to tell is the
 /// property's length**. QEMU writes `linux,initrd-start` as 8 bytes; a 32-bit platform writes 4.
-/// Assume one and you silently misread the other.
-fn integer(value: &[u8]) -> Result<u64, Error> {
-    match value.len() {
-        4 => Ok(be32(value, 0)? as u64),
-        8 => be64(value, 0),
-        _ => Err(Error::BadValue),
+/// Assume one and you silently misread the other. Any other length is [`ErrorKind::BadValue`] at
+/// `value_at`, where the value starts.
+fn integer(value: &[u8], value_at: usize) -> Result<u64, Error> {
+    if let Ok(word) = <[u8; 4]>::try_from(value) {
+        Ok(u64::from(u32::from_be_bytes(word)))
+    } else if let Ok(double) = <[u8; 8]>::try_from(value) {
+        Ok(u64::from_be_bytes(double))
+    } else {
+        Err(Error::new(ErrorKind::BadValue, value_at))
     }
 }
 
@@ -1814,15 +1827,19 @@ fn integer(value: &[u8]) -> Result<u64, Error> {
 /// 32-bit big-endian words concatenated.
 ///
 /// A cell count above [`MAXIMUM_CELLS`], or a `value` that is not a whole number of pairs, is
-/// [`Error::BadValue`], as libfdt and Linux refuse both.
+/// [`ErrorKind::BadValue`] at `value_at`, where the value starts, as libfdt and Linux refuse both.
+/// A pair is refused at its own offset: [`ErrorKind::BadValue`] for a cell value wider than 64
+/// bits, [`ErrorKind::RegionOverflow`] for one that wraps, and [`ErrorKind::BufferTooSmall`] for
+/// one that finds `out` full.
 fn decode_regions(
     value: &[u8],
+    value_at: usize,
     bus_address_cells: u32,
     bus_size_cells: u32,
     out: &mut [Region],
 ) -> Result<usize, Error> {
     if bus_address_cells > MAXIMUM_CELLS || bus_size_cells > MAXIMUM_CELLS {
-        return Err(Error::BadValue);
+        return Err(Error::new(ErrorKind::BadValue, value_at));
     }
     // At most four cells each, so neither product nor the sum can overflow.
     let start_bytes = bus_address_cells as usize * 4;
@@ -1831,14 +1848,16 @@ fn decode_regions(
         return Ok(0);
     }
     if !value.len().is_multiple_of(pair_bytes) {
-        return Err(Error::BadValue);
+        return Err(Error::new(ErrorKind::BadValue, value_at));
     }
 
     let mut n = 0;
-    for pair in value.chunks_exact(pair_bytes) {
+    for (index, pair) in value.chunks_exact(pair_bytes).enumerate() {
+        // The value lies inside the blob, so no pair's offset wraps.
+        let pair_at = value_at + index * pair_bytes;
         let (start, size) = pair.split_at(start_bytes);
-        let start = cells(start)?;
-        let size = cells(size)?;
+        let start = cells(start).at_offset(pair_at)?;
+        let size = cells(size).at_offset(pair_at)?;
 
         // A zero-size region is legal and useless. Skip it rather than handing the allocator an
         // empty range to reason about.
@@ -1848,12 +1867,13 @@ fn decode_regions(
 
         // A region that runs past the top of the address space is not a region. Refused rather
         // than skipped, because a zero-size entry is a *legal* thing firmware writes and this is
-        // not: see `Error::RegionOverflow`.
+        // not: see `ErrorKind::RegionOverflow`.
         if start.checked_add(size).is_none() {
-            return Err(Error::RegionOverflow);
+            return Err(Error::new(ErrorKind::RegionOverflow, pair_at));
         }
 
-        *out.get_mut(n).ok_or(Error::TooManyRegions)? = Region {
+        *out.get_mut(n)
+            .ok_or(Error::new(ErrorKind::BufferTooSmall, pair_at))? = Region {
             start,
             size_bytes: size,
         };
@@ -1864,14 +1884,14 @@ fn decode_regions(
 }
 
 /// Concatenate 32-bit big-endian cells into one u64. A nonzero cell above the low two is a value
-/// wider than 64 bits, which a [`Region`] cannot hold, so it is [`Error::BadValue`] rather than
+/// wider than 64 bits, which a [`Region`] cannot hold, so it is [`ErrorKind::BadValue`] rather than
 /// truncated to its low 64 bits as Linux's `of_read_number` does.
-fn cells(value: &[u8]) -> Result<u64, Error> {
+fn cells(value: &[u8]) -> Result<u64, ErrorKind> {
     let mut number = 0u64;
     let (whole, _) = value.as_chunks::<4>();
     for cell in whole {
         if number >> 32 != 0 {
-            return Err(Error::BadValue);
+            return Err(ErrorKind::BadValue);
         }
         // An add, not an or: the shift leaves the low 32 bits zero, so the two agree, and an add
         // has no twin (`^` reads the same as `|` here) for a mutation run to report as alive.
@@ -1895,15 +1915,15 @@ fn align4(n: usize) -> Option<usize> {
 }
 
 /// Where the token after `n` bytes of padded data at `at` starts, or `Truncated` when the sum wraps.
-fn skip_padded(at: usize, n: usize) -> Result<usize, Error> {
+fn skip_padded(at: usize, n: usize) -> Result<usize, ErrorKind> {
     align4(n)
         .and_then(|padded| at.checked_add(padded))
-        .ok_or(Error::Truncated)
+        .ok_or(ErrorKind::Truncated)
 }
 
 /// Where the token after a node's name starts: the name, its zero byte, and the padding to four bytes.
-fn skip_name(at: usize, name: &[u8]) -> Result<usize, Error> {
-    skip_padded(at, name.len().checked_add(1).ok_or(Error::Truncated)?)
+fn skip_name(at: usize, name: &[u8]) -> Result<usize, ErrorKind> {
+    skip_padded(at, name.len().checked_add(1).ok_or(ErrorKind::Truncated)?)
 }
 
 /// The cursor arithmetic, on the values a 32-bit target's `usize` would overflow, which a 64-bit
@@ -1916,9 +1936,9 @@ mod tests {
     fn a_cursor_step_that_would_wrap_is_refused_and_a_normal_one_is_not() {
         assert_eq!(skip_padded(8, 5), Ok(16));
         assert_eq!(skip_padded(0, 0), Ok(0));
-        assert_eq!(skip_padded(usize::MAX - 2, 4), Err(Error::Truncated));
-        assert_eq!(skip_padded(0, usize::MAX - 2), Err(Error::Truncated));
-        assert_eq!(skip_padded(0, usize::MAX), Err(Error::Truncated));
+        assert_eq!(skip_padded(usize::MAX - 2, 4), Err(ErrorKind::Truncated));
+        assert_eq!(skip_padded(0, usize::MAX - 2), Err(ErrorKind::Truncated));
+        assert_eq!(skip_padded(0, usize::MAX), Err(ErrorKind::Truncated));
         assert_eq!(align4(usize::MAX - 3), Some(usize::MAX - 3));
         assert_eq!(align4(usize::MAX - 2), None);
         assert_eq!(skip_name(4, b"abc"), Ok(8));

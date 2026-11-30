@@ -9,7 +9,7 @@
 //!     dtc -I dts -O dtb tests/fixtures/qemu-riscv64-virt.dts \
 //!         -o tests/fixtures/qemu-riscv64-virt.tree
 
-use device_tree_blob::{DeviceTreeBlob, Error, Region};
+use device_tree_blob::{DeviceTreeBlob, ErrorKind, Region};
 
 const QEMU_RISCV_VIRT: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
 
@@ -189,7 +189,7 @@ fn reads_a_property_from_every_matching_node() {
 }
 
 /// **More matching nodes than slots is refused, not hidden.** A caller that under-provisions its
-/// array gets `TooManyRegions`, as the region lookups give it, rather than a count it must compare
+/// array gets `BufferTooSmall`, as the region lookups give it, rather than a count it must compare
 /// with the array to tell "this machine has eight virtio devices and I read two" from "this
 /// machine has two".
 #[test]
@@ -198,13 +198,15 @@ fn more_nodes_than_slots_is_refused() {
 
     let mut none: [Option<&[u8]>; 0] = [];
     assert_eq!(
-        tree.node_properties(b"virtio_mmio", b"compatible", &mut none),
-        Err(Error::TooManyRegions)
+        tree.node_properties(b"virtio_mmio", b"compatible", &mut none)
+            .map_err(|error| error.kind()),
+        Err(ErrorKind::BufferTooSmall)
     );
     let mut seven = [None; 7];
     assert_eq!(
-        tree.node_properties(b"virtio_mmio", b"compatible", &mut seven),
-        Err(Error::TooManyRegions)
+        tree.node_properties(b"virtio_mmio", b"compatible", &mut seven)
+            .map_err(|error| error.kind()),
+        Err(ErrorKind::BufferTooSmall)
     );
     let mut eight = [None; 8];
     assert_eq!(

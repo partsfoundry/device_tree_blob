@@ -6,7 +6,7 @@
 //!     qemu-system-aarch64 -machine virt,dumpdtb=f.dtb -cpu cortex-a72 -nographic
 //!     dtc -I dtb -O dtb -o tests/fixtures/qemu-aarch64-virt.dtb f.tree
 
-use device_tree_blob::{DeviceTreeBlob, Error, Region};
+use device_tree_blob::{DeviceTreeBlob, ErrorKind, Region};
 
 const QEMU_VIRT: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt.dtb");
 
@@ -45,13 +45,13 @@ fn qemu_virt_reserves_nothing() {
 fn rejects_junk() {
     // A pointer to something that is not a device tree: the magic check is all that stops
     // the parser walking into random memory.
-    match DeviceTreeBlob::from_bytes(&[0xffu8; 64]) {
-        Err(Error::BadMagic(m)) => assert_eq!(m, 0xffff_ffff),
+    match DeviceTreeBlob::from_bytes(&[0xffu8; 64]).map_err(|error| error.kind()) {
+        Err(ErrorKind::BadMagic { found, .. }) => assert_eq!(found, 0xffff_ffff),
         other => panic!("expected BadMagic, got {other:?}"),
     }
-    match DeviceTreeBlob::from_bytes(&[0u8; 64]) {
-        Err(Error::BadMagic(0)) => {}
-        other => panic!("expected BadMagic(0), got {other:?}"),
+    match DeviceTreeBlob::from_bytes(&[0u8; 64]).map_err(|error| error.kind()) {
+        Err(ErrorKind::BadMagic { found: 0, .. }) => {}
+        other => panic!("expected BadMagic with 0 found, got {other:?}"),
     }
 }
 
@@ -60,8 +60,8 @@ fn rejects_a_truncated_blob() {
     // Correct magic, but the blob is cut short. The header says it is 7566 bytes and
     // we only have 32. A parser that trusts the header here walks off the end of the
     // buffer, which in a kernel means reading whatever memory happens to follow.
-    match DeviceTreeBlob::from_bytes(&QEMU_VIRT[..32]) {
-        Err(Error::Truncated) => {}
+    match DeviceTreeBlob::from_bytes(&QEMU_VIRT[..32]).map_err(|error| error.kind()) {
+        Err(ErrorKind::Truncated) => {}
         other => panic!("expected Truncated, got {other:?}"),
     }
 }
@@ -70,9 +70,12 @@ fn rejects_a_truncated_blob() {
 fn refuses_to_overflow_the_callers_slice() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
     let mut too_small: [Region; 0] = [];
-    match tree.memory_regions(&mut too_small) {
-        Err(Error::TooManyRegions) => {}
-        other => panic!("expected TooManyRegions, got {other:?}"),
+    match tree
+        .memory_regions(&mut too_small)
+        .map_err(|error| error.kind())
+    {
+        Err(ErrorKind::BufferTooSmall) => {}
+        other => panic!("expected BufferTooSmall, got {other:?}"),
     }
 }
 

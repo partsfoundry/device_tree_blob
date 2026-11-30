@@ -11,11 +11,13 @@ structure block starts with token 2.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1082,7 +1082,7 @@
+@@ -1740,9 +1740,7 @@
                  }
                  FDT_END_NODE => {
                      let depth = self.depth;
--                    self.depth = depth.checked_sub(1).ok_or(Error::BadStructure)?;
+-                    self.depth = depth
+-                        .checked_sub(1)
+-                        .ok_or(Error::new(ErrorKind::BadStructure, token_at))?;
 +                    self.depth = depth - 1;
                      return Ok(Some((depth, Token::EndNode)));
                  }

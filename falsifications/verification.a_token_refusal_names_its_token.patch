@@ -1,0 +1,21 @@
+Falsifies `device_tree_blob::verification::a_token_refusal_names_its_token`.
+
+The defect: an unknown token is refused at the cursor after it, four bytes past where it starts.
+The kind still carries the token as read, so the refusal reads as right; but the offset names the
+word after the token, and a firmware author looking there finds the wrong bytes.
+
+Expected to fail: the assertion that the offset is where the refused token starts, for any
+structure block whose first token is not one the specification defines.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1761,7 +1761,7 @@
+                 FDT_END if self.depth == 0 => return Ok(None),
+                 FDT_END => return Err(Error::new(ErrorKind::BadStructure, token_at)),
+                 other => {
+-                    return Err(Error::new(ErrorKind::BadToken { token: other }, token_at));
++                    return Err(Error::new(ErrorKind::BadToken { token: other }, self.at));
+                 }
+             }
+         }
