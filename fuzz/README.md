@@ -8,21 +8,21 @@ cargo +nightly fuzz list
 cargo +nightly fuzz build
 ```
 
-The weekly workflow does not run them. To run one by hand, give libFuzzer a scratch directory first, so that what it finds does not land among the committed inputs:
+The weekly workflow does not run them. To run one by hand, give libFuzzer a scratch directory first, so that what it finds does not land among the committed inputs. From the repository root, for 30 seconds:
 
 ```sh
-mkdir -p "$TMPDIR/work"
-cargo +nightly fuzz run <target> "$TMPDIR/work" corpus/<target>
+work=$(mktemp -d)
+cargo +nightly fuzz run <target> "$work" fuzz/corpus/<target> -- -max_total_time=30
 ```
 
-Each `corpus/<target>` directory holds the inputs a run starts from. A crash input is not committed: it becomes a regression test in the crate, beside the code it broke.
+Each `fuzz/corpus/<target>` directory holds the inputs a run starts from. A crash input is not committed: it becomes a regression test in the crate, beside the code it broke.
 
-`corpus/device_tree_blob_walk` also holds copies of the inputs in `tests/fixtures`.
+`fuzz/corpus/device_tree_blob_walk` also holds copies of the inputs in `tests/fixtures`.
 
 ## `device_tree_blob_walk`
 
-The walkers are where the parser's state lives: a depth counter, two 16-entry per-depth cell-count
-stacks, and a slot for the node being walked. Each is indexed by a number the blob controls. A
+The walkers are where the parser's state lives: a depth counter, two per-depth cell-count stacks of
+`MAXIMUM_DEPTH + 1` entries, and a slot for the node being walked. Each is indexed by a number the blob controls. A
 walker is an unbounded loop over a symbolic blob, which is where bounded model checking stops, so the
 Kani harnesses deliberately stay with the leaf readers.
 

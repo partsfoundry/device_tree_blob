@@ -12,7 +12,7 @@ nothing else in it that could fail first.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -142,7 +142,7 @@
+@@ -146,7 +146,7 @@
      // `at + 4` is a checked add, not a bare one: `at` comes straight out of the (untrusted) blob,
      // and a near-`usize::MAX` offset would otherwise panic on the overflow before `get` ever runs.
      // Proved total in the verification module.

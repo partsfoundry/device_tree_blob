@@ -41,7 +41,11 @@
 
 #![no_std]
 
-/// A contiguous span of physical memory.
+/// A contiguous span of memory: an address and a length in bytes.
+///
+/// From the memory and reservation lookups the address is physical. From a register lookup it is
+/// the address as the node's parent bus sees it: `ranges` is not applied, so behind a bus that
+/// translates addresses the caller translates it.
 ///
 /// Ordered by `start`, then by `size_bytes`, so a sorted memory map lists its regions by address.
 ///
@@ -50,7 +54,7 @@
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub struct Region {
-    /// The physical address of the first byte.
+    /// The address of the first byte.
     pub start: u64,
     /// Length in bytes.
     pub size_bytes: u64,
@@ -278,7 +282,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// [`from_pointer`](Self::from_pointer) only: a slice in hand is already as long as it is. The header's
     /// `version` decides where the structure block ends (`size_dt_struct` from version 17, the
     /// strings block before it), and a `last_compatible_version` above 17 is refused. The strings
-    /// block (`size_dt_strings` bytes) must lie inside the blob; `boot_cpuid_phys` is not read.
+    /// block (`size_dt_strings` bytes) must lie inside the blob, though an empty one may start at
+    /// its end. No version is too old, and `boot_cpuid_phys` is not read.
     ///
     /// It then walks the memory reservation block and the whole structure block once, so a tree it
     /// returns is whole: a later lookup meets only tokens, names and nesting this walk accepted,
@@ -361,19 +366,21 @@ impl<'a> DeviceTreeBlob<'a> {
             .ok_or(Error::new(ErrorKind::Truncated, structure_end_field))?;
 
         // The strings block must lie inside the blob, as libfdt's `fdt_check_header` requires of
-        // every version. Every property name is looked up inside it and nowhere else.
+        // every version. Every property name is looked up inside it and nowhere else. An empty
+        // block may start at the blob's end, where a tree with no properties puts it, as libfdt
+        // allows; an offset past the end is refused at the field that places the block.
+        if strings_offset > total {
+            return Err(Error::new(ErrorKind::Truncated, 12));
+        }
         let strings_end = strings_offset
             .checked_add(header_field(bytes, 32)? as usize)
             .filter(|&end| end <= total)
             .ok_or(Error::new(ErrorKind::Truncated, 32))?;
         let reservations_offset = header_field(bytes, 16)? as usize;
 
-        // Each block starts inside the blob, refused at the field that places it.
-        for (offset, field) in [
-            (structure_start, 8),
-            (strings_offset, 12),
-            (reservations_offset, 16),
-        ] {
+        // The structure and reservation blocks each start inside the blob, refused at the field
+        // that places them. Neither can be empty: one holds `FDT_END`, the other its terminator.
+        for (offset, field) in [(structure_start, 8), (reservations_offset, 16)] {
             if offset >= total {
                 return Err(Error::new(ErrorKind::Truncated, field));
             }
@@ -382,8 +389,8 @@ impl<'a> DeviceTreeBlob<'a> {
         Ok(DeviceTreeBlob {
             structure_offset: structure_start,
             strings_offset,
-            // `strings_offset` is below `total` and `strings_end` at most `total`, but a size of
-            // zero puts the end at the start, so the range is read with `get` all the same.
+            // `strings_offset` is at most `strings_end`, which is at most `total`, so this range
+            // is inside the blob; it is read with `get` all the same.
             strings: bytes
                 .get(strings_offset..strings_end)
                 .ok_or(Error::new(ErrorKind::Truncated, 32))?,
@@ -1352,6 +1359,10 @@ impl<'a> DeviceTreeBlob<'a> {
     /// out to the first caller, and the initial ramdisk is destroyed before anything reads a byte of
     /// it, a bug that shows up far from its cause.
     ///
+    /// `Ok(None)` when either property is missing, or when the end is not above the start: the
+    /// end is exclusive, so an equal pair is an empty ramdisk. Neither case is an error, so a
+    /// caller that wants to catch a bootloader's mistake checks for one property without the other.
+    ///
     /// # Errors
     ///
     /// [`ErrorKind::BadValue`] when `linux,initrd-start` or `linux,initrd-end` is neither 4 nor 8 bytes
@@ -1419,7 +1430,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// QEMU writes it from `-append`, U-Boot from its `bootargs` variable, and a UEFI loader from
     /// the device-tree patch it applies. Only the root's own `chosen` child counts, as for
-    /// [`Self::initial_ramdisk`]. A value with no zero byte is returned whole, since the property's
+    /// [`Self::initial_ramdisk`]. The value ends at its first zero byte, so a value holding several
+    /// strings returns the first. A value with no zero byte is returned whole, since the property's
     /// length bounds it either way.
     ///
     /// # Errors

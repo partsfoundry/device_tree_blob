@@ -10,28 +10,34 @@ The device tree blob is the machine describing itself, handed over by firmware (
 Interface (UEFI) loader or QEMU). The crate reads it as untrusted input. It checks every offset and bounds every
 walk, and a malformed blob is an `Error`, never a panic. It is `no_std`, has no allocator and no
 dependencies, and reads the flattened format of chapter 5 of the Devicetree Specification
-(release 0.4), versions up to 17.
+(release 0.4), versions up to 17. The crate refuses no lower version: a blob older than version 17
+has its structure block end where the strings block begins, as libfdt reads it.
 
 ## EXAMPLES
 
 ```rust
-use device_tree_blob::{DeviceTreeBlob, Region};
+use device_tree_blob::{DeviceTreeBlob, Error, Region};
 
-// A tree dumped from QEMU's riscv64 `virt` machine, kept in this repository.
-let blob = include_bytes!("tests/fixtures/qemu-riscv64-virt.dtb");
-let tree = DeviceTreeBlob::from_bytes(blob)?;
+fn main() -> Result<(), Error> {
+    // A tree dumped from QEMU's riscv64 `virt` machine, kept in this repository at
+    // `tests/fixtures/qemu-riscv64-virt.dtb`. Point the path at your own copy.
+    let blob = include_bytes!("qemu-riscv64-virt.dtb");
+    let tree = DeviceTreeBlob::from_bytes(blob)?;
 
-let mut ram = [Region::default(); 4];
-let banks = tree.memory_regions(&mut ram)?;
-assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
+    let mut ram = [Region::default(); 4];
+    let banks = tree.memory_regions(&mut ram)?;
+    assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
 
-let mut rtc = [Region::default(); 1];
-let found = tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut rtc)?;
-assert_eq!(&rtc[..found], [Region::new(0x10_1000, 0x1000)]);
-# Ok::<(), device_tree_blob::Error>(())
+    let mut rtc = [Region::default(); 1];
+    let found = tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut rtc)?;
+    assert_eq!(&rtc[..found], [Region::new(0x10_1000, 0x1000)]);
+    Ok(())
+}
 ```
 
-The same code runs as a doctest on `memory_regions` and `node_register_regions_compatible`.
+`include_bytes!` reads a path relative to the source file that names it, so this compiles with the
+fixture copied beside that file. The same lookups run as doctests on `memory_regions` and
+`node_register_regions_compatible`.
 
 ## What it reads
 
@@ -62,9 +68,21 @@ A few behaviors a stranger may not expect:
   walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
   the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
   `#[non_exhaustive]`, so a match needs a wildcard arm and `..` in each pattern with fields.
-- Cell widths come from the nearest ancestor that declares them, as Linux does, and not from the
-  specification's default of 2 and 1. A reader that follows the specification returns a different
-  region for a tree that is silent.
+- Cell widths come from the nearest ancestor that declares them, as Linux does. The
+  specification instead applies its default to a parent that declares none, so the two read a
+  tree differently when a parent is silent and an ancestor is not. When no ancestor declares them,
+  the crate uses the specification's default of 2 and 1, where Linux uses 1 and 1. The one
+  exception is `reserved_memory_regions`, which uses 2 and 2 when neither the root nor
+  `/reserved-memory` declares them.
+- Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
+  no regions and no error.
+- A `Region` from a register lookup holds the address as the node's parent bus sees it. The crate
+  does not apply `ranges`, so behind a bus that translates addresses the caller translates them.
+- `initial_ramdisk` returns `Ok(None)` when either property is missing, or when the end is not
+  above the start; only a property of the wrong length is an error. `boot_arguments` returns the
+  value up to its first zero byte.
+- A `status` value counts as `okay` only with its terminating zero byte, so `memory_regions`
+  leaves out a memory node whose `status` is `okay` without one.
 - A lookup by name takes the whole name or the name before its unit address: `b"serial"` names
   `serial@10000000` and never `serial-bus`. It stops at the first match.
   `node_register_regions_compatible` is the strict form.
@@ -86,8 +104,11 @@ Kani harnesses in `src/lib.rs` prove the leaf readers and the token step:
 - A cell value wider than 64 bits is `BadValue`, and the region decoder never writes past its
   output.
 - The header checks give a tree or an error for any buffer of up to 48 bytes, and the tree lies
-  inside the buffer. The walk that `from_bytes` adds after them is a loop over the token step; the
-  model checker runs out of memory on that walk whole, so the fuzz target runs it instead.
+  inside the buffer. An error from them names one of the header's 4-byte fields. The walk that
+  `from_bytes` adds after them is a loop over the token step; the model checker runs out of memory
+  on that walk whole, so the fuzz target runs it instead.
+- An error from the token walk names the offset of the token it refused, never an `FDT_NOP` the
+  step skipped before it.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
 turns the harness red. The walkers are not proved. The hostile tests in `tests/hostile.rs` pin the
@@ -113,11 +134,16 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured on an x86_64 Linux machine with Kani 0.68.0, the run of all nine harnesses took 6.5 minutes of wall time and peaked at 6.7 GiB of resident memory. The token-step harness takes 304 seconds of that, and the other eight take 70 seconds together.
+Measured on an x86_64 Linux machine with Kani 0.68.0, the run of all eleven harnesses took about
+15 minutes of wall time and peaked at 7.8 GiB of resident memory; give it 12 GiB. Two harnesses
+take most of that: `a_token_refusal_names_its_token` about 400 seconds and
+`a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
+takes about 100 seconds, and each of the other eight takes under 10.
 
-A passing run prints warnings that mean nothing, among them `use of an unstable feature` for
-`register_tool`, `Found the following unsupported constructs`, and lines about unreachable code.
-The answer is the last line, `Complete - 9 successfully verified harnesses, 0 failures, 9 total.`
+A passing run prints two warnings that mean nothing: `use of an unstable feature` for
+`register_tool`, and `Found the following unsupported constructs`. Kani describes some of the checks it
+lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
+is the last line, `Complete - 11 successfully verified harnesses, 0 failures, 11 total.`
 To run one harness, give its full path:
 
 ```sh
@@ -150,17 +176,24 @@ Once a pre-release tag exists, use `tag = "<that tag>"` in place of `rev`.
 
 ## Fuzzing
 
-Weekly fuzzing of the crate's public inputs is off, because `DeviceTreeBlob::from_pointer` is
-`unsafe`. The repository holds one fuzz target, `fuzz/fuzz_targets/device_tree_blob_walk.rs`, which
-feeds arbitrary bytes through every lookup.
+The repository holds one fuzz target, `fuzz/fuzz_targets/device_tree_blob_walk.rs`, which feeds
+arbitrary bytes through `from_bytes` and every lookup. It needs a nightly toolchain and
+cargo-fuzz; `fuzz/README.md` gives the commands to build and run it. The shared workflows run
+weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from_pointer` is
+`unsafe`, so the weekly run does not fuzz this crate, although the target never calls
+`from_pointer`.
 
 ## BUGS
 
 - `from_pointer` reads eight bytes through a raw pointer before it validates anything. That is the
   crate's one `unsafe` function, and the caller must hand it a pointer to a blob.
-- Nobody has built a 32-bit target. Kani proves the cursor arithmetic for a 32-bit `usize`, but
-  nobody has run it there.
+- No continuous integration job runs on a 32-bit target. Kani proves the cursor arithmetic for a
+  32-bit `usize`, and the tests pass on `i686-unknown-linux-musl` when run by hand.
 - The walkers are not proved.
+- `reserved_memory_regions` defaults to 2 and 2 cells where every other lookup defaults to 2
+  and 1.
+- `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
+  `Ok(None)`.
 
 ## Minimum Rust version
 

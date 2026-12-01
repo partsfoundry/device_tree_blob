@@ -18,4 +18,16 @@ What a run is:
    not against the stranger.
 4. Record the date on the line below.
 
-Last run: none
+Last run: 2026-12-01
+
+Result of that run: the stranger passed 91 tests and 31 doctests, built the crate for the three
+bare-metal targets and at Rust 1.88, proved all eleven Kani harnesses in about 15 minutes at 7.8
+GiB of peak memory, turned nine harnesses red with their falsification patches and reverted them,
+ran the tests on a 32-bit target and the fuzz target for 30 seconds, and made about 140 checks of
+its own against the documentation, without reading any source file. Kani, the toolchains, the
+targets and cargo-fuzz were already present, so the run did not show whether an install from the
+README works. It found one wrong answer from the crate: `from_bytes` refused a tree with no properties. It
+found twelve gaps in the README, the rustdoc and `fuzz/README.md`, among them proof figures from
+an older run and a wrong sentence about cell widths. The change that recorded the run fixed the
+refusal and all twelve gaps. The full record is in
+[the run appendix](stranger-test-run-2026-12-01.md).

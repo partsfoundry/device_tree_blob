@@ -10,7 +10,7 @@ Kani picks near `usize::MAX`.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -148,7 +148,7 @@
+@@ -152,7 +152,7 @@
  }
  
  fn be64(bytes: &[u8], at: usize) -> Result<u64, ErrorKind> {

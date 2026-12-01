@@ -14,7 +14,7 @@ red: `be32_is_total` and `be64_is_total` assert only that the call returns witho
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -144,7 +144,7 @@
+@@ -148,7 +148,7 @@
      // Proved total in the verification module.
      let end = at.checked_add(4).ok_or(ErrorKind::Truncated)?;
      let slice = bytes.get(at..end).ok_or(ErrorKind::Truncated)?;
