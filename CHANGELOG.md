@@ -6,6 +6,9 @@ sentence beside it.
 ## Unreleased
 
 - First version.
+- `from_bytes` accepts an empty strings block that starts at the blob's end, where a tree with no
+  properties puts it and libfdt accepts it. A strings block offset past the end is still
+  `Truncated` at byte 12.
 - A lookup reads a property name from inside the strings block alone, as the specification and
   libfdt read one. The header must place the block (`size_dt_strings` bytes) inside the blob. A
   name offset at or past the block's end is `Truncated`. A name with no terminating zero byte

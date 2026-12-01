@@ -10,7 +10,7 @@ structure block whose first token is not one the specification defines.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1761,7 +1761,7 @@
+@@ -1773,7 +1773,7 @@
                  FDT_END if self.depth == 0 => return Ok(None),
                  FDT_END => return Err(Error::new(ErrorKind::BadStructure, token_at)),
                  other => {

@@ -11,7 +11,7 @@ structure block starts with token 2.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1740,9 +1740,7 @@
+@@ -1752,9 +1752,7 @@
                  }
                  FDT_END_NODE => {
                      let depth = self.depth;

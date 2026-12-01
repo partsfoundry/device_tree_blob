@@ -198,3 +198,34 @@ fn the_property_name_search_stops_at_the_end_of_the_strings_block() {
         Some(ErrorKind::Truncated)
     );
 }
+
+/// **An empty strings block may start at the blob's end.** A tree with no properties has nothing
+/// in its strings block, and a writer that lays the blocks out in the usual order puts that empty
+/// block at `totalsize`. libfdt's `fdt_check_header` accepts an offset equal to `totalsize`, and
+/// so does this parser; one byte past it is refused at `off_dt_strings`, the field at byte 12.
+#[test]
+fn an_empty_strings_block_at_the_end_of_the_blob_is_accepted() {
+    let mut b = Blob::new(b"");
+    b.begin_node(b"");
+    b.begin_node(b"chosen");
+    b.end_node();
+    b.end_node();
+    let blob = b.finish();
+    let strings_offset = u32::from_be_bytes(blob[12..16].try_into().unwrap());
+    assert_eq!(
+        strings_offset as usize,
+        blob.len(),
+        "the block starts at totalsize"
+    );
+
+    let tree = DeviceTreeBlob::from_bytes(&blob).expect("a tree with no properties opens");
+    let chosen = tree.find_node(b"/chosen").expect("the node is found");
+    assert_eq!(chosen.properties().count(), 0);
+
+    let past = patched(&blob, 12, strings_offset + 1);
+    let refusal = DeviceTreeBlob::from_bytes(&past).err();
+    assert_eq!(
+        refusal.map(|error| (error.kind(), error.offset())),
+        Some((ErrorKind::Truncated, 12))
+    );
+}

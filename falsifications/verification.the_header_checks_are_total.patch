@@ -11,7 +11,7 @@ Expected to fail: the bounds check on `&bytes[..total]`, for any buffer whose he
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -325,7 +325,7 @@
+@@ -330,7 +330,7 @@
          }
  
          let total = header_field(bytes, 4)? as usize;

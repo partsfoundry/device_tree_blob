@@ -287,10 +287,19 @@ fn the_header_boundaries_are_exact() {
         }),
     ));
 
-    // Each block offset alone can be the thing that is out of bounds.
+    // Each block offset alone can be the thing that is out of bounds. The strings block may be
+    // empty, so its offset may equal totalsize and is refused only past it; at totalsize a
+    // non-empty block is refused at the size field, as it runs past the blob.
     let t = total as u32;
     assert_eq!(refused(&patched(&blob, 8, t)), Some(ErrorKind::Truncated));
-    assert_eq!(refused(&patched(&blob, 12, t)), Some(ErrorKind::Truncated));
+    assert_eq!(
+        refused_at(&patched(&blob, 12, t + 1)),
+        Some((ErrorKind::Truncated, 12))
+    );
+    assert_eq!(
+        refused_at(&patched(&blob, 12, t)),
+        Some((ErrorKind::Truncated, 32))
+    );
     assert_eq!(refused(&patched(&blob, 16, t)), Some(ErrorKind::Truncated));
 }
 
