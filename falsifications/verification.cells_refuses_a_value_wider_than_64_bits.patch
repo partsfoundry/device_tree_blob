@@ -12,7 +12,7 @@ arm, for any value of three or more cells with a nonzero cell above the low two.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1902,9 +1902,6 @@
+@@ -1900,9 +1900,6 @@
      let mut number = 0u64;
      let (whole, _) = value.as_chunks::<4>();
      for cell in whole {

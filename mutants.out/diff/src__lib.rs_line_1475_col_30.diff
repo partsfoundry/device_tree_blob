@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace == with != in DeviceTreeBlob<'a>::boot_arguments
+@@ -1467,17 +1467,17 @@
+                     }
+                 }
+                 Token::EndNode => {
+                     if depth == 2 && in_chosen {
+                         return Ok(None);
+                     }
+                 }
+                 Token::Property { name, value, .. } => {
+-                    if depth == 2 && in_chosen && name.is(b"bootargs") {
++                    if depth != /* ~ changed by cargo-mutants ~ */ 2 && in_chosen && name.is(b"bootargs") {
+                         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());
+                         return Ok(Some(&value[..end]));
+                     }
+                 }
+             }
+         }
+         Ok(None)
+     }

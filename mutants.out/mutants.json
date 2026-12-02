@@ -1,0 +1,834 @@
+[
+  {
+    "diff": "--- src/lib.rs\n+++ replace DeviceTreeBlob<'a>::initial_ramdisk -> Result<Option<Region>, Error> with Ok(None)\n@@ -1380,52 +1380,17 @@\n     ///     env!(\"CARGO_MANIFEST_DIR\"),\n     ///     \"/tests/fixtures/qemu-riscv64-virt.dtb\"\n     /// ));\n     /// let tree = DeviceTreeBlob::from_bytes(blob)?;\n     /// assert_eq!(tree.initial_ramdisk()?, None);\n     /// # Ok::<(), device_tree_blob::Error>(())\n     /// ```\n     pub fn initial_ramdisk(&self) -> Result<Option<Region>, Error> {\n-        let mut start: Option<u64> = None;\n-        let mut end: Option<u64> = None;\n-        let mut in_chosen = false;\n-        let mut tokens = self.tokens();\n-\n-        while let Some((depth, token)) = tokens.step()? {\n-            match token {\n-                Token::BeginNode { name } => {\n-                    if depth == 2 {\n-                        in_chosen = name == b\"chosen\";\n-                    }\n-                }\n-                // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets\n-                // `in_chosen` afresh, so closing a node needs no step of its own.\n-                Token::EndNode => {}\n-                Token::Property { name, value } => {\n-                    if depth == 2 && in_chosen {\n-                        if name.is(b\"linux,initrd-start\") {\n-                            start = Some(integer(value, self.offset_of(value))?);\n-                        } else if name.is(b\"linux,initrd-end\") {\n-                            end = Some(integer(value, self.offset_of(value))?);\n-                        }\n-                    }\n-                }\n-            }\n-        }\n-\n-        Ok(match (start, end) {\n-            // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n-            // \"no\".\n-            (Some(start), Some(end)) if end > start => Some(Region {\n-                start,\n-                size_bytes: end - start,\n-            }),\n-            _ => None,\n-        })\n+        Ok(None) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n     /// `Ok(None)` when the tree has no `/chosen` or no such property.\n     ///\n     /// QEMU writes it from `-append`, U-Boot from its `bootargs` variable, and a UEFI loader from\n     /// the device-tree patch it applies. Only the root's own `chosen` child counts, as for\n     /// [`Self::initial_ramdisk`]. The value ends at its first zero byte, so a value holding several\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "src/lib.rs:1388:9: replace DeviceTreeBlob<'a>::initial_ramdisk -> Result<Option<Region>, Error> with Ok(None)",
+    "package": "device_tree_blob",
+    "replacement": "Ok(None)",
+    "span": {
+      "end": {
+        "column": 11,
+        "line": 1423
+      },
+      "start": {
+        "column": 9,
+        "line": 1388
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace DeviceTreeBlob<'a>::initial_ramdisk -> Result<Option<Region>, Error> with Ok(Some(Default::default()))\n@@ -1380,52 +1380,17 @@\n     ///     env!(\"CARGO_MANIFEST_DIR\"),\n     ///     \"/tests/fixtures/qemu-riscv64-virt.dtb\"\n     /// ));\n     /// let tree = DeviceTreeBlob::from_bytes(blob)?;\n     /// assert_eq!(tree.initial_ramdisk()?, None);\n     /// # Ok::<(), device_tree_blob::Error>(())\n     /// ```\n     pub fn initial_ramdisk(&self) -> Result<Option<Region>, Error> {\n-        let mut start: Option<u64> = None;\n-        let mut end: Option<u64> = None;\n-        let mut in_chosen = false;\n-        let mut tokens = self.tokens();\n-\n-        while let Some((depth, token)) = tokens.step()? {\n-            match token {\n-                Token::BeginNode { name } => {\n-                    if depth == 2 {\n-                        in_chosen = name == b\"chosen\";\n-                    }\n-                }\n-                // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets\n-                // `in_chosen` afresh, so closing a node needs no step of its own.\n-                Token::EndNode => {}\n-                Token::Property { name, value } => {\n-                    if depth == 2 && in_chosen {\n-                        if name.is(b\"linux,initrd-start\") {\n-                            start = Some(integer(value, self.offset_of(value))?);\n-                        } else if name.is(b\"linux,initrd-end\") {\n-                            end = Some(integer(value, self.offset_of(value))?);\n-                        }\n-                    }\n-                }\n-            }\n-        }\n-\n-        Ok(match (start, end) {\n-            // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n-            // \"no\".\n-            (Some(start), Some(end)) if end > start => Some(Region {\n-                start,\n-                size_bytes: end - start,\n-            }),\n-            _ => None,\n-        })\n+        Ok(Some(Default::default())) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n     /// `Ok(None)` when the tree has no `/chosen` or no such property.\n     ///\n     /// QEMU writes it from `-append`, U-Boot from its `bootargs` variable, and a UEFI loader from\n     /// the device-tree patch it applies. Only the root's own `chosen` child counts, as for\n     /// [`Self::initial_ramdisk`]. The value ends at its first zero byte, so a value holding several\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "src/lib.rs:1388:9: replace DeviceTreeBlob<'a>::initial_ramdisk -> Result<Option<Region>, Error> with Ok(Some(Default::default()))",
+    "package": "device_tree_blob",
+    "replacement": "Ok(Some(Default::default()))",
+    "span": {
+      "end": {
+        "column": 11,
+        "line": 1423
+      },
+      "start": {
+        "column": 9,
+        "line": 1388
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace == with != in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1388,17 +1388,17 @@\n         let mut start: Option<u64> = None;\n         let mut end: Option<u64> = None;\n         let mut in_chosen = false;\n         let mut tokens = self.tokens();\n \n         while let Some((depth, token)) = tokens.step()? {\n             match token {\n                 Token::BeginNode { name } => {\n-                    if depth == 2 {\n+                    if depth != /* ~ changed by cargo-mutants ~ */ 2 {\n                         in_chosen = name == b\"chosen\";\n                     }\n                 }\n                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets\n                 // `in_chosen` afresh, so closing a node needs no step of its own.\n                 Token::EndNode => {}\n                 Token::Property { name, value } => {\n                     if depth == 2 && in_chosen {\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1396:30: replace == with != in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 32,
+        "line": 1396
+      },
+      "start": {
+        "column": 30,
+        "line": 1396
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace == with != in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1389,17 +1389,17 @@\n         let mut end: Option<u64> = None;\n         let mut in_chosen = false;\n         let mut tokens = self.tokens();\n \n         while let Some((depth, token)) = tokens.step()? {\n             match token {\n                 Token::BeginNode { name } => {\n                     if depth == 2 {\n-                        in_chosen = name == b\"chosen\";\n+                        in_chosen = name != /* ~ changed by cargo-mutants ~ */ b\"chosen\";\n                     }\n                 }\n                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets\n                 // `in_chosen` afresh, so closing a node needs no step of its own.\n                 Token::EndNode => {}\n                 Token::Property { name, value } => {\n                     if depth == 2 && in_chosen {\n                         if name.is(b\"linux,initrd-start\") {\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1397:42: replace == with != in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 44,
+        "line": 1397
+      },
+      "start": {
+        "column": 42,
+        "line": 1397
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace && with || in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1396,17 +1396,17 @@\n                     if depth == 2 {\n                         in_chosen = name == b\"chosen\";\n                     }\n                 }\n                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets\n                 // `in_chosen` afresh, so closing a node needs no step of its own.\n                 Token::EndNode => {}\n                 Token::Property { name, value } => {\n-                    if depth == 2 && in_chosen {\n+                    if depth == 2 || /* ~ changed by cargo-mutants ~ */ in_chosen {\n                         if name.is(b\"linux,initrd-start\") {\n                             start = Some(integer(value, self.offset_of(value))?);\n                         } else if name.is(b\"linux,initrd-end\") {\n                             end = Some(integer(value, self.offset_of(value))?);\n                         }\n                     }\n                 }\n             }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1404:35: replace && with || in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 37,
+        "line": 1404
+      },
+      "start": {
+        "column": 35,
+        "line": 1404
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace == with != in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1396,17 +1396,17 @@\n                     if depth == 2 {\n                         in_chosen = name == b\"chosen\";\n                     }\n                 }\n                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets\n                 // `in_chosen` afresh, so closing a node needs no step of its own.\n                 Token::EndNode => {}\n                 Token::Property { name, value } => {\n-                    if depth == 2 && in_chosen {\n+                    if depth != /* ~ changed by cargo-mutants ~ */ 2 && in_chosen {\n                         if name.is(b\"linux,initrd-start\") {\n                             start = Some(integer(value, self.offset_of(value))?);\n                         } else if name.is(b\"linux,initrd-end\") {\n                             end = Some(integer(value, self.offset_of(value))?);\n                         }\n                     }\n                 }\n             }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1404:30: replace == with != in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 32,
+        "line": 1404
+      },
+      "start": {
+        "column": 30,
+        "line": 1404
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace match guard end > start with true in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1410,17 +1410,17 @@\n                     }\n                 }\n             }\n         }\n \n         Ok(match (start, end) {\n             // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n             // \"no\".\n-            (Some(start), Some(end)) if end > start => Some(Region {\n+            (Some(start), Some(end)) if true /* ~ changed by cargo-mutants ~ */ => Some(Region {\n                 start,\n                 size_bytes: end - start,\n             }),\n             _ => None,\n         })\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "MatchArmGuard",
+    "name": "src/lib.rs:1418:41: replace match guard end > start with true in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "true",
+    "span": {
+      "end": {
+        "column": 52,
+        "line": 1418
+      },
+      "start": {
+        "column": 41,
+        "line": 1418
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace match guard end > start with false in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1410,17 +1410,17 @@\n                     }\n                 }\n             }\n         }\n \n         Ok(match (start, end) {\n             // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n             // \"no\".\n-            (Some(start), Some(end)) if end > start => Some(Region {\n+            (Some(start), Some(end)) if false /* ~ changed by cargo-mutants ~ */ => Some(Region {\n                 start,\n                 size_bytes: end - start,\n             }),\n             _ => None,\n         })\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "MatchArmGuard",
+    "name": "src/lib.rs:1418:41: replace match guard end > start with false in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "false",
+    "span": {
+      "end": {
+        "column": 52,
+        "line": 1418
+      },
+      "start": {
+        "column": 41,
+        "line": 1418
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace > with == in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1410,17 +1410,17 @@\n                     }\n                 }\n             }\n         }\n \n         Ok(match (start, end) {\n             // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n             // \"no\".\n-            (Some(start), Some(end)) if end > start => Some(Region {\n+            (Some(start), Some(end)) if end == /* ~ changed by cargo-mutants ~ */ start => Some(Region {\n                 start,\n                 size_bytes: end - start,\n             }),\n             _ => None,\n         })\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1418:45: replace > with == in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "==",
+    "span": {
+      "end": {
+        "column": 46,
+        "line": 1418
+      },
+      "start": {
+        "column": 45,
+        "line": 1418
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace > with < in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1410,17 +1410,17 @@\n                     }\n                 }\n             }\n         }\n \n         Ok(match (start, end) {\n             // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n             // \"no\".\n-            (Some(start), Some(end)) if end > start => Some(Region {\n+            (Some(start), Some(end)) if end < /* ~ changed by cargo-mutants ~ */ start => Some(Region {\n                 start,\n                 size_bytes: end - start,\n             }),\n             _ => None,\n         })\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1418:45: replace > with < in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "<",
+    "span": {
+      "end": {
+        "column": 46,
+        "line": 1418
+      },
+      "start": {
+        "column": 45,
+        "line": 1418
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace > with >= in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1410,17 +1410,17 @@\n                     }\n                 }\n             }\n         }\n \n         Ok(match (start, end) {\n             // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n             // \"no\".\n-            (Some(start), Some(end)) if end > start => Some(Region {\n+            (Some(start), Some(end)) if end >= /* ~ changed by cargo-mutants ~ */ start => Some(Region {\n                 start,\n                 size_bytes: end - start,\n             }),\n             _ => None,\n         })\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1418:45: replace > with >= in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": ">=",
+    "span": {
+      "end": {
+        "column": 46,
+        "line": 1418
+      },
+      "start": {
+        "column": 45,
+        "line": 1418
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace - with + in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1412,17 +1412,17 @@\n             }\n         }\n \n         Ok(match (start, end) {\n             // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n             // \"no\".\n             (Some(start), Some(end)) if end > start => Some(Region {\n                 start,\n-                size_bytes: end - start,\n+                size_bytes: end + /* ~ changed by cargo-mutants ~ */ start,\n             }),\n             _ => None,\n         })\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n     /// `Ok(None)` when the tree has no `/chosen` or no such property.\n     ///\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1420:33: replace - with + in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "+",
+    "span": {
+      "end": {
+        "column": 34,
+        "line": 1420
+      },
+      "start": {
+        "column": 33,
+        "line": 1420
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace - with / in DeviceTreeBlob<'a>::initial_ramdisk\n@@ -1412,17 +1412,17 @@\n             }\n         }\n \n         Ok(match (start, end) {\n             // `linux,initrd-end` is exclusive, so an empty initial ramdisk (start == end) is a\n             // \"no\".\n             (Some(start), Some(end)) if end > start => Some(Region {\n                 start,\n-                size_bytes: end - start,\n+                size_bytes: end / /* ~ changed by cargo-mutants ~ */ start,\n             }),\n             _ => None,\n         })\n     }\n \n     /// **The kernel's command line**: `/chosen/bootargs`, without its terminating zero byte, or\n     /// `Ok(None)` when the tree has no `/chosen` or no such property.\n     ///\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::initial_ramdisk",
+      "return_type": "-> Result<Option<Region>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1424
+        },
+        "start": {
+          "column": 5,
+          "line": 1353
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1420:33: replace - with / in DeviceTreeBlob<'a>::initial_ramdisk",
+    "package": "device_tree_blob",
+    "replacement": "/",
+    "span": {
+      "end": {
+        "column": 34,
+        "line": 1420
+      },
+      "start": {
+        "column": 33,
+        "line": 1420
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(None)\n@@ -1451,40 +1451,17 @@\n     /// ));\n     /// let tree = DeviceTreeBlob::from_bytes(blob)?;\n     /// let command_line = tree.boot_arguments()?.unwrap_or(b\"\");\n     /// assert_eq!(command_line, b\"\");\n     /// # Ok::<(), device_tree_blob::Error>(())\n     /// ```\n     #[doc(alias = \"bootargs\")]\n     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {\n-        let mut in_chosen = false;\n-        let mut tokens = self.tokens();\n-\n-        while let Some((depth, token)) = tokens.step()? {\n-            match token {\n-                Token::BeginNode { name } => {\n-                    if depth == 2 && name == b\"chosen\" {\n-                        in_chosen = true;\n-                    }\n-                }\n-                Token::EndNode => {\n-                    if depth == 2 && in_chosen {\n-                        return Ok(None);\n-                    }\n-                }\n-                Token::Property { name, value, .. } => {\n-                    if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n-                        let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n-                        return Ok(Some(&value[..end]));\n-                    }\n-                }\n-            }\n-        }\n-        Ok(None)\n+        Ok(None) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// The root node, the one every other node lies below.\n     ///\n     /// [`from_bytes`](Self::from_bytes) found it, so this reads nothing.\n     ///\n     /// # Examples\n     ///\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "src/lib.rs:1459:9: replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(None)",
+    "package": "device_tree_blob",
+    "replacement": "Ok(None)",
+    "span": {
+      "end": {
+        "column": 17,
+        "line": 1482
+      },
+      "start": {
+        "column": 9,
+        "line": 1459
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(Vec::new())))\n@@ -1451,40 +1451,17 @@\n     /// ));\n     /// let tree = DeviceTreeBlob::from_bytes(blob)?;\n     /// let command_line = tree.boot_arguments()?.unwrap_or(b\"\");\n     /// assert_eq!(command_line, b\"\");\n     /// # Ok::<(), device_tree_blob::Error>(())\n     /// ```\n     #[doc(alias = \"bootargs\")]\n     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {\n-        let mut in_chosen = false;\n-        let mut tokens = self.tokens();\n-\n-        while let Some((depth, token)) = tokens.step()? {\n-            match token {\n-                Token::BeginNode { name } => {\n-                    if depth == 2 && name == b\"chosen\" {\n-                        in_chosen = true;\n-                    }\n-                }\n-                Token::EndNode => {\n-                    if depth == 2 && in_chosen {\n-                        return Ok(None);\n-                    }\n-                }\n-                Token::Property { name, value, .. } => {\n-                    if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n-                        let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n-                        return Ok(Some(&value[..end]));\n-                    }\n-                }\n-            }\n-        }\n-        Ok(None)\n+        Ok(Some(Vec::leak(Vec::new()))) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// The root node, the one every other node lies below.\n     ///\n     /// [`from_bytes`](Self::from_bytes) found it, so this reads nothing.\n     ///\n     /// # Examples\n     ///\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "src/lib.rs:1459:9: replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(Vec::new())))",
+    "package": "device_tree_blob",
+    "replacement": "Ok(Some(Vec::leak(Vec::new())))",
+    "span": {
+      "end": {
+        "column": 17,
+        "line": 1482
+      },
+      "start": {
+        "column": 9,
+        "line": 1459
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(vec![0])))\n@@ -1451,40 +1451,17 @@\n     /// ));\n     /// let tree = DeviceTreeBlob::from_bytes(blob)?;\n     /// let command_line = tree.boot_arguments()?.unwrap_or(b\"\");\n     /// assert_eq!(command_line, b\"\");\n     /// # Ok::<(), device_tree_blob::Error>(())\n     /// ```\n     #[doc(alias = \"bootargs\")]\n     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {\n-        let mut in_chosen = false;\n-        let mut tokens = self.tokens();\n-\n-        while let Some((depth, token)) = tokens.step()? {\n-            match token {\n-                Token::BeginNode { name } => {\n-                    if depth == 2 && name == b\"chosen\" {\n-                        in_chosen = true;\n-                    }\n-                }\n-                Token::EndNode => {\n-                    if depth == 2 && in_chosen {\n-                        return Ok(None);\n-                    }\n-                }\n-                Token::Property { name, value, .. } => {\n-                    if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n-                        let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n-                        return Ok(Some(&value[..end]));\n-                    }\n-                }\n-            }\n-        }\n-        Ok(None)\n+        Ok(Some(Vec::leak(vec![0]))) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// The root node, the one every other node lies below.\n     ///\n     /// [`from_bytes`](Self::from_bytes) found it, so this reads nothing.\n     ///\n     /// # Examples\n     ///\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "src/lib.rs:1459:9: replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(vec![0])))",
+    "package": "device_tree_blob",
+    "replacement": "Ok(Some(Vec::leak(vec![0])))",
+    "span": {
+      "end": {
+        "column": 17,
+        "line": 1482
+      },
+      "start": {
+        "column": 9,
+        "line": 1459
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(vec![1])))\n@@ -1451,40 +1451,17 @@\n     /// ));\n     /// let tree = DeviceTreeBlob::from_bytes(blob)?;\n     /// let command_line = tree.boot_arguments()?.unwrap_or(b\"\");\n     /// assert_eq!(command_line, b\"\");\n     /// # Ok::<(), device_tree_blob::Error>(())\n     /// ```\n     #[doc(alias = \"bootargs\")]\n     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {\n-        let mut in_chosen = false;\n-        let mut tokens = self.tokens();\n-\n-        while let Some((depth, token)) = tokens.step()? {\n-            match token {\n-                Token::BeginNode { name } => {\n-                    if depth == 2 && name == b\"chosen\" {\n-                        in_chosen = true;\n-                    }\n-                }\n-                Token::EndNode => {\n-                    if depth == 2 && in_chosen {\n-                        return Ok(None);\n-                    }\n-                }\n-                Token::Property { name, value, .. } => {\n-                    if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n-                        let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n-                        return Ok(Some(&value[..end]));\n-                    }\n-                }\n-            }\n-        }\n-        Ok(None)\n+        Ok(Some(Vec::leak(vec![1]))) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// The root node, the one every other node lies below.\n     ///\n     /// [`from_bytes`](Self::from_bytes) found it, so this reads nothing.\n     ///\n     /// # Examples\n     ///\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "src/lib.rs:1459:9: replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(vec![1])))",
+    "package": "device_tree_blob",
+    "replacement": "Ok(Some(Vec::leak(vec![1])))",
+    "span": {
+      "end": {
+        "column": 17,
+        "line": 1482
+      },
+      "start": {
+        "column": 9,
+        "line": 1459
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace && with || in DeviceTreeBlob<'a>::boot_arguments\n@@ -1457,17 +1457,17 @@\n     #[doc(alias = \"bootargs\")]\n     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {\n         let mut in_chosen = false;\n         let mut tokens = self.tokens();\n \n         while let Some((depth, token)) = tokens.step()? {\n             match token {\n                 Token::BeginNode { name } => {\n-                    if depth == 2 && name == b\"chosen\" {\n+                    if depth == 2 || /* ~ changed by cargo-mutants ~ */ name == b\"chosen\" {\n                         in_chosen = true;\n                     }\n                 }\n                 Token::EndNode => {\n                     if depth == 2 && in_chosen {\n                         return Ok(None);\n                     }\n                 }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1465:35: replace && with || in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 37,
+        "line": 1465
+      },
+      "start": {
+        "column": 35,
+        "line": 1465
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace == with != in DeviceTreeBlob<'a>::boot_arguments\n@@ -1457,17 +1457,17 @@\n     #[doc(alias = \"bootargs\")]\n     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {\n         let mut in_chosen = false;\n         let mut tokens = self.tokens();\n \n         while let Some((depth, token)) = tokens.step()? {\n             match token {\n                 Token::BeginNode { name } => {\n-                    if depth == 2 && name == b\"chosen\" {\n+                    if depth != /* ~ changed by cargo-mutants ~ */ 2 && name == b\"chosen\" {\n                         in_chosen = true;\n                     }\n                 }\n                 Token::EndNode => {\n                     if depth == 2 && in_chosen {\n                         return Ok(None);\n                     }\n                 }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1465:30: replace == with != in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 32,
+        "line": 1465
+      },
+      "start": {
+        "column": 30,
+        "line": 1465
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace == with != in DeviceTreeBlob<'a>::boot_arguments\n@@ -1457,17 +1457,17 @@\n     #[doc(alias = \"bootargs\")]\n     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {\n         let mut in_chosen = false;\n         let mut tokens = self.tokens();\n \n         while let Some((depth, token)) = tokens.step()? {\n             match token {\n                 Token::BeginNode { name } => {\n-                    if depth == 2 && name == b\"chosen\" {\n+                    if depth == 2 && name != /* ~ changed by cargo-mutants ~ */ b\"chosen\" {\n                         in_chosen = true;\n                     }\n                 }\n                 Token::EndNode => {\n                     if depth == 2 && in_chosen {\n                         return Ok(None);\n                     }\n                 }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1465:43: replace == with != in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 45,
+        "line": 1465
+      },
+      "start": {
+        "column": 43,
+        "line": 1465
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace && with || in DeviceTreeBlob<'a>::boot_arguments\n@@ -1462,17 +1462,17 @@\n         while let Some((depth, token)) = tokens.step()? {\n             match token {\n                 Token::BeginNode { name } => {\n                     if depth == 2 && name == b\"chosen\" {\n                         in_chosen = true;\n                     }\n                 }\n                 Token::EndNode => {\n-                    if depth == 2 && in_chosen {\n+                    if depth == 2 || /* ~ changed by cargo-mutants ~ */ in_chosen {\n                         return Ok(None);\n                     }\n                 }\n                 Token::Property { name, value, .. } => {\n                     if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n                         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n                         return Ok(Some(&value[..end]));\n                     }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1470:35: replace && with || in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 37,
+        "line": 1470
+      },
+      "start": {
+        "column": 35,
+        "line": 1470
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace == with != in DeviceTreeBlob<'a>::boot_arguments\n@@ -1462,17 +1462,17 @@\n         while let Some((depth, token)) = tokens.step()? {\n             match token {\n                 Token::BeginNode { name } => {\n                     if depth == 2 && name == b\"chosen\" {\n                         in_chosen = true;\n                     }\n                 }\n                 Token::EndNode => {\n-                    if depth == 2 && in_chosen {\n+                    if depth != /* ~ changed by cargo-mutants ~ */ 2 && in_chosen {\n                         return Ok(None);\n                     }\n                 }\n                 Token::Property { name, value, .. } => {\n                     if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n                         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n                         return Ok(Some(&value[..end]));\n                     }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1470:30: replace == with != in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 32,
+        "line": 1470
+      },
+      "start": {
+        "column": 30,
+        "line": 1470
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace && with || in DeviceTreeBlob<'a>::boot_arguments\n@@ -1467,17 +1467,17 @@\n                     }\n                 }\n                 Token::EndNode => {\n                     if depth == 2 && in_chosen {\n                         return Ok(None);\n                     }\n                 }\n                 Token::Property { name, value, .. } => {\n-                    if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n+                    if depth == 2 && in_chosen || /* ~ changed by cargo-mutants ~ */ name.is(b\"bootargs\") {\n                         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n                         return Ok(Some(&value[..end]));\n                     }\n                 }\n             }\n         }\n         Ok(None)\n     }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1475:48: replace && with || in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 50,
+        "line": 1475
+      },
+      "start": {
+        "column": 48,
+        "line": 1475
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace && with || in DeviceTreeBlob<'a>::boot_arguments\n@@ -1467,17 +1467,17 @@\n                     }\n                 }\n                 Token::EndNode => {\n                     if depth == 2 && in_chosen {\n                         return Ok(None);\n                     }\n                 }\n                 Token::Property { name, value, .. } => {\n-                    if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n+                    if depth == 2 || /* ~ changed by cargo-mutants ~ */ in_chosen && name.is(b\"bootargs\") {\n                         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n                         return Ok(Some(&value[..end]));\n                     }\n                 }\n             }\n         }\n         Ok(None)\n     }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1475:35: replace && with || in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "||",
+    "span": {
+      "end": {
+        "column": 37,
+        "line": 1475
+      },
+      "start": {
+        "column": 35,
+        "line": 1475
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace == with != in DeviceTreeBlob<'a>::boot_arguments\n@@ -1467,17 +1467,17 @@\n                     }\n                 }\n                 Token::EndNode => {\n                     if depth == 2 && in_chosen {\n                         return Ok(None);\n                     }\n                 }\n                 Token::Property { name, value, .. } => {\n-                    if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n+                    if depth != /* ~ changed by cargo-mutants ~ */ 2 && in_chosen && name.is(b\"bootargs\") {\n                         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n                         return Ok(Some(&value[..end]));\n                     }\n                 }\n             }\n         }\n         Ok(None)\n     }\n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1475:30: replace == with != in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 32,
+        "line": 1475
+      },
+      "start": {
+        "column": 30,
+        "line": 1475
+      }
+    }
+  },
+  {
+    "diff": "--- src/lib.rs\n+++ replace == with != in DeviceTreeBlob<'a>::boot_arguments\n@@ -1468,17 +1468,17 @@\n                 }\n                 Token::EndNode => {\n                     if depth == 2 && in_chosen {\n                         return Ok(None);\n                     }\n                 }\n                 Token::Property { name, value, .. } => {\n                     if depth == 2 && in_chosen && name.is(b\"bootargs\") {\n-                        let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());\n+                        let end = value.iter().position(|&b| b != /* ~ changed by cargo-mutants ~ */ 0).unwrap_or(value.len());\n                         return Ok(Some(&value[..end]));\n                     }\n                 }\n             }\n         }\n         Ok(None)\n     }\n \n",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "DeviceTreeBlob<'a>::boot_arguments",
+      "return_type": "-> Result<Option<&'a[u8]>, Error>",
+      "span": {
+        "end": {
+          "column": 6,
+          "line": 1483
+        },
+        "start": {
+          "column": 5,
+          "line": 1426
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "src/lib.rs:1476:64: replace == with != in DeviceTreeBlob<'a>::boot_arguments",
+    "package": "device_tree_blob",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 66,
+        "line": 1476
+      },
+      "start": {
+        "column": 64,
+        "line": 1476
+      }
+    }
+  }
+]

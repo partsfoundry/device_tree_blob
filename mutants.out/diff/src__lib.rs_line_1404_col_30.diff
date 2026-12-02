@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace == with != in DeviceTreeBlob<'a>::initial_ramdisk
+@@ -1396,17 +1396,17 @@
+                     if depth == 2 {
+                         in_chosen = name == b"chosen";
+                     }
+                 }
+                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets
+                 // `in_chosen` afresh, so closing a node needs no step of its own.
+                 Token::EndNode => {}
+                 Token::Property { name, value } => {
+-                    if depth == 2 && in_chosen {
++                    if depth != /* ~ changed by cargo-mutants ~ */ 2 && in_chosen {
+                         if name.is(b"linux,initrd-start") {
+                             start = Some(integer(value, self.offset_of(value))?);
+                         } else if name.is(b"linux,initrd-end") {
+                             end = Some(integer(value, self.offset_of(value))?);
+                         }
+                     }
+                 }
+             }
