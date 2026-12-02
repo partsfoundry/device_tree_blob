@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace == with != in DeviceTreeBlob<'a>::initial_ramdisk
+@@ -1388,17 +1388,17 @@
+         let mut start: Option<u64> = None;
+         let mut end: Option<u64> = None;
+         let mut in_chosen = false;
+         let mut tokens = self.tokens();
+ 
+         while let Some((depth, token)) = tokens.step()? {
+             match token {
+                 Token::BeginNode { name } => {
+-                    if depth == 2 {
++                    if depth != /* ~ changed by cargo-mutants ~ */ 2 {
+                         in_chosen = name == b"chosen";
+                     }
+                 }
+                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets
+                 // `in_chosen` afresh, so closing a node needs no step of its own.
+                 Token::EndNode => {}
+                 Token::Property { name, value } => {
+                     if depth == 2 && in_chosen {

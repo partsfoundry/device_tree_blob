@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace && with || in DeviceTreeBlob<'a>::boot_arguments
+@@ -1457,17 +1457,17 @@
+     #[doc(alias = "bootargs")]
+     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {
+         let mut in_chosen = false;
+         let mut tokens = self.tokens();
+ 
+         while let Some((depth, token)) = tokens.step()? {
+             match token {
+                 Token::BeginNode { name } => {
+-                    if depth == 2 && name == b"chosen" {
++                    if depth == 2 || /* ~ changed by cargo-mutants ~ */ name == b"chosen" {
+                         in_chosen = true;
+                     }
+                 }
+                 Token::EndNode => {
+                     if depth == 2 && in_chosen {
+                         return Ok(None);
+                     }
+                 }

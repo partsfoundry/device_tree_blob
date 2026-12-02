@@ -709,6 +709,24 @@ fn boot_arguments_are_found_past_a_sibling_and_a_child_node() {
     assert_eq!(dt.boot_arguments(), Ok(Some(&b"console=ttyS0 quiet"[..])));
 }
 
+/// The search ends when `/chosen` closes: a `bootargs` in a later sibling of `/chosen` is not
+/// the command line, even when `/chosen` has none of its own.
+#[test]
+fn boot_arguments_end_where_chosen_closes() {
+    let mut b = Blob::new();
+    b.begin_node(b"");
+    b.begin_node(b"chosen");
+    b.prop(b"stdout-path", b"/pl011@9000000\0");
+    b.end_node();
+    b.begin_node(b"leftover");
+    b.prop(b"bootargs", b"forged\0");
+    b.end_node();
+    b.end_node();
+    let blob = b.finish();
+    let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    assert_eq!(dt.boot_arguments(), Ok(None));
+}
+
 // The tests above came from the baseline run's survivor list; the ones below close the gaps that
 // list still had after them. Several survivors dodge the earlier tests by coincidence of shape
 // (a device that is a direct child of the root never reads the inherited cell slots; a matched

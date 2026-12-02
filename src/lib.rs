@@ -1397,11 +1397,9 @@ impl<'a> DeviceTreeBlob<'a> {
                         in_chosen = name == b"chosen";
                     }
                 }
-                Token::EndNode => {
-                    if depth == 2 {
-                        in_chosen = false;
-                    }
-                }
+                // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets
+                // `in_chosen` afresh, so closing a node needs no step of its own.
+                Token::EndNode => {}
                 Token::Property { name, value } => {
                     if depth == 2 && in_chosen {
                         if name.is(b"linux,initrd-start") {
