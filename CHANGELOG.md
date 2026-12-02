@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.1
 
 - First version.
 - `from_bytes` accepts an empty strings block that starts at the blob's end, where a tree with no
