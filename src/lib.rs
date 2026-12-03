@@ -559,7 +559,7 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// A memory node is a child of the root that is named `memory` or `memory@<address>`, or that
     /// says `device_type = "memory"`, and that the firmware has not disabled: a `status` other than
-    /// `"okay"` (or the older `"ok"`) leaves the node out, as Linux leaves it out. Its `reg` is
+    /// `"okay"` (or the older `"ok"`) leaves the node out. Its `reg` is
     /// decoded with the root's cell widths. Linux's `linux,usable-memory`, which a kexec loader
     /// writes to narrow a bank, is not read.
     ///
@@ -1836,7 +1836,7 @@ fn integer(value: &[u8], value_at: usize) -> Result<u64, Error> {
 /// 32-bit big-endian words concatenated.
 ///
 /// A cell count above [`MAXIMUM_CELLS`], or a `value` that is not a whole number of pairs, is
-/// [`ErrorKind::BadValue`] at `value_at`, where the value starts, as libfdt and Linux refuse both.
+/// [`ErrorKind::BadValue`] at `value_at`, where the value starts.
 /// A pair is refused at its own offset: [`ErrorKind::BadValue`] for a cell value wider than 64
 /// bits, [`ErrorKind::RegionOverflow`] for one that wraps, and [`ErrorKind::BufferTooSmall`] for
 /// one that finds `out` full.
@@ -1894,7 +1894,7 @@ fn decode_regions(
 
 /// Concatenate 32-bit big-endian cells into one u64. A nonzero cell above the low two is a value
 /// wider than 64 bits, which a [`Region`] cannot hold, so it is [`ErrorKind::BadValue`] rather than
-/// truncated to its low 64 bits as Linux's `of_read_number` does.
+/// truncated to its low 64 bits.
 fn cells(value: &[u8]) -> Result<u64, ErrorKind> {
     let mut number = 0u64;
     let (whole, _) = value.as_chunks::<4>();
