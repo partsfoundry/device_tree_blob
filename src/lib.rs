@@ -133,8 +133,8 @@ pub const MAXIMUM_TOTAL_SIZE_BYTES: usize = 2 * 1024 * 1024;
 #[doc(alias = "FDT_MAX_NCELLS")]
 pub const MAXIMUM_CELLS: u32 = 4;
 
-/// How deeply the structure block may nest, the root counting as depth 1. The
-/// specification states no maximum, so 64 is this crate's own choice.
+/// How deeply the structure block may nest, the root counting as depth 1. The specification states
+/// no maximum, so 64 is this crate's own choice.
 ///
 /// A lookup keeps a few words per open node on the caller's stack, so the nesting has a bound. A
 /// tree nested deeper is refused with [`ErrorKind::TooDeep`] by every lookup alike, rather than read by
