@@ -122,8 +122,8 @@ const HEADER_BYTES: usize = 40;
 /// `from_pointer` trusts the header's length before anything is validated, and the magic says only
 /// that the pointer is at a blob. Without this ceiling a `totalsize` of `0xffff_ffff` becomes a
 /// 4 GiB slice read past the end of RAM, a fault on the boot path before any handler can say why.
-/// 2 MiB is Linux's `MAX_FDT_SIZE` (`SZ_2M` in `arch/arm64/include/asm/boot.h`); QEMU's `virt`
-/// blobs are under 64 KiB.
+/// The specification states no maximum, so 2 MiB is this crate's own choice; QEMU's `virt` blobs are
+/// under 64 KiB.
 #[doc(alias = "MAX_FDT_SIZE")]
 #[doc(alias = "totalsize")]
 pub const MAXIMUM_TOTAL_SIZE_BYTES: usize = 2 * 1024 * 1024;
@@ -133,13 +133,12 @@ pub const MAXIMUM_TOTAL_SIZE_BYTES: usize = 2 * 1024 * 1024;
 #[doc(alias = "FDT_MAX_NCELLS")]
 pub const MAXIMUM_CELLS: u32 = 4;
 
-/// How deeply the structure block may nest, the root counting as depth 1: 64, as Linux's
-/// `FDT_MAX_DEPTH`.
+/// How deeply the structure block may nest, the root counting as depth 1. The specification states
+/// no maximum, so 64 is this crate's own choice.
 ///
 /// A lookup keeps a few words per open node on the caller's stack, so the nesting has a bound. A
 /// tree nested deeper is refused with [`ErrorKind::TooDeep`] by every lookup alike, rather than read by
 /// some and not others. Real trees nest well under ten deep.
-#[doc(alias = "FDT_MAX_DEPTH")]
 pub const MAXIMUM_DEPTH: usize = 64;
 
 fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {
@@ -560,7 +559,7 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// A memory node is a child of the root that is named `memory` or `memory@<address>`, or that
     /// says `device_type = "memory"`, and that the firmware has not disabled: a `status` other than
-    /// `"okay"` (or the older `"ok"`) leaves the node out, as Linux leaves it out. Its `reg` is
+    /// `"okay"` (or the older `"ok"`) leaves the node out. Its `reg` is
     /// decoded with the root's cell widths. Linux's `linux,usable-memory`, which a kexec loader
     /// writes to narrow a bank, is not read.
     ///
@@ -1837,7 +1836,7 @@ fn integer(value: &[u8], value_at: usize) -> Result<u64, Error> {
 /// 32-bit big-endian words concatenated.
 ///
 /// A cell count above [`MAXIMUM_CELLS`], or a `value` that is not a whole number of pairs, is
-/// [`ErrorKind::BadValue`] at `value_at`, where the value starts, as libfdt and Linux refuse both.
+/// [`ErrorKind::BadValue`] at `value_at`, where the value starts.
 /// A pair is refused at its own offset: [`ErrorKind::BadValue`] for a cell value wider than 64
 /// bits, [`ErrorKind::RegionOverflow`] for one that wraps, and [`ErrorKind::BufferTooSmall`] for
 /// one that finds `out` full.
@@ -1895,7 +1894,7 @@ fn decode_regions(
 
 /// Concatenate 32-bit big-endian cells into one u64. A nonzero cell above the low two is a value
 /// wider than 64 bits, which a [`Region`] cannot hold, so it is [`ErrorKind::BadValue`] rather than
-/// truncated to its low 64 bits as Linux's `of_read_number` does.
+/// truncated to its low 64 bits.
 fn cells(value: &[u8]) -> Result<u64, ErrorKind> {
     let mut number = 0u64;
     let (whole, _) = value.as_chunks::<4>();

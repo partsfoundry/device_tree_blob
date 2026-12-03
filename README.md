@@ -68,12 +68,13 @@ A few behaviors a stranger may not expect:
   walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
   the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
   `#[non_exhaustive]`, so a match needs a wildcard arm and `..` in each pattern with fields.
-- Cell widths come from the nearest ancestor that declares them, as Linux does. The
-  specification instead applies its default to a parent that declares none, so the two read a
-  tree differently when a parent is silent and an ancestor is not. When no ancestor declares them,
-  the crate uses the specification's default of 2 and 1, where Linux uses 1 and 1. The one
-  exception is `reserved_memory_regions`, which uses 2 and 2 when neither the root nor
-  `/reserved-memory` declares them.
+- Cell widths come from the nearest ancestor that declares them, as OpenBSD's
+  `fdt_get_cells` (`sys/dev/ofw/fdt.c` 1.44) reads them. The specification instead
+  applies its default to a parent that declares none, so the two read a tree differently when a
+  parent is silent and an ancestor is not. When no ancestor declares them, the crate uses the
+  specification's default of 2 and 1, where OpenBSD uses 1 and 1. The one exception is
+  `reserved_memory_regions`, which uses 2 and 2 when neither the root nor `/reserved-memory`
+  declares them.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
 - A `Region` from a register lookup holds the address as the node's parent bus sees it. The crate

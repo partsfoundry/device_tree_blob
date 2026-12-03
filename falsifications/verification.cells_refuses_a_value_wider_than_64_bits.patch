@@ -3,8 +3,8 @@ Falsifies `device_tree_blob::verification::cells_refuses_a_value_wider_than_64_b
 The defect: `cells` drops its check that the value so far fits in 32 bits before it shifts the
 next cell in. The loop still compiles and still reads one- and two-cell values correctly, which is
 all most real trees declare; only a nonzero cell above the low two differs, and then the high cell
-is shifted out of the u64 and the region is silently truncated to its low 64 bits, which is how
-Linux's `of_read_number` reads it and what this crate refuses.
+is shifted out of the u64 and the region is silently truncated to its low 64 bits, which is
+what this crate refuses.
 
 Expected to fail: the harness's `assert!(value[..low].iter().all(|&byte| byte == 0))` on the `Ok`
 arm, for any value of three or more cells with a nonzero cell above the low two.

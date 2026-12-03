@@ -1,3 +1,0 @@
-src/lib.rs:1459:9: replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(Vec::new())))
-src/lib.rs:1459:9: replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(vec![0])))
-src/lib.rs:1459:9: replace DeviceTreeBlob<'a>::boot_arguments -> Result<Option<&'a[u8]>, Error> with Ok(Some(Vec::leak(vec![1])))
