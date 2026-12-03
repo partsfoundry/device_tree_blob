@@ -122,8 +122,8 @@ const HEADER_BYTES: usize = 40;
 /// `from_pointer` trusts the header's length before anything is validated, and the magic says only
 /// that the pointer is at a blob. Without this ceiling a `totalsize` of `0xffff_ffff` becomes a
 /// 4 GiB slice read past the end of RAM, a fault on the boot path before any handler can say why.
-/// 2 MiB is Linux's `MAX_FDT_SIZE` (`SZ_2M` in `arch/arm64/include/asm/boot.h`); QEMU's `virt`
-/// blobs are under 64 KiB.
+/// The specification states no maximum, so 2 MiB is this crate's own choice; QEMU's `virt` blobs are
+/// under 64 KiB.
 #[doc(alias = "MAX_FDT_SIZE")]
 #[doc(alias = "totalsize")]
 pub const MAXIMUM_TOTAL_SIZE_BYTES: usize = 2 * 1024 * 1024;
@@ -133,13 +133,12 @@ pub const MAXIMUM_TOTAL_SIZE_BYTES: usize = 2 * 1024 * 1024;
 #[doc(alias = "FDT_MAX_NCELLS")]
 pub const MAXIMUM_CELLS: u32 = 4;
 
-/// How deeply the structure block may nest, the root counting as depth 1: 64, as Linux's
-/// `FDT_MAX_DEPTH`.
+/// How deeply the structure block may nest, the root counting as depth 1. The
+/// specification states no maximum, so 64 is this crate's own choice.
 ///
 /// A lookup keeps a few words per open node on the caller's stack, so the nesting has a bound. A
 /// tree nested deeper is refused with [`ErrorKind::TooDeep`] by every lookup alike, rather than read by
 /// some and not others. Real trees nest well under ten deep.
-#[doc(alias = "FDT_MAX_DEPTH")]
 pub const MAXIMUM_DEPTH: usize = 64;
 
 fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {

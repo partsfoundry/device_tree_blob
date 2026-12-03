@@ -3,6 +3,11 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- `MAXIMUM_DEPTH` loses its `FDT_MAX_DEPTH` search alias, and the size and depth limits say they are
+  this crate's own choices. No value changes.
+
 ## 0.1.0-pre.1
 
 - First version.
