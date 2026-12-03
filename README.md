@@ -72,8 +72,9 @@ A few behaviors a stranger may not expect:
   `fdt_get_cells` (`sys/dev/ofw/fdt.c` 1.44) reads them. The specification instead
   applies its default to a parent that declares none, so the two read a tree differently when a
   parent is silent and an ancestor is not. When no ancestor declares them, the crate uses the
-  specification's default of 2 and 1, where OpenBSD uses 1 and 1. The one exception is `reserved_memory_regions`, which uses 2 and 2 when neither the root nor
-  `/reserved-memory` declares them.
+  specification's default of 2 and 1, where OpenBSD uses 1 and 1. The one exception is
+  `reserved_memory_regions`, which uses 2 and 2 when neither the root nor `/reserved-memory`
+  declares them.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
 - A `Region` from a register lookup holds the address as the node's parent bus sees it. The crate
