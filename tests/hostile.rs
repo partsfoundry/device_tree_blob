@@ -320,8 +320,8 @@ fn reservations_are_read_entry_by_entry() {
 
     let mut out = [Region::default(); 4];
     assert_eq!(dt.memory_reservations(&mut out), Ok(2));
-    assert_eq!((out[0].start, out[0].size_bytes), (0, 0x1000));
-    assert_eq!((out[1].start, out[1].size_bytes), (0x8000_0000, 0x2000));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0, 0x1000));
+    assert_eq!((out[1].start(), out[1].size_bytes()), (0x8000_0000, 0x2000));
 
     // An entry that wraps the address space is refused, when the tree is built, as a `reg` pair of
     // that shape is when it is read, and one that ends exactly at the top is not.
@@ -369,11 +369,11 @@ fn memory_with_one_start_cell() {
     let mut out = [Region::default(); 4];
     assert_eq!(dt.memory_regions(&mut out), Ok(2));
     assert_eq!(
-        (out[0].start, out[0].size_bytes),
+        (out[0].start(), out[0].size_bytes()),
         (0x4000_0000, 0x0100_0000)
     );
     assert_eq!(
-        (out[1].start, out[1].size_bytes),
+        (out[1].start(), out[1].size_bytes()),
         (0x9000_0000, 0x0010_0000)
     );
 }
@@ -407,8 +407,8 @@ fn cell_widths_are_inherited_and_a_reg_uses_its_parents() {
 
     let mut out = [Region::default(); 4];
     assert_eq!(dt.node_register_regions(b"dev", &mut out), Ok(2));
-    assert_eq!((out[0].start, out[0].size_bytes), (0x1000_0000, 0x100));
-    assert_eq!((out[1].start, out[1].size_bytes), (0x2000_0000, 0x200));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0x1000_0000, 0x100));
+    assert_eq!((out[1].start(), out[1].size_bytes()), (0x2000_0000, 0x200));
 }
 
 /// Only a name match may set the target: with `||` in the match condition, the first depth-2 node
@@ -431,7 +431,7 @@ fn a_prefix_finds_its_node_not_the_first_node() {
 
     let mut out = [Region::default(); 2];
     assert_eq!(dt.node_register_regions(b"uart", &mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), (0x900_0000, 0x1000));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0x900_0000, 0x1000));
 }
 
 /// A property after its node's first child is refused when the tree is built. The specification
@@ -504,7 +504,7 @@ fn a_declaration_at_the_deepest_depth_has_its_own_slot() {
 
     let mut out = [Region::default(); 1];
     assert_eq!(dt.node_register_regions(b"m", &mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), (0xAB00, 0x40));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0xAB00, 0x40));
 }
 
 /// The compatible walker's own copies of the same rules: the root cannot be a device (its match
@@ -541,7 +541,7 @@ fn compatible_respects_the_root_and_the_cell_widths() {
         dt.node_register_regions_compatible(b"google,goldfish-rtc", &mut out),
         Ok(1)
     );
-    assert_eq!((out[0].start, out[0].size_bytes), (0x0010_1000, 0x1000));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0x0010_1000, 0x1000));
 }
 
 /// Property lookup is by name, not position, and the walk has to stride over values whose
@@ -620,7 +620,7 @@ fn initial_ramdisk_reads_widths_and_refuses_the_empty_and_the_misnamed() {
         .initial_ramdisk()
         .unwrap()
         .expect("a real initial ramdisk range");
-    assert_eq!((r.start, r.size_bytes), (0x4800_0000, 0x8000));
+    assert_eq!((r.start(), r.size_bytes()), (0x4800_0000, 0x8000));
 
     let blob = build(b"chosen", 0x4800_0000, 0x4800_0000);
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
@@ -809,7 +809,10 @@ fn compatible_inherits_cell_widths_through_a_silent_bus() {
         dt.node_register_regions_compatible(b"example,testdev", &mut out),
         Ok(1)
     );
-    assert_eq!((out[0].start, out[0].size_bytes), (0x2000, 0x1_0000_2000));
+    assert_eq!(
+        (out[0].start(), out[0].size_bytes()),
+        (0x2000, 0x1_0000_2000)
+    );
 }
 
 /// A `reg` before any node has no parent to decode against, and a walker that met one would index
@@ -874,7 +877,10 @@ fn reserved_memory_defaults_to_the_roots_cell_widths() {
 
     let mut out = [Region::default(); 4];
     assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), (0x8000_0000, 0x4_0000));
+    assert_eq!(
+        (out[0].start(), out[0].size_bytes()),
+        (0x8000_0000, 0x4_0000)
+    );
 }
 
 /// And `/reserved-memory` may override those widths for its own children, which the fixture
@@ -902,7 +908,7 @@ fn reserved_memory_honors_its_own_declared_widths() {
 
     let mut out = [Region::default(); 4];
     assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), (0x1000, 0x2000));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0x1000, 0x2000));
 
     // Only the root's and `/reserved-memory`'s own declarations count: a sibling bus that declares
     // two and two before it leaves the root's one and one in force for the children.
@@ -923,7 +929,7 @@ fn reserved_memory_honors_its_own_declared_widths() {
     let blob = b.finish();
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
     assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), (0x1000, 0x2000));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0x1000, 0x2000));
 }
 
 /// `/chosen` stops meaning chosen when it closes, and only then: a later sibling's
@@ -948,7 +954,7 @@ fn initial_ramdisk_properties_after_chosen_closes_do_not_count() {
         .initial_ramdisk()
         .unwrap()
         .expect("the real range from /chosen");
-    assert_eq!((r.start, r.size_bytes), (0x4800_0000, 0x2_0000));
+    assert_eq!((r.start(), r.size_bytes()), (0x4800_0000, 0x2_0000));
 
     let mut b = Blob::new();
     b.begin_node(b"");
@@ -966,7 +972,7 @@ fn initial_ramdisk_properties_after_chosen_closes_do_not_count() {
         .initial_ramdisk()
         .unwrap()
         .expect("the child's property is not /chosen's");
-    assert_eq!((r.start, r.size_bytes), (0x4800_0000, 0x2_0000));
+    assert_eq!((r.start(), r.size_bytes()), (0x4800_0000, 0x2_0000));
 }
 
 /// **Each walker's per-depth stack reaches the deepest depth.** The walkers beside `node_register_regions`
@@ -1256,14 +1262,14 @@ fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
     let mut out = [Region::default(); 2];
     let dev = (0x1000, 0x10);
     assert_eq!(dt.node_register_regions(b"dev", &mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), dev);
+    assert_eq!((out[0].start(), out[0].size_bytes()), dev);
     assert_eq!(
         dt.node_register_regions_compatible(b"example,dev", &mut out),
         Ok(1)
     );
-    assert_eq!((out[0].start, out[0].size_bytes), dev);
+    assert_eq!((out[0].start(), out[0].size_bytes()), dev);
     assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), (0x2000, 0x20));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0x2000, 0x20));
 }
 
 /// An empty needle names no device. A `compatible` value ends in a zero byte, so splitting it on zero byte
@@ -1377,7 +1383,7 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
             let case = (core::str::from_utf8(bad).unwrap(), at_root);
             assert_eq!(dt.memory_regions(&mut out), Ok(1), "{case:?}");
             assert_eq!(
-                (out[0].start, out[0].size_bytes),
+                (out[0].start(), out[0].size_bytes()),
                 (0x4000_0000, 0x1000),
                 "{case:?}"
             );
@@ -1387,7 +1393,7 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
                 "{case:?}"
             );
             assert_eq!(
-                (out[0].start, out[0].size_bytes),
+                (out[0].start(), out[0].size_bytes()),
                 (0x1000, 0x10),
                 "{case:?}"
             );
@@ -1397,13 +1403,13 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
                 "{case:?}"
             );
             assert_eq!(
-                (out[0].start, out[0].size_bytes),
+                (out[0].start(), out[0].size_bytes()),
                 (0x1000, 0x10),
                 "{case:?}"
             );
             assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1), "{case:?}");
             assert_eq!(
-                (out[0].start, out[0].size_bytes),
+                (out[0].start(), out[0].size_bytes()),
                 (0x2000, 0x20),
                 "{case:?}"
             );
@@ -1434,7 +1440,7 @@ fn node_reg_stops_at_the_first_matching_node_even_without_a_reg() {
 
     // The control: asked for the second node by its own name, it answers.
     assert_eq!(dt.node_register_regions(b"uart@2", &mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), (0x2000, 0x100));
+    assert_eq!((out[0].start(), out[0].size_bytes()), (0x2000, 0x100));
 }
 
 /// Only the root's `reserved-memory` child is the reservation list. One nested deeper (here under
@@ -1476,7 +1482,10 @@ fn a_reserved_memory_node_below_the_root_is_not_the_reservation_list() {
     let blob = b.finish();
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
     assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
-    assert_eq!((out[0].start, out[0].size_bytes), (0x8000_0000, 0x4_0000));
+    assert_eq!(
+        (out[0].start(), out[0].size_bytes()),
+        (0x8000_0000, 0x4_0000)
+    );
 }
 
 /// A property whose length, a `u32` from the blob, runs far past the blob is refused as truncated
@@ -1832,7 +1841,7 @@ fn memory_is_a_named_or_typed_root_child_the_firmware_has_not_disabled() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let mut out = [Region::default(); 8];
     let n = dt.memory_regions(&mut out).unwrap();
-    let starts: Vec<u64> = out[..n].iter().map(|region| region.start).collect();
+    let starts: Vec<u64> = out[..n].iter().map(|region| region.start()).collect();
     assert_eq!(starts, [0x2000, 0x3000, 0x7000]);
 }
 
