@@ -11,7 +11,7 @@ sentence beside it.
   refused at its offset and ends the walk. The first cell is a `PciBusAddressHighCell`, whose
   `space` is a `PciAddressSpace`, and `PciRange::parent_bus_address_of` translates a PCI address
   inside a window. Provisional names:
-  `pci_host_bridge_ranges`, `PciRanges`, `PciRange` and its fields `pci_bus_address_high_cell`,
+  `pci_host_bridge_ranges`, `PciRanges`, `PciRange` and its accessors `pci_bus_address_high_cell`,
   `pci_bus_address`, `parent_bus_address` and `size_bytes`, `parent_bus_address_of`,
   `PciBusAddressHighCell` and its methods `from_bits`, `bits`, `space`, `is_prefetchable`,
   `is_relocatable`, `is_aliased`, `bus_number`, `device_number`, `function_number` and

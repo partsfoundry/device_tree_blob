@@ -234,22 +234,38 @@ impl core::fmt::Debug for PciBusAddressHighCell {
 /// one too; where the parent is the processor's own bus, as on QEMU's `virt` machines and the
 /// JH7110, it is the processor's physical address.
 ///
-/// The fields are public to read. The type is `#[non_exhaustive]`, so a later field breaks no
-/// caller; [`Node::pci_host_bridge_ranges`] builds them.
+/// The fields are private and read through accessors, so a later check on a decoded value or a
+/// change of representation breaks no caller. [`Node::pci_host_bridge_ranges`] builds them; there
+/// is no public constructor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct PciRange {
-    /// The window's first cell: its address space and attributes.
-    pub pci_bus_address_high_cell: PciBusAddressHighCell,
-    /// The window's first PCI address, from the cells the binding calls `phys.mid` and `phys.lo`.
-    pub pci_bus_address: u64,
-    /// Where the window's first byte lies on the bridge's parent bus.
-    pub parent_bus_address: u64,
-    /// The window's length in bytes.
-    pub size_bytes: u64,
+    pci_bus_address_high_cell: PciBusAddressHighCell,
+    pci_bus_address: u64,
+    parent_bus_address: u64,
+    size_bytes: u64,
 }
 
 impl PciRange {
+    /// The window's first cell: its address space and attributes.
+    pub const fn pci_bus_address_high_cell(&self) -> PciBusAddressHighCell {
+        self.pci_bus_address_high_cell
+    }
+
+    /// The window's first PCI address, from the cells the binding calls `phys.mid` and `phys.lo`.
+    pub const fn pci_bus_address(&self) -> u64 {
+        self.pci_bus_address
+    }
+
+    /// Where the window's first byte lies on the bridge's parent bus.
+    pub const fn parent_bus_address(&self) -> u64 {
+        self.parent_bus_address
+    }
+
+    /// The window's length in bytes.
+    pub const fn size_bytes(&self) -> u64 {
+        self.size_bytes
+    }
+
     /// The parent bus address of `pci_bus_address`, when the window holds it; `None` when it lies
     /// outside the window.
     ///
@@ -271,7 +287,7 @@ impl PciRange {
     ///     .pci_host_bridge_ranges()?
     ///     .expect("the bridge has `ranges`")
     ///     .find_map(|range| range.ok().filter(|range| {
-    ///         range.pci_bus_address_high_cell.space() == PciAddressSpace::Io
+    ///         range.pci_bus_address_high_cell().space() == PciAddressSpace::Io
     ///     }))
     ///     .expect("QEMU maps an input and output window");
     /// assert_eq!(input_output.parent_bus_address_of(0x3f8), Some(0x0300_03f8));
@@ -418,10 +434,10 @@ impl<'a> Node<'a> {
     /// let bridge = tree.find_node(b"/soc/pci").expect("QEMU's PCI host bridge");
     /// let mut ranges = bridge.pci_host_bridge_ranges()?.expect("the bridge has `ranges`");
     /// let window = ranges.nth(1).expect("a second window")?;
-    /// assert_eq!(window.pci_bus_address_high_cell.space(), PciAddressSpace::Memory32Bit);
-    /// assert_eq!(window.pci_bus_address, 0x4000_0000);
-    /// assert_eq!(window.parent_bus_address, 0x4000_0000);
-    /// assert_eq!(window.size_bytes, 0x4000_0000);
+    /// assert_eq!(window.pci_bus_address_high_cell().space(), PciAddressSpace::Memory32Bit);
+    /// assert_eq!(window.pci_bus_address(), 0x4000_0000);
+    /// assert_eq!(window.parent_bus_address(), 0x4000_0000);
+    /// assert_eq!(window.size_bytes(), 0x4000_0000);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "ranges")]
