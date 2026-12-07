@@ -28,6 +28,9 @@ const BUS_NUMBER_SHIFT: u32 = 16;
 const DEVICE_NUMBER_SHIFT: u32 = 11;
 const FUNCTION_NUMBER_SHIFT: u32 = 8;
 
+/// The `device_type` value of a PCI host bridge, with its terminating zero byte.
+const PCI_DEVICE_TYPE: &[u8] = b"pci\0";
+
 /// The cells of a PCI address, which a PCI host bridge's `#address-cells` must declare.
 const PCI_BUS_ADDRESS_CELLS: u32 = 3;
 
@@ -38,12 +41,16 @@ const PCI_BUS_ADDRESS_CELLS: u32 = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PciAddressSpace {
     /// Configuration space, `ss` 0.
+    #[doc(alias = "SPACE_CONFIG")]
     Configuration,
     /// Input and output (I/O) space, `ss` 1.
+    #[doc(alias = "SPACE_IO")]
     Io,
     /// Memory space addressed with 32 bits, `ss` 2.
+    #[doc(alias = "MEM32")]
     Memory32Bit,
     /// Memory space addressed with 64 bits, `ss` 3.
+    #[doc(alias = "MEM64")]
     Memory64Bit,
 }
 
@@ -67,6 +74,7 @@ pub enum PciAddressSpace {
 /// assert_eq!(cell.bits(), 0xc300_0000);
 /// ```
 #[doc(alias = "phys.hi")]
+#[doc(alias = "pci_hi")]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PciBusAddressHighCell(u32);
 
@@ -80,6 +88,7 @@ impl PciBusAddressHighCell {
     ///
     /// assert_eq!(PciBusAddressHighCell::from_bits(0x0100_0000).bits(), 0x0100_0000);
     /// ```
+    #[must_use]
     pub const fn from_bits(bits: u32) -> Self {
         PciBusAddressHighCell(bits)
     }
@@ -107,6 +116,7 @@ impl PciBusAddressHighCell {
     /// assert_eq!(PciBusAddressHighCell::from_bits(0x0100_0000).space(), PciAddressSpace::Io);
     /// assert_eq!(PciBusAddressHighCell::from_bits(0x8200_0000).space(), PciAddressSpace::Memory32Bit);
     /// ```
+    #[doc(alias = "ss")]
     pub const fn space(self) -> PciAddressSpace {
         match (self.0 >> SPACE_SHIFT) & 0b11 {
             0 => PciAddressSpace::Configuration,
@@ -126,6 +136,7 @@ impl PciBusAddressHighCell {
     /// assert!(PciBusAddressHighCell::from_bits(0x4300_0000).is_prefetchable());
     /// assert!(!PciBusAddressHighCell::from_bits(0x0300_0000).is_prefetchable());
     /// ```
+    #[doc(alias = "p")]
     pub const fn is_prefetchable(self) -> bool {
         self.0 & PREFETCHABLE_BIT != 0
     }
@@ -141,6 +152,8 @@ impl PciBusAddressHighCell {
     /// assert!(PciBusAddressHighCell::from_bits(0x0200_0000).is_relocatable());
     /// assert!(!PciBusAddressHighCell::from_bits(0x8200_0000).is_relocatable());
     /// ```
+    #[doc(alias = "n")]
+    #[doc(alias = "NONRELOCATABLE")]
     pub const fn is_relocatable(self) -> bool {
         self.0 & NON_RELOCATABLE_BIT == 0
     }
@@ -222,7 +235,13 @@ impl core::fmt::Debug for PciBusAddressHighCell {
             .field("bits", &format_args!("{:#010x}", self.0))
             .field("space", &self.space())
             .field("prefetchable", &self.is_prefetchable())
-            .finish_non_exhaustive()
+            .field("relocatable", &self.is_relocatable())
+            .field("aliased", &self.is_aliased())
+            .field("bus_number", &self.bus_number())
+            .field("device_number", &self.device_number())
+            .field("function_number", &self.function_number())
+            .field("register_number", &self.register_number())
+            .finish()
     }
 }
 
@@ -237,6 +256,8 @@ impl core::fmt::Debug for PciBusAddressHighCell {
 /// The fields are private and read through accessors, so a later check on a decoded value or a
 /// change of representation breaks no caller. [`Node::pci_host_bridge_ranges`] builds them; there
 /// is no public constructor.
+#[doc(alias = "of_pci_range")]
+#[doc(alias = "ofw_pci_range")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PciRange {
     pci_bus_address_high_cell: PciBusAddressHighCell,
@@ -252,16 +273,25 @@ impl PciRange {
     }
 
     /// The window's first PCI address, from the cells the binding calls `phys.mid` and `phys.lo`.
+    #[doc(alias = "child-bus-address")]
+    #[doc(alias = "phys.mid")]
+    #[doc(alias = "phys.lo")]
+    #[doc(alias = "pci_base")]
     pub const fn pci_bus_address(&self) -> u64 {
         self.pci_bus_address
     }
 
     /// Where the window's first byte lies on the bridge's parent bus.
+    #[doc(alias = "parent-bus-address")]
+    #[doc(alias = "phys_base")]
+    #[doc(alias = "host")]
     pub const fn parent_bus_address(&self) -> u64 {
         self.parent_bus_address
     }
 
     /// The window's length in bytes.
+    #[doc(alias = "length")]
+    #[doc(alias = "size")]
     pub const fn size_bytes(&self) -> u64 {
         self.size_bytes
     }
@@ -294,11 +324,12 @@ impl PciRange {
     /// assert_eq!(input_output.parent_bus_address_of(0x1_0000), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn parent_bus_address_of(&self, pci_bus_address: u64) -> Option<u64> {
-        let offset = pci_bus_address.checked_sub(self.pci_bus_address)?;
-        if offset >= self.size_bytes {
-            return None;
-        }
+    #[must_use]
+    pub const fn parent_bus_address_of(&self, pci_bus_address: u64) -> Option<u64> {
+        let offset = match pci_bus_address.checked_sub(self.pci_bus_address) {
+            Some(offset) if offset < self.size_bytes => offset,
+            _ => return None,
+        };
         self.parent_bus_address.checked_add(offset)
     }
 }
@@ -308,6 +339,7 @@ impl PciRange {
 ///
 /// Each item is a [`PciRange`] or the refusal of its entry. The walk ends after a refusal, so a
 /// malformed entry is never skipped and nothing after it is read.
+#[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct PciRanges<'a> {
     /// The entries not yet decoded; empty once the walk has ended.
@@ -396,27 +428,45 @@ impl Iterator for PciRanges<'_> {
         }
         Some(decoded)
     }
+
+    /// At least one item while an entry is left, since an entry yields a window or its refusal; at
+    /// most one per entry.
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let entries = self.entries_left();
+        (entries.min(1), Some(entries))
+    }
 }
 
 impl core::iter::FusedIterator for PciRanges<'_> {}
+
+impl PciRanges<'_> {
+    /// The whole entries not yet handed out; none once a refusal has ended the walk.
+    fn entries_left(&self) -> usize {
+        self.rest.len() / self.entry_bytes
+    }
+}
 
 impl<'a> Node<'a> {
     /// The entries of this node's `ranges`, read as a PCI host bridge's; `Ok(None)` when the node
     /// has no `ranges`.
     ///
+    /// The node must say `device_type = "pci"`; a `simple-bus` with a `ranges` is not a bridge.
+    /// An empty `ranges;` is refused: it means an identity mapping, which a PCI child address of
+    /// three cells cannot have, and OpenBSD's `pciecam` driver fails to attach on it.
+    ///
     /// The bridge must declare its own `#address-cells`, which must be 3, and its own
-    /// `#size-cells`, because the bridge's children are PCI addresses and nothing above it
-    /// describes them. The parent bus address takes the cells the bridge's parent declares, read
-    /// as for every `reg` in this crate: from the nearest ancestor that declares them, or 2 when
-    /// none does. Each entry's first cell keeps every bit, in a [`PciBusAddressHighCell`].
+    /// `#size-cells`, because nothing above it describes its children's PCI addresses. The parent
+    /// bus address takes the cells the bridge's parent declares, read as for every `reg` in this
+    /// crate: from the nearest ancestor that declares them, or 2 when none does. Each entry's first
+    /// cell keeps every bit, in a [`PciBusAddressHighCell`].
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::BadValue`] at the `ranges` value when the bridge's own `#address-cells` is
-    ///   missing or not 3, its own `#size-cells` is missing or outside 1 to [`MAXIMUM_CELLS`], the
-    ///   parent's `#address-cells` is outside 1 to [`MAXIMUM_CELLS`], or the value is empty or not
-    ///   a whole number of entries. A bridge's own count that is not one cell long counts as
-    ///   missing.
+    /// - [`ErrorKind::BadValue`] at the `ranges` value when the node's `device_type` is missing or
+    ///   not `"pci"`, the bridge's own `#address-cells` is missing or not 3, its own `#size-cells`
+    ///   is missing or outside 1 to [`MAXIMUM_CELLS`], the parent's `#address-cells` is outside
+    ///   1 to [`MAXIMUM_CELLS`], or the value is empty or not a whole number of entries. A
+    ///   bridge's own count that is not one cell long counts as missing.
     /// - Each item: [`ErrorKind::BadValue`] at the entry for a first cell whose bits 28 to 26 are
     ///   not zero, or a value wider than 64 bits; [`ErrorKind::RegionOverflow`] at the entry for a
     ///   window whose end does not fit in 64 bits, on either side.
@@ -431,23 +481,24 @@ impl<'a> Node<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let bridge = tree.find_node(b"/soc/pci").expect("QEMU's PCI host bridge");
-    /// let mut ranges = bridge.pci_host_bridge_ranges()?.expect("the bridge has `ranges`");
-    /// let window = ranges.nth(1).expect("a second window")?;
+    /// let bridge = tree.find_node(b"/soc/pci").expect("a host bridge");
+    /// let window = bridge.pci_host_bridge_ranges()?.expect("a `ranges`").nth(1).unwrap()?;
     /// assert_eq!(window.pci_bus_address_high_cell().space(), PciAddressSpace::Memory32Bit);
-    /// assert_eq!(window.pci_bus_address(), 0x4000_0000);
     /// assert_eq!(window.parent_bus_address(), 0x4000_0000);
-    /// assert_eq!(window.size_bytes(), 0x4000_0000);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "ranges")]
     #[doc(alias = "of_pci_range_parser")]
+    #[doc(alias = "ofw_pci_range")]
     pub fn pci_host_bridge_ranges(&self) -> Result<Option<PciRanges<'a>>, Error> {
         let Some(value) = self.property(b"ranges") else {
             return Ok(None);
         };
         let value_at = self.tree.offset_of(value);
         let refused = Error::new(ErrorKind::BadValue, value_at);
+        if self.property(b"device_type") != Some(PCI_DEVICE_TYPE) {
+            return Err(refused);
+        }
         if self.own_cells(b"#address-cells") != Some(PCI_BUS_ADDRESS_CELLS) {
             return Err(refused);
         }

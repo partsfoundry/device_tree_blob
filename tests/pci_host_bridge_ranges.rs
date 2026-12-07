@@ -113,11 +113,75 @@ fn a_node_with_no_ranges_answers_none_and_an_empty_ranges_is_refused() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     let chosen = tree.find_node(b"/chosen").unwrap();
     assert!(chosen.pci_host_bridge_ranges().unwrap().is_none());
-    // `/soc` writes `ranges;`, the identity map, under two address cells: no PCI host bridge.
+}
+
+#[test]
+fn a_node_that_is_not_a_pci_bridge_is_refused_even_with_ranges() {
+    let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
+    // `/soc` is a `simple-bus` with `ranges;`, and has no `device_type = "pci"`.
     let soc = tree.find_node(b"/soc").unwrap();
+    assert!(soc.property(b"ranges").is_some());
     let error = soc.pci_host_bridge_ranges().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::BadValue);
     assert_eq!(error.offset(), value_offset(QEMU_RISCV64_VIRT, soc));
+    // The same bridge with another `device_type`, or none, is refused too.
+    let entry = [0x0200_0000, 0, 0x4000_0000, 0x5000_0000, 0, 0x1000];
+    for device_type in [Some(&b"pcie\0"[..]), Some(&b"pci"[..]), None] {
+        let mut blob = Blob::default();
+        blob.begin_node(b"").cells(b"#address-cells", &[2]);
+        blob.begin_node(b"pci");
+        if let Some(device_type) = device_type {
+            blob.property(b"device_type", device_type);
+        }
+        blob.cells(b"#address-cells", &[3])
+            .cells(b"#size-cells", &[2])
+            .cells(b"ranges", &entry)
+            .end_node();
+        let blob = blob.end_node().finish();
+        let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+        let bridge = tree.find_node(b"/pci").unwrap();
+        let error = bridge.pci_host_bridge_ranges().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::BadValue);
+        assert_eq!(error.offset(), value_offset(&blob, bridge));
+    }
+}
+
+#[test]
+fn an_empty_ranges_is_refused_on_a_pci_bridge() {
+    let blob = bridge_tree(2, Some(1), &[3], &[2], &[]);
+    assert_eq!(decode(&blob), Err((ErrorKind::BadValue, 0)));
+}
+
+#[test]
+fn the_walk_reports_the_entries_it_has_left() {
+    let two = [ONE_CELL_ENTRY, ONE_CELL_ENTRY].concat();
+    let blob = bridge_tree(2, Some(1), &[3], &[2], &two);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let mut ranges = tree
+        .find_node(b"/bus/pci")
+        .unwrap()
+        .pci_host_bridge_ranges()
+        .unwrap()
+        .unwrap();
+    assert_eq!(ranges.size_hint(), (1, Some(2)));
+    assert!(ranges.next().is_some());
+    assert_eq!(ranges.size_hint(), (1, Some(1)));
+    assert!(ranges.next().is_some());
+    assert_eq!(ranges.size_hint(), (0, Some(0)));
+    assert!(ranges.next().is_none());
+    // A refusal ends the walk, and the hint says so.
+    let mut bad = ONE_CELL_ENTRY;
+    bad[0] |= 1 << 27;
+    let blob = bridge_tree(2, Some(1), &[3], &[2], &[bad, ONE_CELL_ENTRY].concat());
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let mut ranges = tree
+        .find_node(b"/bus/pci")
+        .unwrap()
+        .pci_host_bridge_ranges()
+        .unwrap()
+        .unwrap();
+    assert!(ranges.next().unwrap().is_err());
+    assert_eq!(ranges.size_hint(), (0, Some(0)));
 }
 
 /// Where the value of `node`'s `ranges` starts in `blob`.
@@ -214,6 +278,7 @@ fn bridge_tree(
         blob.cells(b"#address-cells", &[cells]);
     }
     blob.begin_node(b"pci")
+        .property(b"device_type", b"pci\0")
         .cells(b"#address-cells", bridge_cells)
         .cells(b"#size-cells", size_cells)
         .cells(b"ranges", ranges)
@@ -447,6 +512,8 @@ fn the_first_cell_prints_its_bits_in_hexadecimal_and_its_space() {
     let cell = PciBusAddressHighCell::from_bits(0xc300_0000);
     assert_eq!(
         format!("{cell:?}"),
-        "PciBusAddressHighCell { bits: 0xc3000000, space: Memory64Bit, prefetchable: true, .. }"
+        "PciBusAddressHighCell { bits: 0xc3000000, space: Memory64Bit, prefetchable: true, \
+         relocatable: false, aliased: false, bus_number: 0, device_number: 0, \
+         function_number: 0, register_number: 0 }"
     );
 }

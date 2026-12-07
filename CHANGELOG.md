@@ -17,6 +17,15 @@ sentence beside it.
   `is_relocatable`, `is_aliased`, `bus_number`, `device_number`, `function_number` and
   `register_number`, and `PciAddressSpace` with `Configuration`, `Io`, `Memory32Bit` and
   `Memory64Bit`.
+- `Node::pci_host_bridge_ranges` rejects a node whose `device_type` is not `"pci"`, with
+  `ErrorKind::BadValue` at the `ranges` value, so it no longer reads a `simple-bus` with a `ranges`
+  as a bridge. Its documentation says why it rejects an empty `ranges;`: a PCI child address is
+  three cells, and an identity mapping has no meaning for it.
+- `PciRanges::size_hint` reports at least one item while entries remain and at most one per
+  entry. `PciRange::parent_bus_address_of` is a `const fn`. `PciBusAddressHighCell`'s `Debug` prints
+  every decoded field. `PciRange::parent_bus_address_of`, `PciBusAddressHighCell::from_bits` and the
+  iterators `PciRanges`, `Nodes`, `Children` and `Properties` are `#[must_use]`. The PCI items gain
+  specification and BSD search aliases.
 - `MAXIMUM_DEPTH` loses its `FDT_MAX_DEPTH` search alias, and the size and depth limits say they are
   this crate's own choices. No value changes.
 
