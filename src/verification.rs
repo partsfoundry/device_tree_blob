@@ -262,7 +262,12 @@ fn pci_ranges_refuse_a_short_or_misaligned_value() {
         && counts.contains(&size_cells)
         && length > 0
         && length.is_multiple_of((3 + parent_bus_address_cells + size_cells) as usize * 4);
-    match pci::PciRanges::new(&bytes[..length], value_at, parent_bus_address_cells, size_cells) {
+    match pci::PciRanges::new(
+        &bytes[..length],
+        value_at,
+        parent_bus_address_cells,
+        size_cells,
+    ) {
         Ok(mut ranges) => {
             assert!(whole);
             assert!(ranges.next().is_some());
