@@ -50,6 +50,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
 | Any node, by path or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, then `Node::children`, `Node::properties`, `Node::property` |
+| The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
 `DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
@@ -79,6 +80,20 @@ A few behaviors a stranger may not expect:
   no regions and no error.
 - A `Region` from a register lookup holds the address as the node's parent bus sees it. The crate
   does not apply `ranges`, so behind a bus that translates addresses the caller translates them.
+- `Node::pci_host_bridge_ranges` reads a PCI host bridge's `ranges` as the PCI bus binding to the
+  Institute of Electrical and Electronics Engineers (IEEE) standard 1275 lays it out. The cell
+  counts come from the tree: the bridge's own `#address-cells`, which must be 3, and
+  `#size-cells`, and its parent's `#address-cells`. It hands out each window as a `PciRange` or
+  the refusal of its entry, and stops after a refusal. The window's first cell is a
+  `PciBusAddressHighCell`, whose `space` is a `PciAddressSpace` and whose `bits` keep every bit.
+  `PciRange::parent_bus_address_of` translates a PCI address inside the window.
+- A window's parent bus address is the parent's view, which is the processor's physical address
+  only when the parent does not translate.
+- OpenBSD's `dwpcie` driver (`sys/dev/fdt/dwpcie.c` 1.66) refuses a `ranges` that is empty or
+  not a whole number of entries, and so does this crate. This crate also refuses a bridge whose own
+  `#address-cells` is not 3, a first cell with a reserved bit set, a value wider than 64 bits and a
+  window that wraps. Linux's `of_pci_range_parser_one` (`drivers/of/address.c`) instead merges
+  adjacent windows of one kind and leaves out a partial entry at the end; this crate does neither.
 - `initial_ramdisk` returns `Ok(None)` when either property is missing, or when the end is not
   above the start; only a property of the wrong length is an error. `boot_arguments` returns the
   value up to its first zero byte.
@@ -95,7 +110,7 @@ A few behaviors a stranger may not expect:
 
 ## What the proofs cover
 
-Kani harnesses in `src/lib.rs` prove the leaf readers and the token step:
+Kani harnesses in `src/verification.rs` prove the leaf readers and the token step:
 
 - A read at any offset returns a value or `Truncated`, never a panic, and an in-bounds read equals
   the big-endian decode.
@@ -110,6 +125,10 @@ Kani harnesses in `src/lib.rs` prove the leaf readers and the token step:
   on that walk whole, so the fuzz target runs it instead.
 - An error from the token walk names the offset of the token it refused, never an `FDT_NOP` the
   step skipped before it.
+- Each field of a PCI address's first cell reads its own bits, and together the fields rebuild
+  the cell.
+- A PCI host bridge's `ranges` is accepted exactly when both cell counts lie in 1 to 4 and the
+  value is a whole, nonempty number of entries, for any value of up to 48 bytes.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
 turns the harness red. The walkers are not proved. The hostile tests in `tests/hostile.rs` pin the
@@ -135,16 +154,16 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured on an x86_64 Linux machine with Kani 0.68.0, the run of all eleven harnesses took about
-15 minutes of wall time and peaked at 7.8 GiB of resident memory; give it 12 GiB. Two harnesses
-take most of that: `a_token_refusal_names_its_token` about 400 seconds and
-`a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
-takes about 100 seconds, and each of the other eight takes under 10.
+Measured on an x86_64 Linux machine with Kani 0.68.0, the run of all thirteen harnesses took about
+12 minutes of wall time and peaked at 7.8 GiB of resident memory; give it 12 GiB. Two harnesses
+take most of that: `a_token_refusal_names_its_token` about 310 seconds and
+`a_token_step_is_total_and_moves_forward` about 240. `decode_regions_stays_inside_its_output`
+takes about 90 seconds, and each of the other ten takes under 10.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
-is the last line, `Complete - 11 successfully verified harnesses, 0 failures, 11 total.`
+is the last line, `Complete - 13 successfully verified harnesses, 0 failures, 13 total.`
 To run one harness, give its full path:
 
 ```sh

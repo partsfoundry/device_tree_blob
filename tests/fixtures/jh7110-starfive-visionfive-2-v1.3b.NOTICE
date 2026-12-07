@@ -1,0 +1,31 @@
+jh7110-starfive-visionfive-2-v1.3b.dtb
+
+Built with dtc 1.7.2 from arch/riscv/boot/dts/starfive/jh7110-starfive-visionfive-2-v1.3b.dts
+in the Linux kernel source at commit 36727e33dc6a7655d52370afb22696a0b418d70c, after the C
+preprocessor with include/ on the include path:
+
+    cpp -nostdinc -I include -I arch/riscv/boot/dts/starfive -undef -D__DTS__ \
+        -x assembler-with-cpp arch/riscv/boot/dts/starfive/jh7110-starfive-visionfive-2-v1.3b.dts \
+        -o vf2.dts
+    dtc -I dts -O dtb -o jh7110-starfive-visionfive-2-v1.3b.dtb vf2.dts
+
+The source files are licensed GPL-2.0 OR MIT. This repository takes them under the MIT license,
+whose notice follows.
+
+Copyright (C) 2022 StarFive Technology Co., Ltd.
+Copyright (C) 2022 Emil Renner Berthing <kernel@esmil.dk>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

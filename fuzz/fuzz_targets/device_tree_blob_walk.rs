@@ -10,7 +10,7 @@
 
 #![no_main]
 
-use device_tree_blob::{DeviceTreeBlob, Region};
+use device_tree_blob::{DeviceTreeBlob, Error, ErrorKind, Region};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -82,6 +82,44 @@ fuzz_target!(|data: &[u8]| {
             let found = dtb.find_node(&path[..=name.len()]);
             if !name.is_empty() && !name.contains(&b'/') {
                 assert!(found.is_some());
+            }
+        }
+    }
+
+    // Every node read as a PCI host bridge. An accepted walk ends after its last entry or its
+    // first refusal, each refusal is `BadValue` or `RegionOverflow` inside the blob, and each
+    // window translates its own first and last address.
+    for node in dtb.nodes() {
+        let Ok(Some(ranges)) = node.pci_host_bridge_ranges() else {
+            continue;
+        };
+        let mut refused: Option<Error> = None;
+        for range in ranges {
+            assert!(refused.is_none(), "the walk went on after a refusal");
+            match range {
+                Ok(range) => {
+                    let first = range.pci_bus_address;
+                    if range.size_bytes > 0 {
+                        assert_eq!(
+                            range.parent_bus_address_of(first),
+                            Some(range.parent_bus_address)
+                        );
+                        let last = first + (range.size_bytes - 1);
+                        assert!(range.parent_bus_address_of(last).is_some());
+                    }
+                    assert_eq!(
+                        range.parent_bus_address_of(first.wrapping_add(range.size_bytes)),
+                        None
+                    );
+                }
+                Err(error) => {
+                    assert!(matches!(
+                        error.kind(),
+                        ErrorKind::BadValue | ErrorKind::RegionOverflow
+                    ));
+                    assert!(error.offset() < data.len());
+                    refused = Some(error);
+                }
             }
         }
     }

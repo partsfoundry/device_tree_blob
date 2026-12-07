@@ -1,0 +1,21 @@
+Falsifies `device_tree_blob::verification::pci_ranges_refuse_a_short_or_misaligned_value`.
+
+The defect: building the walk drops its check for an empty value. Zero is a multiple of every entry
+length, so an empty `ranges`, which the identity map of an ordinary bus writes and which names no
+PCI window, is accepted as a bridge with no windows rather than refused.
+
+Expected to fail: the harness's `assert!(whole)` on the `Ok` arm, for a value of length 0 under any
+two counts in range; the harness's `assert!(ranges.next().is_some())` fails there too.
+
+diff --git a/src/pci.rs b/src/pci.rs
+--- a/src/pci.rs
++++ b/src/pci.rs
+@@ -323,7 +323,7 @@ impl<'a> PciRanges<'a> {
+         // At most 3 + 4 + 4 cells, so neither the sum nor the product can overflow.
+         let entry_bytes =
+             (PCI_BUS_ADDRESS_CELLS + parent_bus_address_cells + size_cells) as usize * 4;
+-        if value.is_empty() || !value.len().is_multiple_of(entry_bytes) {
++        if !value.len().is_multiple_of(entry_bytes) {
+             return Err(refused);
+         }
+         Ok(PciRanges {

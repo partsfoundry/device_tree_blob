@@ -207,3 +207,74 @@ fn a_token_step_is_total_and_moves_forward() {
         }
     }
 }
+
+/// Falsification: replayable `falsifications/verification.the_pci_high_cell_fields_partition_it.patch`
+/// **Each field of a PCI address's first cell reads its own bits, and together they are the whole
+/// cell.** For any 32-bit cell, the space, the three attribute bits and the bus, device, function
+/// and register numbers each read the bits the binding gives them, and putting them back where the
+/// binding places them, beside the three reserved bits, rebuilds the cell.
+#[kani::proof]
+fn the_pci_high_cell_fields_partition_it() {
+    let bits: u32 = kani::any();
+    let cell = PciBusAddressHighCell::from_bits(bits);
+    let space = match cell.space() {
+        PciAddressSpace::Configuration => 0,
+        PciAddressSpace::Io => 1,
+        PciAddressSpace::Memory32Bit => 2,
+        PciAddressSpace::Memory64Bit => 3,
+    };
+    assert_eq!(space, (bits >> 24) & 0b11);
+    assert_eq!(cell.is_relocatable(), bits >> 31 == 0);
+    assert_eq!(cell.is_prefetchable(), (bits >> 30) & 1 == 1);
+    assert_eq!(cell.is_aliased(), (bits >> 29) & 1 == 1);
+    assert!(cell.device_number() < 32 && cell.function_number() < 8);
+    let rebuilt = (u32::from(!cell.is_relocatable()) << 31)
+        | (u32::from(cell.is_prefetchable()) << 30)
+        | (u32::from(cell.is_aliased()) << 29)
+        | (bits & 0x1c00_0000)
+        | (space << 24)
+        | (u32::from(cell.bus_number()) << 16)
+        | (u32::from(cell.device_number()) << 11)
+        | (u32::from(cell.function_number()) << 8)
+        | u32::from(cell.register_number());
+    assert_eq!(rebuilt, bits);
+    assert_eq!(cell.bits(), bits);
+}
+
+/// Falsification: replayable `falsifications/verification.pci_ranges_refuse_a_short_or_misaligned_value.patch`
+/// **A `ranges` value is accepted exactly when it is a whole, nonempty number of entries.** For any
+/// value of up to 48 bytes and any two cell counts, building the walk succeeds if and only if both
+/// counts lie in 1 to `MAXIMUM_CELLS` and the value is nonempty and a multiple of the entry's
+/// length; every refusal is `BadValue` at the value's own offset, and an accepted walk hands out an
+/// entry or its refusal before it ends.
+#[kani::proof]
+#[kani::unwind(6)]
+fn pci_ranges_refuse_a_short_or_misaligned_value() {
+    let bytes: [u8; 48] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let parent_bus_address_cells: u32 = kani::any();
+    let size_cells: u32 = kani::any();
+    let value_at: usize = kani::any();
+    kani::assume(value_at <= usize::MAX - bytes.len());
+    let counts = 1..=MAXIMUM_CELLS;
+    let whole = counts.contains(&parent_bus_address_cells)
+        && counts.contains(&size_cells)
+        && length > 0
+        && length.is_multiple_of((3 + parent_bus_address_cells + size_cells) as usize * 4);
+    match pci::PciRanges::new(
+        &bytes[..length],
+        value_at,
+        parent_bus_address_cells,
+        size_cells,
+    ) {
+        Ok(mut ranges) => {
+            assert!(whole);
+            assert!(ranges.next().is_some());
+        }
+        Err(error) => {
+            assert!(!whole);
+            assert_eq!(error, Error::new(ErrorKind::BadValue, value_at));
+        }
+    }
+}
