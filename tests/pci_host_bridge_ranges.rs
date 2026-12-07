@@ -245,7 +245,7 @@ fn the_parent_bus_address_takes_the_cells_its_bus_declares() {
     // A silent bus takes the root's count, as every `reg` read in this crate does.
     let inherited = bridge_tree(1, None, &[3], &[2], &ONE_CELL_ENTRY);
     assert_eq!(decode(&inherited), decode(&one));
-    // Two parent cells read the same six cells as a different entry, then refuse the leftovers.
+    // Under two parent cells an entry is seven cells long, so six cells are refused whole.
     let two = bridge_tree(1, Some(2), &[3], &[2], &ONE_CELL_ENTRY);
     assert_eq!(decode(&two), Err((ErrorKind::BadValue, 0)));
 }

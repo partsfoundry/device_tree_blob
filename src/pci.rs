@@ -397,9 +397,10 @@ impl<'a> Node<'a> {
     /// # Errors
     ///
     /// - [`ErrorKind::BadValue`] at the `ranges` value when the bridge's own `#address-cells` is
-    ///   missing or not 3, its own `#size-cells` or its parent's `#address-cells` is missing or
-    ///   outside 1 to [`MAXIMUM_CELLS`], or the value is empty or not a whole number of entries. A
-    ///   count that is not one cell long counts as missing.
+    ///   missing or not 3, its own `#size-cells` is missing or outside 1 to [`MAXIMUM_CELLS`], the
+    ///   parent's `#address-cells` is outside 1 to [`MAXIMUM_CELLS`], or the value is empty or not
+    ///   a whole number of entries. A bridge's own count that is not one cell long counts as
+    ///   missing.
     /// - Each item: [`ErrorKind::BadValue`] at the entry for a first cell whose bits 28 to 26 are
     ///   not zero, or a value wider than 64 bits; [`ErrorKind::RegionOverflow`] at the entry for a
     ///   window whose end does not fit in 64 bits, on either side.
@@ -473,7 +474,8 @@ impl DeviceTreeBlob<'_> {
                 Token::EndNode => {}
             }
         }
-        // `node` came from this tree, so the walk reaches it before the end.
+        // Only the root ends the walk here: its contents start after its name, past the token
+        // `tree.root()` records. Its addresses take the default the slot above it holds.
         Ok(bus_address_cells[0])
     }
 }
