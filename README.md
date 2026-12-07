@@ -83,8 +83,8 @@ A few behaviors a stranger may not expect:
 - `Node::pci_host_bridge_ranges` reads a PCI host bridge's `ranges` as the PCI bus binding to the
   Institute of Electrical and Electronics Engineers (IEEE) standard 1275 lays it out. The cell
   counts come from the tree: the bridge's own `#address-cells`, which must be 3, and
-  `#size-cells`, and its parent's `#address-cells`. It hands out each window as a `PciRange` or
-  the refusal of its entry, and stops after a refusal. The window's first cell is a
+  `#size-cells`, and its parent's `#address-cells`. It hands out each window as a `PciRange`, read through accessors, or the
+  refusal of its entry, and stops after a refusal. The window's first cell is a
   `PciBusAddressHighCell`, whose `space` is a `PciAddressSpace` and whose `bits` keep every bit.
   `PciRange::parent_bus_address_of` translates a PCI address inside the window.
 - A window's parent bus address is the parent's view, which is the processor's physical address
