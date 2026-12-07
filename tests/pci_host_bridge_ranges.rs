@@ -24,10 +24,10 @@ type Window = (u32, u64, u64, u64);
 
 fn window(range: &PciRange) -> Window {
     (
-        range.pci_bus_address_high_cell.bits(),
-        range.pci_bus_address,
-        range.parent_bus_address,
-        range.size_bytes,
+        range.pci_bus_address_high_cell().bits(),
+        range.pci_bus_address(),
+        range.parent_bus_address(),
+        range.size_bytes(),
     )
 }
 
@@ -64,7 +64,7 @@ fn qemu_aarch64_virt_maps_input_output_and_both_memory_windows() {
     let spaces: Vec<_> = ranges(bridge)
         .unwrap()
         .iter()
-        .map(|range| range.pci_bus_address_high_cell.space())
+        .map(|range| range.pci_bus_address_high_cell().space())
         .collect();
     assert_eq!(
         spaces,
@@ -97,12 +97,12 @@ fn the_jh7110_maps_a_32_bit_window_and_a_prefetchable_64_bit_window() {
     let [memory, prefetchable] = ranges(bridge).unwrap()[..] else {
         panic!("two windows");
     };
-    let memory = memory.pci_bus_address_high_cell;
+    let memory = memory.pci_bus_address_high_cell();
     assert_eq!(memory.space(), PciAddressSpace::Memory32Bit);
     assert!(!memory.is_prefetchable());
     assert!(!memory.is_relocatable());
     assert!(!memory.is_aliased());
-    let prefetchable = prefetchable.pci_bus_address_high_cell;
+    let prefetchable = prefetchable.pci_bus_address_high_cell();
     assert_eq!(prefetchable.space(), PciAddressSpace::Memory64Bit);
     assert!(prefetchable.is_prefetchable());
     assert!(!prefetchable.is_relocatable());
@@ -416,7 +416,7 @@ fn a_window_translates_the_bus_addresses_inside_it_and_no_others() {
     let [window] = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap()[..] else {
         panic!("one window, empty but kept");
     };
-    assert_eq!(window.size_bytes, 0);
+    assert_eq!(window.size_bytes(), 0);
     assert_eq!(window.parent_bus_address_of(0x4000_0000), None);
 }
 
