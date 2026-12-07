@@ -1,0 +1,22 @@
+Falsifies `device_tree_blob::verification::the_pci_high_cell_fields_partition_it`.
+
+The defect: `device_number` masks six bits instead of five, so it reads the low bit of the bus
+number as the top bit of the device number. Every tree whose host bridge sits on bus 0, which is
+every tree this crate's tests read, still decodes the same; a cell with an odd bus number answers a
+device number of 32 or more, which no PCI bus has.
+
+Expected to fail: the harness's `assert!(cell.device_number() < 32 && ...)` and the rebuilt cell's
+`assert_eq!(rebuilt, bits)`, for any cell whose bit 16 is set.
+
+diff --git a/src/pci.rs b/src/pci.rs
+--- a/src/pci.rs
++++ b/src/pci.rs
+@@ -184,7 +184,7 @@ impl PciBusAddressHighCell {
+     /// assert_eq!(PciBusAddressHighCell::from_bits(0x0012_3456).device_number(), 6);
+     /// ```
+     pub const fn device_number(self) -> u8 {
+-        ((self.0 >> DEVICE_NUMBER_SHIFT) & 0b1_1111) as u8
++        ((self.0 >> DEVICE_NUMBER_SHIFT) & 0b11_1111) as u8
+     }
+ 
+     /// The function number, bits 10 to 8: 0 to 7.
