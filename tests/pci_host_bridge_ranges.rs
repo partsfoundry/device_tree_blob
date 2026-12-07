@@ -284,6 +284,11 @@ fn a_size_count_outside_one_to_four_or_not_one_cell_is_refused() {
             "{size_cells:?}"
         );
     }
+    // A value whose length the refused count would divide is refused for the count alone.
+    for (size_cells, cells) in [(0, 4), (5, 9)] {
+        let blob = bridge_tree(2, Some(1), &[3], &[size_cells], &vec![0; cells]);
+        assert_eq!(decode(&blob), Err((ErrorKind::BadValue, 0)), "{size_cells}");
+    }
     let four = [0x0200_0000, 0, 0, 0x10, 0, 0, 0, 0x20];
     let blob = bridge_tree(2, Some(1), &[3], &[4], &four);
     assert_eq!(decode(&blob), Ok(vec![(0x0200_0000, 0, 0x10, 0x20)]));
@@ -293,6 +298,10 @@ fn a_size_count_outside_one_to_four_or_not_one_cell_is_refused() {
 fn a_parent_bus_address_count_outside_one_to_four_is_refused() {
     for bus_cells in [0, 5] {
         let blob = bridge_tree(2, Some(bus_cells), &[3], &[2], &ONE_CELL_ENTRY);
+        assert_eq!(decode(&blob), Err((ErrorKind::BadValue, 0)), "{bus_cells}");
+    }
+    for (bus_cells, cells) in [(0, 5), (5, 10)] {
+        let blob = bridge_tree(2, Some(bus_cells), &[3], &[2], &vec![0; cells]);
         assert_eq!(decode(&blob), Err((ErrorKind::BadValue, 0)), "{bus_cells}");
     }
     let four = [0x0200_0000, 0, 0, 0, 0, 0, 0x30, 0, 0x40];
