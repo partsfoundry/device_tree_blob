@@ -94,10 +94,11 @@ fn finds_the_initial_ramdisk() {
 
     // Nothing else protects the ramdisk the bootloader loaded: the kernel must reserve this range
     // before the frame allocator hands it out.
-    assert_eq!(initial_ramdisk.start, 0x4400_0000);
+    assert_eq!(initial_ramdisk.start(), 0x4400_0000);
     assert_eq!(initial_ramdisk.end(), 0x4403_0d40);
     assert_eq!(
-        initial_ramdisk.size_bytes, 200_000,
+        initial_ramdisk.size_bytes(),
+        200_000,
         "the fixture was made from a 200 KB file"
     );
 }
@@ -117,7 +118,7 @@ fn an_initial_ramdisk_does_not_disturb_the_memory_map() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT_INITIAL_RAMDISK).unwrap();
     let mut regions = [Region::default(); 8];
     assert_eq!(tree.memory_regions(&mut regions).unwrap(), 1);
-    assert_eq!(regions[0].start, 0x4000_0000);
+    assert_eq!(regions[0].start(), 0x4000_0000);
 }
 
 // --- finding a device by name ---
@@ -148,7 +149,7 @@ fn finds_the_uart_the_console_hardcodes() {
     let mut regs = [Region::default(); 2];
 
     assert_eq!(tree.node_register_regions(b"pl011", &mut regs).unwrap(), 1);
-    assert_eq!(regs[0].start, 0x0900_0000);
+    assert_eq!(regs[0].start(), 0x0900_0000);
 }
 
 #[test]

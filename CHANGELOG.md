@@ -51,8 +51,12 @@ sentence beside it.
   since it covers a missing or second root and a misplaced property as well as unbalanced nodes.
 - `root`, `nodes` and `find_node` hand out a `Node`, which walks its `children` and `properties`
   and reads one `property`, so a caller can visit the whole tree.
-- `Region` is `#[non_exhaustive]`, gains `Region::new`, `Default`, `PartialOrd`, `Ord` and `Hash`,
+- `Region` gains `Region::new`, `Default`, `PartialOrd`, `Ord` and `Hash`,
   and `DeviceTreeBlob` is `Copy`, with a `Debug` that prints the layout and not the bytes.
+- Breaking, before 0.1.0: `Region` keeps its fields private and offers the `const fn` accessors `start` and
+  `size_bytes`, as a type decoded from untrusted input should, so a later check or change of
+  representation is not a break. It is no longer `#[non_exhaustive]`. Read `region.start()` and
+  `region.size_bytes()` where code read the fields.
 - `from_pointer` states in full what its caller promises: the bytes are readable and nothing
   writes them for as long as the tree lives.
 - Each walk reads a property name only when a lookup compares it, which takes about 30 percent off

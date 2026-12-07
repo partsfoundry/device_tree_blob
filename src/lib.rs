@@ -49,22 +49,20 @@
 ///
 /// Ordered by `start`, then by `size_bytes`, so a sorted memory map lists its regions by address.
 ///
-/// The fields are public to read. The type is `#[non_exhaustive]`, so a later field (the node a
-/// region came from, say) breaks no caller; build one with [`Region::new`] or [`Region::default`].
+/// The fields are private and read through [`start`](Self::start) and
+/// [`size_bytes`](Self::size_bytes), so a later check on a decoded value, or a later field (the
+/// node a region came from, say), breaks no caller. Build one with [`Region::new`] or
+/// [`Region::default`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub struct Region {
-    /// The address of the first byte.
-    pub start: u64,
-    /// Length in bytes.
-    pub size_bytes: u64,
+    start: u64,
+    size_bytes: u64,
 }
 
 impl Region {
     /// A region of `size_bytes` bytes from `start`.
     ///
-    /// The type is `#[non_exhaustive]`, so a caller outside the crate builds one here, or takes
-    /// [`Region::default`] (zero bytes at address zero) to fill an output array. Nothing is checked:
+    /// A caller outside the crate builds one here, or takes [`Region::default`] (zero bytes at address zero) to fill an output array. Nothing is checked:
     /// a region whose end wraps is representable, and [`end`](Self::end) saturates for it.
     ///
     /// # Examples
@@ -79,6 +77,16 @@ impl Region {
     /// ```
     pub const fn new(start: u64, size_bytes: u64) -> Self {
         Region { start, size_bytes }
+    }
+
+    /// The address of the first byte.
+    pub const fn start(&self) -> u64 {
+        self.start
+    }
+
+    /// Length in bytes.
+    pub const fn size_bytes(&self) -> u64 {
+        self.size_bytes
     }
 
     /// One past the last byte, **saturating**.
@@ -500,7 +508,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// // The span to keep out of the frame allocator while the tree is still read.
     /// let keep = Region::new(blob.as_ptr() as u64, tree.total_size() as u64);
-    /// assert_eq!(keep.size_bytes, blob.len() as u64);
+    /// assert_eq!(keep.size_bytes(), blob.len() as u64);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn total_size(&self) -> usize {
