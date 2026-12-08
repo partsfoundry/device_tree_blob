@@ -87,14 +87,24 @@ fuzz_target!(|data: &[u8]| {
     }
 
     // Every node read as a PCI host bridge. An accepted walk ends after its last entry or its
-    // first refusal, each refusal is `BadValue` or `RegionOverflow` inside the blob, and each
-    // window translates its own first and last address.
+    // first refusal, its size hint never promises more than one item per entry left, each refusal
+    // is `BadValue` or `RegionOverflow` inside the blob, and each window translates its own first
+    // and last address.
     for node in dtb.nodes() {
-        let Ok(Some(ranges)) = node.pci_host_bridge_ranges() else {
+        let Ok(Some(mut ranges)) = node.pci_host_bridge_ranges() else {
             continue;
         };
+        // Only a node that says `device_type = "pci"` is read as a host bridge.
+        assert_eq!(node.property(b"device_type"), Some(&b"pci\0"[..]));
         let mut refused: Option<Error> = None;
-        for range in ranges {
+        loop {
+            // The hint holds before each item: the lower bound is at most 1 and at most the upper.
+            let (lower, upper) = ranges.size_hint();
+            assert!(lower <= 1 && upper.is_none_or(|upper| lower <= upper));
+            let Some(range) = ranges.next() else {
+                assert_eq!(ranges.size_hint(), (0, Some(0)));
+                break;
+            };
             assert!(refused.is_none(), "the walk went on after a refusal");
             match range {
                 Ok(range) => {

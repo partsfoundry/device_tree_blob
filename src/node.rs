@@ -207,6 +207,7 @@ impl<'a> Property<'a> {
 }
 
 /// Every node of a tree, in the order the blob holds them; [`DeviceTreeBlob::nodes`].
+#[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Nodes<'a> {
     /// `None` once the walk has ended.
@@ -243,6 +244,7 @@ impl<'a> Iterator for Nodes<'a> {
 impl core::iter::FusedIterator for Nodes<'_> {}
 
 /// The children of one node; [`Node::children`].
+#[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Children<'a> {
     /// `None` once the node has closed.
@@ -279,6 +281,7 @@ impl<'a> Iterator for Children<'a> {
 impl core::iter::FusedIterator for Children<'_> {}
 
 /// The properties of one node; [`Node::properties`].
+#[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Properties<'a> {
     /// `None` once the node's properties have ended.

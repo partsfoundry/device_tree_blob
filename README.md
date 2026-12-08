@@ -86,11 +86,15 @@ A few behaviors a stranger may not expect:
   `#size-cells`, and its parent's `#address-cells`. It hands out each window as a `PciRange`, read through accessors, or the
   refusal of its entry, and stops after a refusal. The window's first cell is a
   `PciBusAddressHighCell`, whose `space` is a `PciAddressSpace` and whose `bits` keep every bit.
-  `PciRange::parent_bus_address_of` translates a PCI address inside the window.
+  `PciRange::parent_bus_address_of` translates a PCI address inside the window, in a constant
+  expression. The node must say `device_type = "pci"`, so a `simple-bus` with a `ranges` is refused
+  rather than read as a bridge.
 - A window's parent bus address is the parent's view, which is the processor's physical address
   only when the parent does not translate.
 - OpenBSD's `dwpcie` driver (`sys/dev/fdt/dwpcie.c` 1.66) refuses a `ranges` that is empty or
-  not a whole number of entries, and so does this crate. This crate also refuses a bridge whose own
+  not a whole number of entries, and so does this crate. An empty `ranges;` means an identity
+  mapping, which has no meaning for a PCI child address of three cells, and OpenBSD's `pciecam`
+  driver also fails to attach on it. This crate also refuses a bridge whose own
   `#address-cells` is not 3, a first cell with a reserved bit set, a value wider than 64 bits and a
   window that wraps. Linux's `of_pci_range_parser_one` (`drivers/of/address.c`) instead merges
   adjacent windows of one kind and leaves out a partial entry at the end; this crate does neither.
