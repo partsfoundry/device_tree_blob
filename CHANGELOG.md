@@ -3,8 +3,12 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.2
 
+- Breaking, before 0.1.0: `Region` keeps its fields private and offers the `const fn` accessors `start` and
+  `size_bytes`, as a type decoded from untrusted input should, so a later check or change of
+  representation is not a break. It is no longer `#[non_exhaustive]`. Read `region.start()` and
+  `region.size_bytes()` where code read the fields.
 - Names ratified 2026-12-08. `PciBusAddressHighCell::is_aliased` becomes
   `is_aliased_or_below_limit`, because the `t` bit means aliased or below a limit by address space,
   and gains the search aliases `ALIASED` and `t`. `DeviceTreeBlob::total_size` becomes
@@ -68,10 +72,6 @@ sentence beside it.
   and reads one `property`, so a caller can visit the whole tree.
 - `Region` gains `Region::new`, `Default`, `PartialOrd`, `Ord` and `Hash`,
   and `DeviceTreeBlob` is `Copy`, with a `Debug` that prints the layout and not the bytes.
-- Breaking, before 0.1.0: `Region` keeps its fields private and offers the `const fn` accessors `start` and
-  `size_bytes`, as a type decoded from untrusted input should, so a later check or change of
-  representation is not a break. It is no longer `#[non_exhaustive]`. Read `region.start()` and
-  `region.size_bytes()` where code read the fields.
 - `from_pointer` states in full what its caller promises: the bytes are readable and nothing
   writes them for as long as the tree lives.
 - Each walk reads a property name only when a lookup compares it, which takes about 30 percent off
