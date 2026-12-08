@@ -267,7 +267,7 @@ fn the_header_boundaries_are_exact() {
     slack.extend_from_slice(&[0u8; 8]);
     let dt = DeviceTreeBlob::from_bytes(&slack).unwrap();
     assert_eq!(
-        dt.total_size(),
+        dt.total_size_bytes(),
         total,
         "the blob ends where its header says"
     );

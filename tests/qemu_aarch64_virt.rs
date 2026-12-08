@@ -13,7 +13,7 @@ const QEMU_VIRT: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt.dtb");
 #[test]
 fn parses_the_header() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).expect("should parse");
-    assert_eq!(tree.total_size(), QEMU_VIRT.len());
+    assert_eq!(tree.total_size_bytes(), QEMU_VIRT.len());
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn from_ptr_agrees_with_from_bytes() {
     // SAFETY: `QEMU_VIRT` is a `'static` blob compiled into the test binary, so the pointer is valid for any `'a`, which is exactly what `from_pointer` asks for.
     let via_ptr =
         unsafe { DeviceTreeBlob::from_pointer(QEMU_VIRT.as_ptr()) }.expect("should parse");
-    assert_eq!(via_ptr.total_size(), QEMU_VIRT.len());
+    assert_eq!(via_ptr.total_size_bytes(), QEMU_VIRT.len());
 
     let mut a = [Region::default(); 4];
     let mut b = [Region::default(); 4];

@@ -5,6 +5,12 @@ sentence beside it.
 
 ## Unreleased
 
+- Names ratified 2026-12-08. `PciBusAddressHighCell::is_aliased` becomes
+  `is_aliased_or_below_limit`, because the `t` bit means aliased or below a limit by address space,
+  and gains the search aliases `ALIASED` and `t`. `DeviceTreeBlob::total_size` becomes
+  `total_size_bytes`, so the unit sits in the name, and the `Debug` field follows.
+  `PciRange::parent_bus_address` keeps its name and gains the search alias `cpu_address`, as does
+  `parent_bus_address_of`, which also gains `host`. Every other public name stands as ratified.
 - `Node::pci_host_bridge_ranges` decodes a Peripheral Component Interconnect (PCI) host bridge's
   `ranges` into `PciRange` windows, without allocating and under the cell counts the tree
   declares, so a caller no longer parses it by hand or assumes the counts. A malformed entry is
@@ -14,7 +20,7 @@ sentence beside it.
   `pci_host_bridge_ranges`, `PciRanges`, `PciRange` and its accessors `pci_bus_address_high_cell`,
   `pci_bus_address`, `parent_bus_address` and `size_bytes`, `parent_bus_address_of`,
   `PciBusAddressHighCell` and its methods `from_bits`, `bits`, `space`, `is_prefetchable`,
-  `is_relocatable`, `is_aliased`, `bus_number`, `device_number`, `function_number` and
+  `is_relocatable`, `is_aliased_or_below_limit`, `bus_number`, `device_number`, `function_number` and
   `register_number`, and `PciAddressSpace` with `Configuration`, `Io`, `Memory32Bit` and
   `Memory64Bit`.
 - `Node::pci_host_bridge_ranges` rejects a node whose `device_type` is not `"pci"`, with
