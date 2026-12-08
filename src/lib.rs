@@ -201,7 +201,7 @@ impl core::fmt::Debug for DeviceTreeBlob<'_> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("DeviceTreeBlob")
-            .field("total_size", &self.bytes.len())
+            .field("total_size_bytes", &self.bytes.len())
             .field("structure_offset", &self.structure_offset)
             .field(
                 "structure_size",
@@ -252,7 +252,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// ));
     /// // SAFETY: `blob` is a whole device tree blob, readable and never written for the whole program.
     /// let tree = unsafe { DeviceTreeBlob::from_pointer(blob.as_ptr()) }?;
-    /// assert_eq!(tree.total_size(), blob.len());
+    /// assert_eq!(tree.total_size_bytes(), blob.len());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "from_ptr")]
@@ -318,7 +318,7 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// assert_eq!(tree.total_size(), blob.len());
+    /// assert_eq!(tree.total_size_bytes(), blob.len());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, Error> {
@@ -507,11 +507,11 @@ impl<'a> DeviceTreeBlob<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// // The span to keep out of the frame allocator while the tree is still read.
-    /// let keep = Region::new(blob.as_ptr() as u64, tree.total_size() as u64);
+    /// let keep = Region::new(blob.as_ptr() as u64, tree.total_size_bytes() as u64);
     /// assert_eq!(keep.size_bytes(), blob.len() as u64);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn total_size(&self) -> usize {
+    pub fn total_size_bytes(&self) -> usize {
         self.bytes.len()
     }
 

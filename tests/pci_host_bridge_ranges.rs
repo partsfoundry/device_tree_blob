@@ -101,7 +101,7 @@ fn the_jh7110_maps_a_32_bit_window_and_a_prefetchable_64_bit_window() {
     assert_eq!(memory.space(), PciAddressSpace::Memory32Bit);
     assert!(!memory.is_prefetchable());
     assert!(!memory.is_relocatable());
-    assert!(!memory.is_aliased());
+    assert!(!memory.is_aliased_or_below_limit());
     let prefetchable = prefetchable.pci_bus_address_high_cell();
     assert_eq!(prefetchable.space(), PciAddressSpace::Memory64Bit);
     assert!(prefetchable.is_prefetchable());
@@ -493,7 +493,7 @@ fn the_first_cell_decodes_each_field() {
     assert_eq!(cell.function_number(), 0b101);
     assert_eq!(cell.register_number(), 0xef);
     assert_eq!(cell.space(), PciAddressSpace::Configuration);
-    assert!(cell.is_relocatable() && !cell.is_prefetchable() && !cell.is_aliased());
+    assert!(cell.is_relocatable() && !cell.is_prefetchable() && !cell.is_aliased_or_below_limit());
     let all = PciBusAddressHighCell::from_bits(u32::MAX);
     assert_eq!(
         (
@@ -504,7 +504,7 @@ fn the_first_cell_decodes_each_field() {
         ),
         (0xff, 31, 7, 0xff)
     );
-    assert!(!all.is_relocatable() && all.is_prefetchable() && all.is_aliased());
+    assert!(!all.is_relocatable() && all.is_prefetchable() && all.is_aliased_or_below_limit());
 }
 
 #[test]

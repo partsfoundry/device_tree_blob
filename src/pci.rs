@@ -158,19 +158,22 @@ impl PciBusAddressHighCell {
         self.0 & NON_RELOCATABLE_BIT == 0
     }
 
-    /// The `t` bit, bit 29. The binding sets it for an address that is aliased, when the address
-    /// is input and output space and not relocatable; that lies below 64 KiB, when it is input and
-    /// output space and relocatable; or that lies below 1 MiB, when it is 32-bit memory space.
+    /// Whether the `t` bit, bit 29, is set. The binding sets it for an address that is aliased,
+    /// when the address is input and output space and not relocatable; that lies below 64 KiB, when
+    /// it is input and output space and relocatable; or that lies below 1 MiB, when it is 32-bit
+    /// memory space.
     ///
     /// # Examples
     ///
     /// ```
     /// use device_tree_blob::PciBusAddressHighCell;
     ///
-    /// assert!(PciBusAddressHighCell::from_bits(0xa100_0000).is_aliased());
-    /// assert!(!PciBusAddressHighCell::from_bits(0x8100_0000).is_aliased());
+    /// assert!(PciBusAddressHighCell::from_bits(0xa100_0000).is_aliased_or_below_limit());
+    /// assert!(!PciBusAddressHighCell::from_bits(0x8100_0000).is_aliased_or_below_limit());
     /// ```
-    pub const fn is_aliased(self) -> bool {
+    #[doc(alias = "ALIASED")]
+    #[doc(alias = "t")]
+    pub const fn is_aliased_or_below_limit(self) -> bool {
         self.0 & ALIASED_BIT != 0
     }
 
@@ -236,7 +239,7 @@ impl core::fmt::Debug for PciBusAddressHighCell {
             .field("space", &self.space())
             .field("prefetchable", &self.is_prefetchable())
             .field("relocatable", &self.is_relocatable())
-            .field("aliased", &self.is_aliased())
+            .field("aliased", &self.is_aliased_or_below_limit())
             .field("bus_number", &self.bus_number())
             .field("device_number", &self.device_number())
             .field("function_number", &self.function_number())
@@ -285,6 +288,7 @@ impl PciRange {
     #[doc(alias = "parent-bus-address")]
     #[doc(alias = "phys_base")]
     #[doc(alias = "host")]
+    #[doc(alias = "cpu_address")]
     pub const fn parent_bus_address(&self) -> u64 {
         self.parent_bus_address
     }
@@ -325,6 +329,8 @@ impl PciRange {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[must_use]
+    #[doc(alias = "cpu_address")]
+    #[doc(alias = "host")]
     pub const fn parent_bus_address_of(&self, pci_bus_address: u64) -> Option<u64> {
         let offset = match pci_bus_address.checked_sub(self.pci_bus_address) {
             Some(offset) if offset < self.size_bytes => offset,

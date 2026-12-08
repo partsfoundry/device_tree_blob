@@ -129,8 +129,8 @@ fn the_header_checks_are_total() {
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
     if let Ok(tree) = DeviceTreeBlob::from_header(&bytes[..length]) {
-        assert!(tree.total_size() <= length);
-        assert!(tree.structure.len() <= tree.total_size());
+        assert!(tree.total_size_bytes() <= length);
+        assert!(tree.structure.len() <= tree.total_size_bytes());
     }
 }
 
@@ -226,11 +226,11 @@ fn the_pci_high_cell_fields_partition_it() {
     assert_eq!(space, (bits >> 24) & 0b11);
     assert_eq!(cell.is_relocatable(), bits >> 31 == 0);
     assert_eq!(cell.is_prefetchable(), (bits >> 30) & 1 == 1);
-    assert_eq!(cell.is_aliased(), (bits >> 29) & 1 == 1);
+    assert_eq!(cell.is_aliased_or_below_limit(), (bits >> 29) & 1 == 1);
     assert!(cell.device_number() < 32 && cell.function_number() < 8);
     let rebuilt = (u32::from(!cell.is_relocatable()) << 31)
         | (u32::from(cell.is_prefetchable()) << 30)
-        | (u32::from(cell.is_aliased()) << 29)
+        | (u32::from(cell.is_aliased_or_below_limit()) << 29)
         | (bits & 0x1c00_0000)
         | (space << 24)
         | (u32::from(cell.bus_number()) << 16)

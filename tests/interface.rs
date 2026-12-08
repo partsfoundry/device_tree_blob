@@ -29,7 +29,7 @@ fn debug_prints_the_layout_not_the_bytes() {
     let printed = format!("{tree:?}");
     assert!(printed.starts_with("DeviceTreeBlob {"), "{printed}");
     assert!(
-        printed.contains(&format!("total_size: {}", RISCV.len())),
+        printed.contains(&format!("total_size_bytes: {}", RISCV.len())),
         "{printed}"
     );
     for field in [

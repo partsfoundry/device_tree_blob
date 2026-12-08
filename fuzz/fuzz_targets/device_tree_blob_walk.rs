@@ -23,7 +23,7 @@ fuzz_target!(|data: &[u8]| {
     // `BufferTooSmall` instead of writing past the end.
     let mut out = [Region::default(); 8];
 
-    let _ = dtb.total_size();
+    let _ = dtb.total_size_bytes();
     let _ = dtb.memory_reservations(&mut out);
     let _ = dtb.memory_regions(&mut out);
     let _ = dtb.reserved_memory_regions(&mut out);
