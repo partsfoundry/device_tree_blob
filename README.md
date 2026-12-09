@@ -245,9 +245,9 @@ weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from
   and 1.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
-- `node_register_regions_compatible` answers the first matching node to close, so of a matching
-  node and a matching descendant it answers the descendant, where `find_compatible` answers the
-  node.
+- `node_property_compatible` and `parent_property_compatible` answer the first matching node to
+  close, so of a matching node and a matching descendant they answer the descendant, where
+  `find_compatible` and `node_register_regions_compatible` answer the node.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
   first cell of flags, and does not read `dma-ranges`.
 

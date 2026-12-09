@@ -205,8 +205,8 @@ fn no_reserved_memory_node_is_zero_regions() {
 ///
 /// Two properties of the parser ride along here. The node declares
 /// `compatible = "arm,pl031", "arm,primecell"`, so matching it at all proves the zero byte-separated list
-/// is split rather than compared whole. And its `reg` is written **before** its `compatible`, which
-/// is why the decode has to wait for the node to close instead of deciding at the `reg` property.
+/// is split rather than compared whole. And its `reg` is written **before** its `compatible`, so a
+/// lookup that decided at the `reg` property, before the node matched, would find nothing.
 #[test]
 fn finds_the_rtc_by_compatible() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
