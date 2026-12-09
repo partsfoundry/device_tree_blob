@@ -59,7 +59,9 @@ fuzz_target!(|data: &[u8]| {
         b"google,goldfish-rtc",
         b"riscv,plic0",
     ] {
-        let _ = dtb.node_register_regions_compatible(compat, &mut bus);
+        let _ = dtb
+            .find_compatible(compat)
+            .map_or(Ok(0), |node| node.register_regions(&mut bus));
     }
 
     // The general traversal. `from_bytes` accepted the blob, so each walk is total and they agree:

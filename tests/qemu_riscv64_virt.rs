@@ -131,7 +131,8 @@ fn finds_the_rtc_by_compatible() {
     let mut regs = [BusRegion::default(); 2];
 
     assert_eq!(
-        tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut regs)
+        tree.find_compatible(b"google,goldfish-rtc")
+            .map_or(Ok(0), |node| node.register_regions(&mut regs))
             .unwrap(),
         1
     );
@@ -148,7 +149,8 @@ fn the_pl031_is_absent_on_riscv() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV_VIRT).unwrap();
     let mut regs = [BusRegion::default(); 2];
     assert_eq!(
-        tree.node_register_regions_compatible(b"arm,pl031", &mut regs)
+        tree.find_compatible(b"arm,pl031")
+            .map_or(Ok(0), |node| node.register_regions(&mut regs))
             .unwrap(),
         0
     );

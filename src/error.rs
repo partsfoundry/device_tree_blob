@@ -177,8 +177,9 @@ pub enum ErrorKind {
     BadLayout,
     /// A bus address cannot be translated to the root's address space: a node between it and the
     /// root has no `ranges`, a translation barrier, or its `ranges` has no window that holds the
-    /// whole region; or the node is the root, which sits on no bus. [`Node::translate_to_root`]
-    /// reports it.
+    /// whole region, or its child or parent addresses are wider than two cells, as a PCI bus's
+    /// are; or the node is the root, which sits on no bus.
+    /// [`Node::translate_to_root`] reports it.
     Untranslatable,
 }
 
