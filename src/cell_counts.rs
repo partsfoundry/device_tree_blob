@@ -17,7 +17,7 @@ use crate::{DEPTH_SLOTS, Error, ErrorKind, PropertyName};
 /// |---|---|---|
 /// | Devicetree Specification, libfdt, the `fdt` crate | 2 and 1 | 2 and 1 |
 /// | FreeBSD | 2 and 1 for `reg` (`fdt_addrsize_cells`); the nearest declaring ancestor's address count for the parent address width of `ranges` (`fdt_parent_addr_cells`, `simplebus_fill_ranges`) | 2 and 1 for `reg`; 2 for the parent address width in `fdt_parent_addr_cells`, a failure in `simplebus_fill_ranges` |
-/// | Linux | the nearest declaring ancestor's | 1 and 1; 2 and 1 on SPARC |
+/// | Linux | the nearest declaring ancestor's | 1 and 1; 2 and 1 on Scalable Processor Architecture (SPARC) |
 /// | OpenBSD | the nearest declaring ancestor's | 1 and 1 in `fdt_get_cells`; `EINVAL` in `OF_translate` |
 /// | NetBSD | 2 and 0, never inherited (`fdtbus_get_addr_cells`, `fdtbus_get_size_cells`) | 2 and 0 |
 /// | [`Strict`](Self::Strict), the default | 2 and 1, when the nearest declaring ancestor agrees | 1 for a size count, which the specification and Linux agree on; an address count is refused |

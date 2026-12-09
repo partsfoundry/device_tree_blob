@@ -1243,9 +1243,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     /// - [`ErrorKind::AmbiguousCellCounts`] at `/reserved-memory`'s begin token when it declares
-    ///   no count and the tree's [`MissingCellCounts`] mode refuses to choose one: under the default
-    ///   [`MissingCellCounts::Strict`], when the root does not declare an `#address-cells` of 2, or
-    ///   declares a `#size-cells` other than 1.
+    ///   no count and the mode refuses to choose one: under [`MissingCellCounts::Strict`], unless
+    ///   the root declares an `#address-cells` of 2 and no `#size-cells` other than 1.
     ///
     /// # Examples
     ///
