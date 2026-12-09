@@ -354,7 +354,7 @@ pub struct PciRanges<'a> {
     rest_at: usize,
     parent_bus_address_cells: u32,
     /// The length of one entry: at most 3 + 4 + 4 cells.
-    entry_bytes: usize,
+    entry_size_bytes: usize,
 }
 
 impl<'a> PciRanges<'a> {
@@ -375,16 +375,16 @@ impl<'a> PciRanges<'a> {
             return Err(refused);
         }
         // At most 3 + 4 + 4 cells, so neither the sum nor the product can overflow.
-        let entry_bytes =
+        let entry_size_bytes =
             (PCI_BUS_ADDRESS_CELLS + parent_bus_address_cells + size_cells) as usize * 4;
-        if value.is_empty() || !value.len().is_multiple_of(entry_bytes) {
+        if value.is_empty() || !value.len().is_multiple_of(entry_size_bytes) {
             return Err(refused);
         }
         Ok(PciRanges {
             rest: value,
             rest_at: value_at,
             parent_bus_address_cells,
-            entry_bytes,
+            entry_size_bytes,
         })
     }
 
@@ -423,7 +423,7 @@ impl Iterator for PciRanges<'_> {
             return None;
         }
         // `new` checked the value is a whole number of entries, so one is here.
-        let (entry, rest) = self.rest.split_at(self.entry_bytes);
+        let (entry, rest) = self.rest.split_at(self.entry_size_bytes);
         let decoded = self.decode(entry, self.rest_at);
         if decoded.is_ok() {
             self.rest = rest;
@@ -448,7 +448,7 @@ impl core::iter::FusedIterator for PciRanges<'_> {}
 impl PciRanges<'_> {
     /// The whole entries not yet handed out; none once a refusal has ended the walk.
     fn entries_left(&self) -> usize {
-        self.rest.len() / self.entry_bytes
+        self.rest.len() / self.entry_size_bytes
     }
 }
 
