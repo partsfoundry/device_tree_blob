@@ -458,18 +458,15 @@ impl PciRanges<'_> {
 }
 
 impl<'a> Node<'a> {
-    /// The entries of this node's `ranges`, read as a PCI host bridge's; `Ok(None)` when the node
-    /// has no `ranges`.
+    /// The entries of this node's `ranges`, read as a PCI host bridge's; `Ok(None)` without one.
     ///
     /// The node must say `device_type = "pci"`; a `simple-bus` with a `ranges` is not a bridge.
     /// An empty `ranges;` is refused: it means an identity mapping, which a PCI child address of
-    /// three cells cannot have, and OpenBSD's `pciecam` driver fails to attach on it.
-    ///
-    /// The bridge must declare its own `#address-cells`, which must be 3, and its own
-    /// `#size-cells`, because nothing above it describes its children's PCI addresses. The parent
-    /// bus address takes the cells the bridge's parent declares, read as for every `reg` in this
-    /// crate: 2 when the parent declares none, since the count is not inherited. Each entry's first
-    /// cell keeps every bit, in a [`PciBusAddressHighCell`].
+    /// three cells cannot have, and OpenBSD's `pciecam` driver fails to attach on it. The bridge
+    /// must declare its own `#address-cells`, which must be 3, and its own `#size-cells`, because
+    /// nothing above it describes its children's PCI addresses. The parent bus address takes the
+    /// cells the bridge's parent declares, 2 when it declares none, as for every `reg`. Each
+    /// entry's first cell keeps every bit, in a [`PciBusAddressHighCell`].
     ///
     /// # Errors
     ///
@@ -496,7 +493,6 @@ impl<'a> Node<'a> {
     /// let window = bridge.pci_host_bridge_ranges()?.expect("a `ranges`").nth(1).unwrap()?;
     /// assert_eq!(window.pci_bus_address_high_cell().space(), PciAddressSpace::Memory32Bit);
     /// assert_eq!(window.parent_bus_address(), BusAddress::new(0x4000_0000));
-    ///
     /// // The window is on the bridge's bus; translate it to the root's address space.
     /// let on_bus = BusRegion::new(window.parent_bus_address(), window.size_bytes());
     /// assert_eq!(bridge.translate_to_root(on_bus)?, Region::new(0x4000_0000, 0x4000_0000));
