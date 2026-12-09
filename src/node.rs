@@ -22,10 +22,9 @@ impl<'a> DeviceTreeBlob<'a> {
     /// The first node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists
     /// the entry `compatible`; `None` when no node does.
     ///
-    /// A match on any zero-byte-separated entry counts, as for
-    /// [`node_register_regions_compatible`](Self::node_register_regions_compatible), and the empty
-    /// piece after the final zero byte is not an entry. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
-    /// The root is searched too, as libfdt's
+    /// A match on any zero-byte-separated entry counts, and the empty piece after the final zero
+    /// byte is not an entry. Pass the entry without a trailing zero byte: `b"ns16550a"`, not
+    /// `b"ns16550a\0"`. The root is searched too, as libfdt's
     /// `fdt_node_offset_by_compatible` and Linux's `of_find_compatible_node` search it. The node it
     /// returns reads its own registers with [`Node::register_regions`] and translates them with
     /// [`Node::translate_to_root`].
@@ -72,14 +71,11 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "for_each_compatible_node")]
-    pub fn compatible_nodes<'c>(
-        &self,
-        compatible: &'c [u8],
-    ) -> impl Iterator<Item = Node<'a>> + use<'a, 'c> {
-        self.nodes().filter(move |node| {
-            node.property(b"compatible")
-                .is_some_and(|value| lists_entry(value, compatible))
-        })
+    pub fn compatible_nodes<'c>(&self, compatible: &'c [u8]) -> CompatibleNodes<'a, 'c> {
+        CompatibleNodes {
+            nodes: self.nodes(),
+            compatible,
+        }
     }
 }
 
@@ -374,3 +370,27 @@ impl<'a> Iterator for Properties<'a> {
 }
 
 impl core::iter::FusedIterator for Properties<'_> {}
+
+/// The nodes whose `compatible` property lists one entry, in document order;
+/// [`DeviceTreeBlob::compatible_nodes`].
+#[must_use = "iterators are lazy and do nothing unless consumed"]
+#[derive(Clone, Debug)]
+pub struct CompatibleNodes<'a, 'c> {
+    nodes: Nodes<'a>,
+    /// The entry asked for, without a trailing zero byte.
+    compatible: &'c [u8],
+}
+
+impl<'a> Iterator for CompatibleNodes<'a, '_> {
+    type Item = Node<'a>;
+
+    fn next(&mut self) -> Option<Node<'a>> {
+        let compatible = self.compatible;
+        self.nodes.find(|node| {
+            node.property(b"compatible")
+                .is_some_and(|value| lists_entry(value, compatible))
+        })
+    }
+}
+
+impl core::iter::FusedIterator for CompatibleNodes<'_, '_> {}

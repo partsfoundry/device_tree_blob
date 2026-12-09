@@ -63,6 +63,9 @@ impl BusAddress {
     /// The raw value, untranslated: the escape hatch for a caller who knows every bus above the
     /// node maps its addresses one to one.
     ///
+    /// It is not named `get`, as a plain wrapper's accessor would be, because the name warns that
+    /// the value is not yet an address in the root's space: [`Node::translate_to_root`] makes it one.
+    ///
     /// # Examples
     ///
     /// ```
@@ -77,9 +80,8 @@ impl BusAddress {
 
 /// A span of a node's `reg`: a [`BusAddress`] and a length in bytes, on the bus the node sits on.
 ///
-/// [`DeviceTreeBlob::node_register_regions`], [`DeviceTreeBlob::node_register_regions_compatible`]
-/// and [`Node::register_regions`] hand these out, and [`Node::translate_to_root`] turns one into a
-/// [`Region`] of the root's address space. Ordered by `start`, then by `size_bytes`.
+/// [`DeviceTreeBlob::node_register_regions`] and [`Node::register_regions`] hand these out, and
+/// [`Node::translate_to_root`] turns one into a [`Region`] of the root's address space. Ordered by `start`, then by `size_bytes`.
 ///
 /// The fields are private and read through [`start`](Self::start) and
 /// [`size_bytes`](Self::size_bytes). Build one with [`BusRegion::new`] or [`BusRegion::default`].
@@ -205,9 +207,12 @@ impl<'a> DeviceTreeBlob<'a> {
         let child_cells = lineage.bus_address_cells[depth];
         let parent_cells = lineage.bus_address_cells[depth - 1];
         let size_cells = lineage.bus_size_cells[depth];
-        // A child address above two cells carries more than an offset (a PCI bus's first cell
-        // holds flags), and `cells` would read three cells with a zero top one as a plain address.
-        if child_cells > 2 || parent_cells > MAXIMUM_CELLS || size_cells > MAXIMUM_CELLS {
+        // An address above two cells carries more than an offset (a PCI bus's first cell holds
+        // flags), and `cells` would read three cells with a zero top one as a plain address.
+        if child_cells > 2 || parent_cells > 2 {
+            return Err(Error::new(ErrorKind::Untranslatable, value_at));
+        }
+        if size_cells > MAXIMUM_CELLS {
             return Err(refused);
         }
         // At most 4 + 4 + 4 cells, so neither the sum nor the product can overflow.
@@ -308,10 +313,11 @@ impl Node<'_> {
     /// # Errors
     ///
     /// - [`ErrorKind::Untranslatable`] at the root's contents for the root, at an ancestor's begin
-    ///   token when it has no `ranges`, or at its `ranges` value when no window holds the region.
-    /// - [`ErrorKind::BadValue`] at a `ranges` value whose child addresses are above 2 cells, whose
-    ///   other cell counts are above [`MAXIMUM_CELLS`], or that is not a whole number of entries,
-    ///   or at an entry holding a value wider than 64 bits.
+    ///   token when it has no `ranges`, or at its `ranges` value when no window holds the region
+    ///   or its child or parent addresses are wider than 2 cells.
+    /// - [`ErrorKind::BadValue`] at a `ranges` value whose size cell count is above
+    ///   [`MAXIMUM_CELLS`], or that is not a whole number of entries, or at an entry holding a
+    ///   value wider than 64 bits.
     /// - [`ErrorKind::RegionOverflow`] at an entry whose window ends past 64 bits on either side,
     ///   or at this node when `region` does, even at exactly 2^64 (a span reaching the last byte).
     ///

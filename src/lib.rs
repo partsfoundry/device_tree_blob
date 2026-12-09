@@ -749,8 +749,7 @@ impl<'a> DeviceTreeBlob<'a> {
                     if target_at == Some(depth) {
                         // The whole node has been walked. Had it a `reg`, the property arm would
                         // have answered, so it has none. The first match is the answer, as for
-                        // `node_property` and `node_register_regions_compatible`: zero regions, and a later
-                        // node's `reg` is not a substitute.
+                        // `node_property`: zero regions, and a later node's `reg` is not a substitute.
                         return Ok(0);
                     }
                 }
@@ -775,61 +774,6 @@ impl<'a> DeviceTreeBlob<'a> {
             }
         }
         Ok(0)
-    }
-
-    /// The register regions (`reg`, the Devicetree Specification's abbreviation for the
-    /// property) of the first node whose `compatible` property lists the entry `compatible`, searched at any depth.
-    ///
-    /// A match on **any** zero-byte-separated entry counts, as the binding intends: a node that says
-    /// `"starfive,jh7110-rtc\0arm,pl031"` claims the real-time clock register layout. The empty piece after the
-    /// final zero byte is not an entry, so an empty `compatible` matches nothing. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
-    /// The first match
-    /// below the root in document order is the answer, as for
-    /// [`find_compatible`](Self::find_compatible) and libfdt's `fdt_node_offset_by_compatible`:
-    /// a matching node comes before its matching descendants. Returns zero regions for a match
-    /// with no `reg`. Each region is a
-    /// [`BusRegion`], an address on the bus the node sits on with no `ranges` applied; to make it
-    /// physical, take the node from [`find_compatible`](Self::find_compatible) and call
-    /// [`Node::register_regions`] and [`Node::translate_to_root`] on it.
-    ///
-    /// # Examples
-    ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
-    ///
-    /// ```
-    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut rtc = [BusRegion::default(); 1];
-    /// let found = tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut rtc)?;
-    /// assert_eq!(&rtc[..found], [BusRegion::new(BusAddress::new(0x10_1000), 0x1000)]);
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
-    /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
-    /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
-    ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
-    #[doc(alias = "reg")]
-    pub fn node_register_regions_compatible(
-        &self,
-        compatible: &[u8],
-        out: &mut [BusRegion],
-    ) -> Result<usize, Error> {
-        // The root is skipped: its `reg` has no parent bus to be read on.
-        match self
-            .compatible_nodes(compatible)
-            .find(|node| node.depth >= 2)
-        {
-            Some(node) => node.register_regions(out),
-            None => Ok(0),
-        }
     }
 
     /// The raw bytes of property `name` on the first node whose `compatible` property lists the
@@ -1647,7 +1591,7 @@ impl<'a> DeviceTreeBlob<'a> {
 
 mod node;
 
-pub use node::{Children, Node, Nodes, Properties, Property};
+pub use node::{Children, CompatibleNodes, Node, Nodes, Properties, Property};
 
 mod pci;
 

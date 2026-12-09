@@ -1,7 +1,9 @@
 //! A node's `reg` read as regions of the bus it sits on, and those regions translated through
 //! every `ranges` above them to the root's address space, on trees built by hand.
 
-use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, ErrorKind, Node, Region};
+use device_tree_blob::{
+    BusAddress, BusRegion, CompatibleNodes, DeviceTreeBlob, ErrorKind, Node, Region,
+};
 
 /// A flattened tree assembled token by token: the header, an empty reservation block, the
 /// structure block and the strings block.
@@ -376,7 +378,7 @@ fn a_ranges_that_is_not_whole_entries_is_a_bad_value() {
 }
 
 #[test]
-fn a_child_bus_address_above_two_cells_is_a_bad_value() {
+fn a_child_bus_address_above_two_cells_is_untranslatable() {
     let mut b = Blob::default();
     b.begin("")
         .cells("#address-cells", &[2])
@@ -403,12 +405,12 @@ fn a_child_bus_address_above_two_cells_is_a_bad_value() {
     assert_eq!(region, BusRegion::new(BusAddress::new(0x4000_0000), 0x10));
     assert_eq!(
         translated(&device, region),
-        Err((ErrorKind::BadValue, offset_in(&blob, ranges)))
+        Err((ErrorKind::Untranslatable, offset_in(&blob, ranges)))
     );
 }
 
 /// A PCI configuration-space window has a first cell of zero, so its three cells read as one
-/// number would pass for a memory address. The count alone refuses it.
+/// number would pass for a memory address. The count alone makes it untranslatable.
 #[test]
 fn a_pci_configuration_space_window_is_not_read_as_memory() {
     let mut b = Blob::default();
@@ -432,7 +434,7 @@ fn a_pci_configuration_space_window_is_not_read_as_memory() {
     let region = register_region(&device);
     assert_eq!(
         translated(&device, region),
-        Err((ErrorKind::BadValue, offset_in(&blob, ranges)))
+        Err((ErrorKind::Untranslatable, offset_in(&blob, ranges)))
     );
 }
 
@@ -489,6 +491,16 @@ fn a_node_is_found_by_any_entry_of_its_compatible_list() {
             .collect::<Vec<_>>(),
         [&b"bus@100"[..], b"dev@200"]
     );
+    // A named iterator: a clone walks on by itself, and a finished walk stays finished.
+    let mut matches: CompatibleNodes<'_, '_> = tree.compatible_nodes(b"example,machine");
+    assert_eq!(
+        matches.clone().next().map(|node| node.name()),
+        Some(&b""[..])
+    );
+    assert!(format!("{matches:?}").starts_with("CompatibleNodes"));
+    assert_eq!(matches.next().map(|node| node.name()), Some(&b""[..]));
+    assert!(matches.next().is_none());
+    assert!(matches.next().is_none());
     for absent in [&b"example"[..], b"", b"example,dev-"] {
         assert!(tree.find_compatible(absent).is_none(), "{absent:?}");
     }
@@ -501,15 +513,6 @@ fn a_node_is_found_by_any_entry_of_its_compatible_list() {
     let found = tree.find_compatible(b"example,dev").unwrap();
     assert_eq!(found.register_regions(&mut out), Ok(1));
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0x100), 0x10));
-    assert_eq!(
-        tree.node_register_regions_compatible(b"example,dev", &mut out),
-        Ok(1)
-    );
-    assert_eq!(
-        out[0],
-        BusRegion::new(BusAddress::new(0x100), 0x10),
-        "the register walker answers in document order, the parent, as find_compatible does"
-    );
     assert_eq!(
         tree.node_property_compatible(b"example,dev", b"reg"),
         Ok(Some(&[0, 0, 0x01, 0, 0, 0, 0, 0x10][..])),
@@ -607,10 +610,11 @@ fn wide_cells(root_cells: u32, bus_size: u32) -> Vec<u8> {
     b.finish()
 }
 
-/// Four parent or size cells are the most a `ranges` may use; five are a bad value.
+/// Four size cells are the most a `ranges` may use; five are a bad value. A parent address above
+/// two cells is untranslatable, as a child one is, even with its top cells zero.
 #[test]
-fn a_ranges_takes_up_to_four_parent_and_size_cells() {
-    for (root_cells, bus_size) in [(4, 1), (1, 4), (4, 4), (5, 1), (1, 5)] {
+fn a_ranges_takes_up_to_two_parent_and_four_size_cells() {
+    for (root_cells, bus_size) in [(2, 1), (1, 4), (2, 4), (3, 1), (4, 4), (5, 1), (1, 5)] {
         let blob = wide_cells(root_cells, bus_size);
         let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
         let device = tree.find_node(b"/bus/device").unwrap();
@@ -620,7 +624,9 @@ fn a_ranges_takes_up_to_four_parent_and_size_cells() {
             .property(b"ranges")
             .unwrap();
         let region = BusRegion::new(BusAddress::new(0x100), 0x10);
-        let answer = if root_cells > 4 || bus_size > 4 {
+        let answer = if root_cells > 2 {
+            Err((ErrorKind::Untranslatable, offset_in(&blob, ranges)))
+        } else if bus_size > 4 {
             Err((ErrorKind::BadValue, offset_in(&blob, ranges)))
         } else {
             Ok(Region::new(0x8100, 0x10))

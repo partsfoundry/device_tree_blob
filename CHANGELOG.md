@@ -9,9 +9,9 @@ sentence beside it.
   address on the bus the node sits on, and a `Region` let it pass silently as a processor physical
   address behind a bus that translates. A `BusRegion` holds its start as a `BusAddress`, which a
   caller translates or takes out with `BusAddress::untranslated`. To move:
-  - `node_register_regions` and `node_register_regions_compatible` write into `&mut [BusRegion]`.
-    Where no bus above the node translates, `region.start().untranslated()` is the old number.
-    Otherwise find the node with `find_compatible` and call `Node::translate_to_root`.
+  - `node_register_regions` writes into `&mut [BusRegion]`. Where no bus above the node
+    translates, `region.start().untranslated()` is the old number. Otherwise find the node and
+    call `Node::translate_to_root`.
   - `PciRange::parent_bus_address` and `PciRange::parent_bus_address_of` return a `BusAddress`.
     Translate it with `Node::translate_to_root` on the bridge, or take it out with `untranslated`.
 - Breaking: `#address-cells` and `#size-cells` are no longer inherited. A node that declares
@@ -20,24 +20,33 @@ sentence beside it.
   Linux do, and so read a `reg` or a `ranges` under a silent bus differently from the
   specification. Every register lookup, `Node::translate_to_root` and
   `Node::pci_host_bridge_ranges` follow the rule.
-- Breaking: `node_register_regions_compatible`, `node_property_compatible` and
-  `parent_property_compatible` answer the first match below the root in document order, as
-  `find_compatible` and libfdt's `fdt_node_offset_by_compatible` do. They used to answer the first
-  match to close, so a matching descendant came before its matching parent. The `*_compatible`
-  lookups skip the root, whose `reg` has no bus to be read on; `find_compatible` and
+- Breaking: `node_register_regions_compatible` is gone. Call
+  `tree.find_compatible(entry).map_or(Ok(0), |node| node.register_regions(&mut out))`, then
+  `Node::translate_to_root` on the same node for a physical address. One difference: the old
+  function skipped a matching root, while `find_compatible` returns it, and the root's
+  `register_regions` is zero regions.
+- Breaking: `node_property_compatible` and `parent_property_compatible` answer the first match
+  below the root in document order, as `find_compatible` and libfdt's
+  `fdt_node_offset_by_compatible` do. They used to answer the first match to close, so a matching
+  descendant came before its matching parent. They skip the root; `find_compatible` and
   `compatible_nodes` search it too.
 - New: `BusAddress`, `BusRegion`, `Node::register_regions` (a node's own `reg`, read with its
   parent's cells) and `Node::translate_to_root`. Translation follows every `ranges` up to the root
   and refuses a bus with no `ranges`, or a region no single window holds, with the new
   `ErrorKind::Untranslatable`. It also refuses the root, which sits on no bus, and a `ranges`
-  whose child addresses are wider than 2 cells, such as a Peripheral Component Interconnect (PCI)
-  bus's. A window or region that ends at exactly 2^64 is a `RegionOverflow`, and a zero-size
+  whose child or parent addresses are wider than 2 cells, such as a Peripheral Component
+  Interconnect (PCI) bus's. A window or region that ends at exactly 2^64 is a `RegionOverflow`, and a zero-size
   region at a window's one-past-end address is not inside that window.
 - New: `DeviceTreeBlob::find_compatible` and `DeviceTreeBlob::compatible_nodes` find a node by an
   entry of its `compatible` list, so a caller can read and translate that node's own registers.
+  `compatible_nodes` returns a `CompatibleNodes` iterator, as `nodes` returns `Nodes`.
 - `BusAddress` formats with `{:x}` and `{:X}`. `Region::new` is `#[must_use]` and `Region::end`
   is a `const fn`, as `BusRegion`'s are.
-- These names stay provisional until a ratification round.
+- The names of this release were ratified 2026-12-10: `BusAddress`, `BusAddress::untranslated`
+  (not `get`, since the value is not yet a root-space address), `BusRegion`,
+  `Node::register_regions`, `Node::translate_to_root`, `ErrorKind::Untranslatable`,
+  `find_compatible`, `compatible_nodes` and `CompatibleNodes`, with
+  `node_register_regions_compatible` removed.
 - `Region` keeps its meaning, an address range in the root's address space: the memory lookups and
   `initial_ramdisk` still return it.
 

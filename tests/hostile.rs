@@ -484,7 +484,8 @@ fn a_property_after_a_child_is_refused() {
     assert_eq!(dt.node_register_regions(b"m", &mut out), Ok(1));
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0xAB00), 0x40));
     assert_eq!(
-        dt.node_register_regions_compatible(b"test,m", &mut out),
+        dt.find_compatible(b"test,m")
+            .map_or(Ok(0), |node| node.register_regions(&mut out)),
         Ok(1)
     );
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0xAB00), 0x40));
@@ -545,12 +546,14 @@ fn compatible_respects_the_root_and_the_cell_widths() {
 
     let mut out = [BusRegion::default(); 2];
     assert_eq!(
-        dt.node_register_regions_compatible(b"root,thing", &mut out),
+        dt.find_compatible(b"root,thing")
+            .map_or(Ok(0), |node| node.register_regions(&mut out)),
         Ok(0),
         "the root is not a device"
     );
     assert_eq!(
-        dt.node_register_regions_compatible(b"google,goldfish-rtc", &mut out),
+        dt.find_compatible(b"google,goldfish-rtc")
+            .map_or(Ok(0), |node| node.register_regions(&mut out)),
         Ok(1)
     );
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0x0010_1000), 0x1000));
@@ -818,7 +821,8 @@ fn compatible_does_not_inherit_cell_widths_through_a_silent_bus() {
 
     let mut out = [BusRegion::default(); 2];
     assert_eq!(
-        dt.node_register_regions_compatible(b"example,testdev", &mut out),
+        dt.find_compatible(b"example,testdev")
+            .map_or(Ok(0), |node| node.register_regions(&mut out)),
         Ok(1)
     );
     assert_eq!(
@@ -1276,7 +1280,8 @@ fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
     assert_eq!(dt.node_register_regions(b"dev", &mut out), Ok(1));
     assert_eq!(out[0], dev);
     assert_eq!(
-        dt.node_register_regions_compatible(b"example,dev", &mut out),
+        dt.find_compatible(b"example,dev")
+            .map_or(Ok(0), |node| node.register_regions(&mut out)),
         Ok(1)
     );
     assert_eq!(out[0], dev);
@@ -1287,7 +1292,7 @@ fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
 
 /// An empty needle names no device. A `compatible` value ends in a zero byte, so splitting it on zero byte
 /// leaves an empty last piece, and that piece is not an entry: counting it would answer
-/// `node_register_regions_compatible(b"")` with the first node that has any `compatible` at all. No caller
+/// `find_compatible(b"")` with the first node that has any `compatible` at all. No caller
 /// passes an empty needle; the fuzz target does, and dtoolkit's `is_compatible("")` matches
 /// nothing, which is how measuring the two crates against each other found the difference.
 /// An empty name names no node, not even one whose name starts with its unit address, which the
@@ -1330,11 +1335,16 @@ fn an_empty_compatible_needle_matches_nothing() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [BusRegion::default(); 2];
-    assert_eq!(dt.node_register_regions_compatible(b"", &mut out), Ok(0));
+    assert_eq!(
+        dt.find_compatible(b"")
+            .map_or(Ok(0), |node| node.register_regions(&mut out)),
+        Ok(0)
+    );
     assert_eq!(dt.node_property_compatible(b"", b"reg"), Ok(None));
     assert_eq!(dt.parent_property_compatible(b"", b"#size-cells"), Ok(None));
     assert_eq!(
-        dt.node_register_regions_compatible(b"example,dev", &mut out),
+        dt.find_compatible(b"example,dev")
+            .map_or(Ok(0), |node| node.register_regions(&mut out)),
         Ok(1)
     );
 }
@@ -1412,7 +1422,8 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
                 "{case:?}"
             );
             assert_eq!(
-                dt.node_register_regions_compatible(b"example,dev", &mut bus),
+                dt.find_compatible(b"example,dev")
+                    .map_or(Ok(0), |node| node.register_regions(&mut bus)),
                 Ok(1),
                 "{case:?}"
             );
@@ -1783,7 +1794,8 @@ fn a_reg_that_does_not_fit_a_region_is_a_bad_value() {
             dt.memory_regions(&mut out).map(|n| out[..n].to_vec()),
             dt.node_register_regions(b"rtc", &mut bus)
                 .map(|n| root(&bus[..n])),
-            dt.node_register_regions_compatible(b"vendor,rtc", &mut bus)
+            dt.find_compatible(b"vendor,rtc")
+                .map_or(Ok(0), |node| node.register_regions(&mut bus))
                 .map(|n| root(&bus[..n])),
             dt.reserved_memory_regions(&mut out)
                 .map(|n| out[..n].to_vec()),

@@ -53,7 +53,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The memory banks | `memory_regions` |
 | The memory reservation block | `memory_reservations` |
 | The children of `/reserved-memory` | `reserved_memory_regions` |
-| The register regions of a node, by name, by `compatible` or of a node in hand | `node_register_regions`, `node_register_regions_compatible`, `Node::register_regions` |
+| The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` |
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
@@ -127,7 +127,7 @@ A few behaviors a stranger may not expect:
   leaves out a memory node whose `status` is `okay` without one.
 - A lookup by name takes the whole name or the name before its unit address: `b"serial"` names
   `serial@10000000` and never `serial-bus`. It stops at the first match.
-  `node_register_regions_compatible` is the strict form.
+  `find_compatible` is the strict form.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
   length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB.
