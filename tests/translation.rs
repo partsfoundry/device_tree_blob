@@ -632,3 +632,12 @@ fn a_ranges_takes_up_to_four_parent_and_size_cells() {
         );
     }
 }
+
+/// A bus address prints as hexadecimal, as the number it holds does.
+#[test]
+fn a_bus_address_formats_as_hexadecimal() {
+    let start = BusAddress::new(0x1000_00ab);
+    assert_eq!(format!("{start:#x}"), "0x100000ab");
+    assert_eq!(format!("{start:X}"), "100000AB");
+    assert_eq!(format!("{start:#010x}"), "0x100000ab");
+}

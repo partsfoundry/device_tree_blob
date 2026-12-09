@@ -24,7 +24,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// A match on any zero-byte-separated entry counts, as for
     /// [`node_register_regions_compatible`](Self::node_register_regions_compatible), and the empty
-    /// piece after the final zero byte is not an entry. The root is searched too, as libfdt's
+    /// piece after the final zero byte is not an entry. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
+    /// The root is searched too, as libfdt's
     /// `fdt_node_offset_by_compatible` and Linux's `of_find_compatible_node` search it. The node it
     /// returns reads its own registers with [`Node::register_regions`] and translates them with
     /// [`Node::translate_to_root`].
@@ -52,7 +53,8 @@ impl<'a> DeviceTreeBlob<'a> {
     }
 
     /// Every node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists the
-    /// entry `compatible`, matched as [`find_compatible`](Self::find_compatible) matches one.
+    /// entry `compatible`, matched as [`find_compatible`](Self::find_compatible) matches one, root
+    /// included. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
     ///
     /// # Examples
     ///
