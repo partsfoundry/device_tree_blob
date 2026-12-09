@@ -616,8 +616,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// A memory node is a child of the root that is named `memory` or `memory@<address>`, or that
     /// says `device_type = "memory"`, and that the firmware has not disabled: a `status` other than
-    /// `"okay"` (or the older `"ok"`) leaves the node out. Its `reg` is
-    /// decoded with the root's cell widths. Linux's `linux,usable-memory`, which a kexec loader
+    /// `"okay"` (or the older `"ok"`) leaves the node out. Its `reg` is decoded with the root's
+    /// cell counts; where the root declares none, [`CellCounts`] says how to read it. Linux's `linux,usable-memory`, which a kexec loader
     /// writes to narrow a bank, is not read.
     ///
     /// Returns how many regions it wrote; refuses a full `out` with [`ErrorKind::BufferTooSmall`] and a
@@ -647,13 +647,13 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
+    /// - [`ErrorKind::AmbiguousCellCounts`] at the root's begin token when the root declares no
+    ///   counts and the mode is [`CellCounts::Strict`].
     pub fn memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
         // `reg` is a list of (address, size) pairs, but how many 32-bit cells each of those takes
         // is not fixed. It is declared by #address-cells and #size-cells on the PARENT node, which
-        // for a memory node is the root. The specification's defaults are 2 and 1. Nearly every
-        // 64-bit machine says 2 and 2, but they are read rather than assumed.
-        let mut bus_address_cells = 2u32;
-        let mut bus_size_cells = 1u32;
+        // for a memory node is the root; where the root declares none, the mode decides.
+        let mut counts = OpenCounts::new(self.cell_counts);
 
         let mut found = 0;
         // What the depth-2 node now open has said so far. `device_type` and `status` may follow
@@ -668,6 +668,7 @@ impl<'a> DeviceTreeBlob<'a> {
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { name } => {
+                    counts.begin(depth, tokens.token_at);
                     if depth == 2 {
                         named_memory = names_node(b"memory", name);
                         typed_memory = false;
@@ -682,6 +683,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         && let Some(value) = register_value
                     {
                         let value_at = self.offset_of(value);
+                        let (bus_address_cells, bus_size_cells) = counts.for_children_of(1)?;
                         let remaining = out
                             .get_mut(found..)
                             .ok_or(Error::new(ErrorKind::BufferTooSmall, value_at))?;
@@ -695,11 +697,9 @@ impl<'a> DeviceTreeBlob<'a> {
                     }
                 }
                 Token::Property { name, value } => {
-                    // The root's cell counts. A node's properties precede its children, so by the
-                    // time a memory node closes these are the root's.
-                    if depth == 1 {
-                        declare_cells(name, value, &mut bus_address_cells, &mut bus_size_cells);
-                    }
+                    // A node's properties precede its children, so by the time a memory node
+                    // closes the root's counts are known.
+                    counts.property(depth, name, value);
                     if depth == 2 {
                         if name.is(b"reg") {
                             register_value = Some(value);
@@ -1739,25 +1739,6 @@ impl<'a> Tokens<'a> {
                 }
             }
         }
-    }
-}
-
-/// Record a `#address-cells` or `#size-cells` declaration into the counts the node declares for
-/// its children. A declaration that is not exactly one cell is ignored, so the default width
-/// stands: a shorter value read as a cell would take the padding and the next token as the count.
-fn declare_cells(
-    name: PropertyName<'_>,
-    value: &[u8],
-    bus_address_cells: &mut u32,
-    bus_size_cells: &mut u32,
-) {
-    let Ok(cell) = <[u8; 4]>::try_from(value) else {
-        return;
-    };
-    if name.is(b"#address-cells") {
-        *bus_address_cells = u32::from_be_bytes(cell);
-    } else if name.is(b"#size-cells") {
-        *bus_size_cells = u32::from_be_bytes(cell);
     }
 }
 
