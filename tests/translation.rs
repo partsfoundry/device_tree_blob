@@ -512,8 +512,13 @@ fn a_node_is_found_by_any_entry_of_its_compatible_list() {
     );
     assert_eq!(
         tree.node_property_compatible(b"example,dev", b"reg"),
-        Ok(Some(&[0, 0, 0x02, 0, 0, 0, 0, 0x20][..])),
-        "the property reads still answer the first match to close, the child (a BUGS entry)"
+        Ok(Some(&[0, 0, 0x01, 0, 0, 0, 0, 0x10][..])),
+        "the property reads answer in document order too, the parent"
+    );
+    assert_eq!(
+        tree.parent_property_compatible(b"example,dev", b"compatible"),
+        Ok(Some(&b"example,machine\0"[..])),
+        "the parent of the first match in document order is the root"
     );
 }
 

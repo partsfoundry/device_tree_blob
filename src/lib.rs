@@ -834,8 +834,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// entry `compatible`, searched at any depth. `Ok(None)` when no such node exists, or the node has no
     /// such property.
     ///
-    /// It decides when the matched node closes, since `compatible` may follow the property, so it
-    /// answers the first match to close. It exists because labels differ between machines:
+    /// The first match below the root in document order is the answer, as for
+    /// [`find_compatible`](Self::find_compatible). It exists because labels differ between machines:
     /// the platform-level interrupt controller (PLIC) is `plic@c000000` on QEMU `virt` and `interrupt-controller@c000000` on the JH7110.
     ///
     /// # Errors
@@ -874,8 +874,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// For a device described as a child of its bus, such as a power management chip under one of seven identical
     /// `snps,designware-i2c` controllers on the JH7110, whose `clocks` and `resets` sit on
-    /// the bus. The parent's slot is filled when the child closes, because a node's properties
-    /// precede its first subnode.
+    /// the bus. The matched node is the first below the root in document order, as for
+    /// [`find_compatible`](Self::find_compatible).
     ///
     /// # Errors
     ///
@@ -921,15 +921,19 @@ impl<'a> DeviceTreeBlob<'a> {
         let mut matched = [false; DEPTH_SLOTS];
         let mut tokens = self.tokens();
 
+        // A node's properties are complete at its first child or at its end, whichever comes
+        // first, so a match is answered there: in document order, a node before its descendants.
+        // Depth 1 is the root, which is skipped; `up <= 1` keeps the answer at the root or below.
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { .. } => {
+                    if depth >= 3 && matched[depth - 1] {
+                        return Ok(found[depth - 1 - up]);
+                    }
                     found[depth] = None;
                     matched[depth] = false;
                 }
                 Token::EndNode => {
-                    // Depth 1 is the root, which carries no `compatible` worth matching here.
-                    // `depth >= 2` and `up <= 1` keep the answer at the root or below it.
                     if depth >= 2 && matched[depth] {
                         return Ok(found[depth - up]);
                     }
@@ -1097,8 +1101,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// How a property that refers to another node is followed, such as `interrupt-parent` to the
     /// controller's `#interrupt-cells`. Both `phandle` and the legacy `linux,phandle` are honored,
-    /// because old dtc wrote the latter. As in [`node_property_compatible`](Self::node_property_compatible),
-    /// the answer is taken when the matching node closes.
+    /// because old dtc wrote the latter. The answer is taken when the matching node closes, since
+    /// its `phandle` may follow the property.
     ///
     /// # Errors
     ///
