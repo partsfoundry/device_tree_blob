@@ -178,20 +178,23 @@ pub enum ErrorKind {
     /// A bus address cannot be translated to the root's address space: a node between it and the
     /// root has no `ranges`, a translation barrier, or its `ranges` has no window that holds the
     /// whole region, or its child or parent addresses are wider than two cells, as a PCI bus's
-    /// are; or the node is the root, which sits on no bus.
-    /// [`Node::translate_to_root`] reports it.
+    /// are; or the node is the root, which sits on no bus. [`Node::translate_to_root`] reports it,
+    /// and so does [`Node::pci_host_bridge_ranges`] for a bridge that is the root, which has no
+    /// parent bus whose address count could read its `ranges`.
     Untranslatable,
-    /// A node declares no `#address-cells` or no `#size-cells`, and the two readings of that in
-    /// use disagree on what its children's addresses or sizes take, so its children's `reg` or
-    /// `ranges` cannot be read with confidence. Reported at the node's begin token, only by a tree
-    /// read with [`CellCounts::Strict`](crate::CellCounts::Strict), the default.
+    /// A node declares no `#address-cells` or no `#size-cells`, and either the readings of that in
+    /// use differ on what its children's addresses or sizes take, or no node on the path declares
+    /// the count at all, so its children's `reg` or `ranges` cannot be read with confidence.
+    /// Reported at the node's begin token, only by a tree read with
+    /// [`MissingCellCounts::Strict`](crate::MissingCellCounts::Strict), the default.
     ///
     /// The Devicetree Specification (section 2.3.5) gives the node the defaults 2 and 1, as
-    /// FreeBSD, libfdt and the `fdt` crate read it. Linux and OpenBSD take the nearest declaring
-    /// ancestor's count, and Linux falls back to 1 and 1 when none declares one. The strict mode
-    /// reads a default only when the nearest declaring ancestor says the same, and refuses one when
-    /// no node on the path declares the count at all, the root's children included. A PCI bridge
-    /// that is the root is refused with it in every mode: the root sits on no bus.
+    /// libfdt and the `fdt` crate read it; Linux takes the nearest declaring ancestor's count, and
+    /// falls back to 1 and 1 when none declares one. The strict mode reads a count only when the
+    /// specification and Linux agree on it: a default the nearest declaring ancestor repeats, or a
+    /// size count of 1 where no node on the path declares one. It refuses an address count where
+    /// no node on the path declares one, the root's children included. The table on
+    /// [`MissingCellCounts`](crate::MissingCellCounts) lists the other readers.
     AmbiguousCellCounts,
 }
 
@@ -229,9 +232,9 @@ impl core::fmt::Display for ErrorKind {
             ErrorKind::Untranslatable => {
                 formatter.write_str("bus address has no translation to the root")
             }
-            ErrorKind::AmbiguousCellCounts => {
-                formatter.write_str("cell counts differ between the specification and inheritance")
-            }
+            ErrorKind::AmbiguousCellCounts => formatter.write_str(
+                "cell counts undeclared: the readings differ, or no node on the path declares them",
+            ),
         }
     }
 }

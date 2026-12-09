@@ -5,8 +5,8 @@
 //! beside it says how it was built and carries its license.
 
 use device_tree_blob::{
-    BusAddress, CellCounts, DeviceTreeBlob, Error, ErrorKind, Node, PciAddressSpace,
-    PciBusAddressHighCell, PciRange,
+    BusAddress, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, Node, PciAddressSpace,
+    PciBusAddressHighCell, PciRange, ReadOptions,
 };
 
 const QEMU_RISCV64_VIRT: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
@@ -329,18 +329,33 @@ fn the_parent_bus_address_takes_the_cells_its_bus_declares() {
     );
     // Inheritance reads the root's 1, the specification the default 2, under which six cells
     // are not a whole seven-cell entry.
-    let tree = DeviceTreeBlob::from_bytes_with(&ambiguous, CellCounts::Inherit).unwrap();
+    let tree = DeviceTreeBlob::from_bytes_with_options(
+        &ambiguous,
+        ReadOptions::default().missing_cell_counts(MissingCellCounts::Inherited),
+    )
+    .unwrap();
     let windows = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap();
     assert_eq!(
         windows.iter().map(window).collect::<Vec<_>>(),
         vec![(0x0200_0000, 0x4000_0000, 0x5000_0000, 0x1000)]
     );
-    let tree = DeviceTreeBlob::from_bytes_with(&ambiguous, CellCounts::Specification).unwrap();
+    let tree = DeviceTreeBlob::from_bytes_with_options(
+        &ambiguous,
+        ReadOptions::default().missing_cell_counts(MissingCellCounts::SpecificationDefaults),
+    )
+    .unwrap();
     let refusal = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap_err();
     assert_eq!(refusal.kind(), ErrorKind::BadValue);
     // The agreeing tree reads the same in every mode.
-    for mode in [CellCounts::Inherit, CellCounts::Specification] {
-        let tree = DeviceTreeBlob::from_bytes_with(&defaulted, mode).unwrap();
+    for mode in [
+        MissingCellCounts::Inherited,
+        MissingCellCounts::SpecificationDefaults,
+    ] {
+        let tree = DeviceTreeBlob::from_bytes_with_options(
+            &defaulted,
+            ReadOptions::default().missing_cell_counts(mode),
+        )
+        .unwrap();
         let windows = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap();
         assert_eq!(
             windows.iter().map(window).collect::<Vec<_>>(),
@@ -376,9 +391,16 @@ fn a_root_bridge_has_no_parent_bus_address_cells() {
         .property(b"device_type", b"pci\0")
         .cells(b"ranges", &ONE_CELL_ENTRY);
     let blob = blob.end_node().finish();
-    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    let refusal = ranges(tree.root()).unwrap_err();
-    assert_eq!(refusal.kind(), ErrorKind::AmbiguousCellCounts);
+    for mode in [
+        MissingCellCounts::Strict,
+        MissingCellCounts::Inherited,
+        MissingCellCounts::SpecificationDefaults,
+    ] {
+        let options = ReadOptions::default().missing_cell_counts(mode);
+        let tree = DeviceTreeBlob::from_bytes_with_options(&blob, options).unwrap();
+        let refusal = ranges(tree.root()).unwrap_err();
+        assert_eq!(refusal.kind(), ErrorKind::Untranslatable, "{mode:?}");
+    }
 }
 
 #[test]

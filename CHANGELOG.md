@@ -14,20 +14,29 @@ sentence beside it.
     call `Node::translate_to_root`.
   - `PciRange::parent_bus_address` and `PciRange::parent_bus_address_of` return a `BusAddress`.
     Translate it with `Node::translate_to_root` on the bridge, or take it out with `untranslated`.
-- Breaking: the new `CellCounts` mode says how to read a node that declares no `#address-cells`
-  or `#size-cells`, chosen with the new `DeviceTreeBlob::from_bytes_with`; `from_bytes` reads
-  `CellCounts::Strict` (ruled 2026-12-09). The specification (section 2.3.5), FreeBSD, libfdt and
-  the `fdt` crate give a silent node's children 2 and 1; Linux and OpenBSD give them the nearest
-  declaring ancestor's counts, and Linux 1 and 1 when none declares one. `Strict` reads 2 and 1
-  only where the nearest declaring ancestor agrees. Otherwise, or where no node on the path
-  declares a count, the root's children included, it refuses the lookup with the new
-  `ErrorKind::AmbiguousCellCounts` at the silent node. `CellCounts::Inherit` reads as Linux does,
-  and `CellCounts::Specification` as libfdt does. The crate used to inherit. Every register
-  lookup, `Node::translate_to_root`, `Node::pci_host_bridge_ranges`, `memory_regions` and
+- Breaking: the new `MissingCellCounts` mode says how to read a node that declares no
+  `#address-cells` or `#size-cells`, chosen through the new `ReadOptions` and
+  `DeviceTreeBlob::from_bytes_with_options`; `from_bytes` reads `MissingCellCounts::Strict`
+  (ruled 2026-12-09). The specification (section 2.3.5, which says the properties "shall be
+  explicitly defined"), libfdt and the `fdt` crate give a silent node's children 2 and 1. Linux
+  and OpenBSD give them the nearest declaring ancestor's counts, and Linux 1 and 1 when none
+  declares one. `Strict` reads 2 and 1 only where the nearest declaring ancestor agrees, and a
+  size count of 1 where no node on the path declares one, which the specification and Linux agree
+  on. Otherwise, or where no node on the path declares an address count, the root's children
+  included, it refuses the lookup with the new `ErrorKind::AmbiguousCellCounts` at the silent
+  node. `MissingCellCounts::Inherited` reads as Linux does, and
+  `MissingCellCounts::SpecificationDefaults` as libfdt does. The crate used to inherit. Every
+  register lookup, `Node::translate_to_root`, `Node::pci_host_bridge_ranges`, `memory_regions` and
   `reserved_memory_regions` follow the mode; `memory_regions` under a silent root no longer
   reads 2 and 1 in every mode, and `reserved_memory_regions` no longer starts from 2
-  and 2. `pci_host_bridge_ranges` refuses a root that calls itself a Peripheral Component
-  Interconnect (PCI) bridge with `AmbiguousCellCounts` in every mode.
+  and 2. The documentation's table of readers lists the specification, FreeBSD, Linux, OpenBSD
+  and NetBSD. `pci_host_bridge_ranges` refuses a root that calls itself a Peripheral Component
+  Interconnect (PCI) bridge with `ErrorKind::Untranslatable` in every mode, because the root sits
+  on no bus.
+- The names of the missing-cell-counts mode, ratified 2026-12-09: `MissingCellCounts` with
+  `Strict`, `Inherited` and `SpecificationDefaults`; `ReadOptions`; `DeviceTreeBlob::from_bytes_with_options`;
+  and `ErrorKind::AmbiguousCellCounts`, which keeps its name. Provisional names: the
+  `ReadOptions` setter `missing_cell_counts` and its getter `missing_cell_counts_mode`.
 - Breaking: `node_register_regions_compatible` is gone. Call
   `tree.find_compatible(entry).map_or(Ok(0), |node| node.register_regions(&mut out))`, then
   `Node::translate_to_root` on the same node for a physical address. One difference: the old
