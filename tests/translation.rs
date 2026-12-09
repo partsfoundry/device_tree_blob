@@ -322,44 +322,6 @@ fn a_zero_size_region_at_a_windows_end_is_not_in_that_window() {
     );
 }
 
-/// A bus that declares no cell counts gives its children the specification's defaults, 2 and 1,
-/// not its parent's 1 and 1 (section 2.3.5). Its `ranges` is then four cells an entry (two child,
-/// one parent, one size) and its device's six-cell `reg` two pairs; read with the root's counts,
-/// both would be refused as not whole.
-#[test]
-fn a_bus_that_declares_no_cells_gives_its_children_the_defaults() {
-    let mut b = Blob::default();
-    b.begin("")
-        .cells("#address-cells", &[1])
-        .cells("#size-cells", &[1]);
-    b.begin("bus@0")
-        .cells("ranges", &[0, 0x1000, 0x9000_0000, 0x1000]);
-    b.begin("device@1100")
-        .cells("reg", &[0, 0x1100, 0x100, 0, 0x1800, 0x80]);
-    b.end().end().end();
-    let blob = b.finish();
-    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    let device = tree.find_node(b"/bus/device").unwrap();
-    let mut out = [BusRegion::default(); 3];
-    assert_eq!(device.register_regions(&mut out), Ok(2));
-    assert_eq!(
-        out[..2],
-        [
-            BusRegion::new(BusAddress::new(0x1100), 0x100),
-            BusRegion::new(BusAddress::new(0x1800), 0x80),
-        ]
-    );
-    assert_eq!(tree.node_register_regions(b"device", &mut out), Ok(2));
-    assert_eq!(
-        device.translate_to_root(out[0]),
-        Ok(Region::new(0x9000_0100, 0x100))
-    );
-    assert_eq!(
-        device.translate_to_root(out[1]),
-        Ok(Region::new(0x9000_0800, 0x80))
-    );
-}
-
 #[test]
 fn a_ranges_that_is_not_whole_entries_is_a_bad_value() {
     let blob = two_buses(Some(&[]), Some(&[0x1000, 0x8000]));

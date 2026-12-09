@@ -385,44 +385,6 @@ fn memory_with_one_start_cell() {
     );
 }
 
-/// Cell widths are not inherited (Devicetree Specification section 2.3.5), and a node's own
-/// declaration applies to its CHILDREN, not to its own `reg`. Three generations pin both rules:
-/// the bus declares nothing, so its children take the defaults 2 and 1 rather than the root's 1/1,
-/// and the device declares 2/2 for children it does not have, which must NOT apply to its own
-/// reg. Six cells read as two pairs under 2/1; under the root's 1/1 they would be three pairs,
-/// and under the device's own 2/2 they are not a whole number of pairs.
-#[test]
-fn cell_widths_are_not_inherited_and_a_reg_uses_its_parents() {
-    let mut b = Blob::new();
-    b.begin_node(b"");
-    b.prop(b"#address-cells", &1u32.to_be_bytes());
-    b.prop(b"#size-cells", &1u32.to_be_bytes());
-    b.begin_node(b"bus");
-    b.begin_node(b"dev@10");
-    b.prop(b"#address-cells", &2u32.to_be_bytes());
-    b.prop(b"#size-cells", &2u32.to_be_bytes());
-    let mut reg = Vec::new();
-    for cell in [0x1, 0x1000_0000, 0x100, 0x2, 0x2000_0000, 0x200] {
-        reg.extend(cell32(cell));
-    }
-    b.prop(b"reg", &reg);
-    b.end_node();
-    b.end_node();
-    b.end_node();
-    let blob = b.finish();
-    let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
-
-    let mut out = [BusRegion::default(); 4];
-    assert_eq!(dt.node_register_regions(b"dev", &mut out), Ok(2));
-    assert_eq!(
-        out[..2],
-        [
-            BusRegion::new(BusAddress::new(0x1_1000_0000), 0x100),
-            BusRegion::new(BusAddress::new(0x2_2000_0000), 0x200),
-        ]
-    );
-}
-
 /// Only a name match may set the target: with `||` in the match condition, the first depth-2 node
 /// of any name is taken, and the spi node's reg comes back for a uart query.
 #[test]
@@ -794,43 +756,6 @@ fn a_roots_reg_is_never_a_named_devices() {
     assert_eq!(dt.node_register_regions(b"absent", &mut out), Ok(0));
 }
 
-/// The compatible walker does not inherit cell widths through a silent intermediary, the same
-/// three-generation rule `cell_widths_are_not_inherited...` pins for the name walker; the earlier
-/// compatible test's device sits directly under the root, so the defaulted slots were never the
-/// ones read. Under the defaults 2/1 the three cells are one pair; under the root's 1/2 they would
-/// be a different one.
-#[test]
-fn compatible_does_not_inherit_cell_widths_through_a_silent_bus() {
-    let mut b = Blob::new();
-    b.begin_node(b"");
-    b.prop(b"#address-cells", &1u32.to_be_bytes());
-    b.prop(b"#size-cells", &2u32.to_be_bytes());
-    b.begin_node(b"bus");
-    b.begin_node(b"dev@2000");
-    let mut reg = Vec::new();
-    reg.extend(cell32(0x2000));
-    reg.extend(cell32(0x1));
-    reg.extend(cell32(0x2000));
-    b.prop(b"reg", &reg);
-    b.prop(b"compatible", b"example,testdev\0");
-    b.end_node();
-    b.end_node();
-    b.end_node();
-    let blob = b.finish();
-    let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
-
-    let mut out = [BusRegion::default(); 2];
-    assert_eq!(
-        dt.find_compatible(b"example,testdev")
-            .map_or(Ok(0), |node| node.register_regions(&mut out)),
-        Ok(1)
-    );
-    assert_eq!(
-        out[0],
-        BusRegion::new(BusAddress::new(0x2000_0000_0001), 0x2000)
-    );
-}
-
 /// A `reg` before any node has no parent to decode against, and a walker that met one would index
 /// the cell stack at depth minus one, which underflows at zero. Nothing writes such a blob; this
 /// parser reads blobs nothing should have written, and refuses this one when the tree is built.
@@ -869,36 +794,6 @@ fn node_prop_ignores_the_root_and_survives_a_closing_sibling() {
     );
 }
 
-/// `/reserved-memory` children default to the ROOT's cell widths, read at depth 1 and nowhere
-/// else. The riscv fixture's root declares 2/2, which the defaults already are, so the depth-1
-/// gate and both of its match arms were deletable invisibly; a 1/1 root is the tree that
-/// notices.
-#[test]
-fn reserved_memory_defaults_to_the_roots_cell_widths() {
-    let mut b = Blob::new();
-    b.begin_node(b"");
-    b.prop(b"#address-cells", &1u32.to_be_bytes());
-    b.prop(b"#size-cells", &1u32.to_be_bytes());
-    b.begin_node(b"reserved-memory");
-    b.begin_node(b"fw@80000000");
-    let mut reg = Vec::new();
-    reg.extend(cell32(0x8000_0000));
-    reg.extend(cell32(0x4_0000));
-    b.prop(b"reg", &reg);
-    b.end_node();
-    b.end_node();
-    b.end_node();
-    let blob = b.finish();
-    let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
-
-    let mut out = [Region::default(); 4];
-    assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
-    assert_eq!(
-        (out[0].start(), out[0].size_bytes()),
-        (0x8000_0000, 0x4_0000)
-    );
-}
-
 /// And `/reserved-memory` may override those widths for its own children, which the fixture
 /// never does. The child's `compatible` sits before its `reg` because the decode condition
 /// requires child depth AND the name `reg`: with `||` the compatible string's sixteen bytes
@@ -927,17 +822,20 @@ fn reserved_memory_honors_its_own_declared_widths() {
     assert_eq!((out[0].start(), out[0].size_bytes()), (0x1000, 0x2000));
 
     // Only the root's and `/reserved-memory`'s own declarations count: a sibling bus that declares
-    // two and two before it leaves the root's one and one in force for the children.
+    // one and one before it leaves the root's two and one in force for the children.
     let mut b = Blob::new();
     b.begin_node(b"");
-    b.prop(b"#address-cells", &1u32.to_be_bytes());
+    b.prop(b"#address-cells", &2u32.to_be_bytes());
     b.prop(b"#size-cells", &1u32.to_be_bytes());
     b.begin_node(b"soc");
-    b.prop(b"#address-cells", &2u32.to_be_bytes());
-    b.prop(b"#size-cells", &2u32.to_be_bytes());
+    b.prop(b"#address-cells", &1u32.to_be_bytes());
+    b.prop(b"#size-cells", &1u32.to_be_bytes());
     b.end_node();
     b.begin_node(b"reserved-memory");
     b.begin_node(b"pool@1000");
+    let mut reg = cell32(0);
+    reg.extend(cell32(0x1000));
+    reg.extend(cell32(0x2000));
     b.prop(b"reg", &reg);
     b.end_node();
     b.end_node();
@@ -1242,7 +1140,7 @@ fn a_tree_of_one_and_a_half_mebibytes_is_not_too_large() {
     ));
 }
 
-/// A `#address-cells` that is not one cell long is ignored, and the default width of 2 stands. A hand-built tree with many harts once wrote its `/cpus` declaration as two bytes,
+/// A `#address-cells` that is not one cell long is ignored, as if the node declared none. A hand-built tree with many harts once wrote its `/cpus` declaration as two bytes,
 /// and `be32` over those two bytes takes the padding after them as well: a count of 0x20000 cells,
 /// which turns every `reg` below into zero regions. Linux's `of_n_addr_cells` passes over a short
 /// value the same way, though it then takes an ancestor's. Measuring the dtoolkit crate against this one found
@@ -1251,7 +1149,7 @@ fn a_tree_of_one_and_a_half_mebibytes_is_not_too_large() {
 fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
     let mut b = Blob::new();
     b.begin_node(b"");
-    b.prop(b"#address-cells", &cell32(1));
+    b.prop(b"#address-cells", &cell32(2));
     b.prop(b"#size-cells", &cell32(1));
     b.begin_node(b"bus");
     b.prop(b"#address-cells", &[0, 2]);
@@ -1266,7 +1164,8 @@ fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
     b.begin_node(b"reserved-memory");
     b.prop(b"#size-cells", &[0, 0, 2]);
     b.begin_node(b"fw@2000");
-    let mut reg = cell32(0x2000);
+    let mut reg = cell32(0);
+    reg.extend(cell32(0x2000));
     reg.extend(cell32(0x20));
     b.prop(b"reg", &reg);
     b.end_node();
@@ -1350,7 +1249,7 @@ fn an_empty_compatible_needle_matches_nothing() {
 }
 
 /// Every walker that reads cell widths ignores a malformed declaration of either kind, at the root
-/// and on the node whose children it decodes. Each node declares 1 and 1 properly, then repeats one
+/// and on the node whose children it decodes. Each node declares 2 and 1 properly, then repeats one
 /// declaration as two bytes; were the repeat read, `be32` would take the padding too and make the
 /// width 0x20000, so no `reg` below would decode. One malformed declaration per tree, so a walker
 /// that guards one kind and not the other fails here. Measuring the dtoolkit crate against this
@@ -1359,14 +1258,15 @@ fn an_empty_compatible_needle_matches_nothing() {
 fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
     fn tree(bad: &[u8], at_root: bool) -> Vec<u8> {
         let declare = |b: &mut Blob, malformed: bool| {
-            b.prop(b"#address-cells", &cell32(1));
+            b.prop(b"#address-cells", &cell32(2));
             b.prop(b"#size-cells", &cell32(1));
             if malformed {
                 b.prop(bad, &[0, 2]);
             }
         };
         let pair = |start: u32, size: u32| {
-            let mut reg = cell32(start);
+            let mut reg = cell32(0);
+            reg.extend(cell32(start));
             reg.extend(cell32(size));
             reg
         };
@@ -1493,14 +1393,18 @@ fn a_reserved_memory_node_below_the_root_is_not_the_reservation_list() {
     let mut out = [Region::default(); 4];
     assert_eq!(dt.reserved_memory_regions(&mut out), Ok(0));
 
-    // The control: the same node at the root is read, with the root's widths.
+    // The control: the same node at the root is read, with the root's widths, which the
+    // specification's defaults agree with.
     let mut b = Blob::new();
     b.begin_node(b"");
     b.prop(b"#address-cells", &2u32.to_be_bytes());
-    b.prop(b"#size-cells", &2u32.to_be_bytes());
+    b.prop(b"#size-cells", &1u32.to_be_bytes());
     b.begin_node(b"reserved-memory");
     b.begin_node(b"fw@80000000");
-    b.prop(b"reg", &reg64(0x8000_0000, 0x4_0000));
+    let mut reg = cell32(0);
+    reg.extend(cell32(0x8000_0000));
+    reg.extend(cell32(0x4_0000));
+    b.prop(b"reg", &reg);
     b.end_node();
     b.end_node();
     b.end_node();

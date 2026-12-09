@@ -7,8 +7,8 @@
 //! deliberate [`BusAddress::untranslated`].
 
 use crate::{
-    DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Region, Token, cells,
-    declare_cells, decode_regions,
+    DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, OpenCounts, Region, Token,
+    cells, decode_regions,
 };
 
 /// An address on the bus a node sits on, as its `reg` gives it, before any `ranges` is applied.
@@ -137,26 +137,18 @@ impl BusRegion {
 
 /// What a walk to a node learned about the nodes above it, one slot per depth.
 struct Lineage<'a> {
-    /// The `#address-cells` each open node declares for its children, or the default 2.
-    bus_address_cells: [u32; DEPTH_SLOTS],
-    /// (`bus_size_cells`, the Devicetree Specification's `#size-cells`) The count each open node
-    /// declares for its children's sizes, or the default 1.
-    #[doc(alias = "size cell count")]
-    bus_size_cells: [u32; DEPTH_SLOTS],
+    /// The cell counts each open node gives its children, and where each begins.
+    counts: OpenCounts,
     /// Each open node's `ranges` value, when it has one.
     ranges: [Option<&'a [u8]>; DEPTH_SLOTS],
-    /// Where each open node's begin token starts.
-    begin_at: [usize; DEPTH_SLOTS],
 }
 
 impl<'a> DeviceTreeBlob<'a> {
     /// Walk to `node` and record what its ancestors declare. The node must lie below the root.
     fn lineage(&self, node: &Node<'_>) -> Result<Lineage<'a>, Error> {
         let mut lineage = Lineage {
-            bus_address_cells: [2; DEPTH_SLOTS],
-            bus_size_cells: [1; DEPTH_SLOTS],
+            counts: OpenCounts::new(self.cell_counts),
             ranges: [None; DEPTH_SLOTS],
-            begin_at: [0; DEPTH_SLOTS],
         };
         let mut tokens = self.tokens();
         while let Some((depth, token)) = tokens.step()? {
@@ -166,20 +158,11 @@ impl<'a> DeviceTreeBlob<'a> {
                     if tokens.at == node.contents_at {
                         return Ok(lineage);
                     }
-                    // Cell counts are not inherited: a node that declares none gives its children
-                    // the defaults (section 2.3.5).
-                    lineage.bus_address_cells[depth] = 2;
-                    lineage.bus_size_cells[depth] = 1;
+                    lineage.counts.begin(depth, tokens.token_at);
                     lineage.ranges[depth] = None;
-                    lineage.begin_at[depth] = tokens.token_at;
                 }
                 Token::Property { name, value } => {
-                    declare_cells(
-                        name,
-                        value,
-                        &mut lineage.bus_address_cells[depth],
-                        &mut lineage.bus_size_cells[depth],
-                    );
+                    lineage.counts.property(depth, name, value);
                     if name.is(b"ranges") {
                         lineage.ranges[depth] = Some(value);
                     }
@@ -204,9 +187,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ) -> Result<u64, Error> {
         let value_at = self.offset_of(value);
         let refused = Error::new(ErrorKind::BadValue, value_at);
-        let child_cells = lineage.bus_address_cells[depth];
-        let parent_cells = lineage.bus_address_cells[depth - 1];
-        let size_cells = lineage.bus_size_cells[depth];
+        let (child_cells, size_cells) = lineage.counts.for_children_of(depth)?;
+        let parent_cells = lineage.counts.bus_address_cells(depth - 1)?;
         // An address above two cells carries more than an offset (a PCI bus's first cell holds
         // flags), and `cells` would read three cells with a zero top one as a plain address.
         if child_cells > 2 || parent_cells > 2 {
@@ -248,8 +230,8 @@ impl<'a> DeviceTreeBlob<'a> {
 }
 
 impl Node<'_> {
-    /// The node's own `reg`, decoded with its parent's `#address-cells` and `#size-cells` (2 and 1
-    /// when the parent declares none; neither is inherited), written into `out` as regions of the bus
+    /// The node's own `reg`, decoded with its parent's `#address-cells` and `#size-cells` (what the
+    /// tree's [`CellCounts`](crate::CellCounts) says when the parent declares none), written into `out` as regions of the bus
     /// the node sits on. Returns how many it wrote: zero for the root, or a node with no `reg`.
     ///
     /// A zero-length pair is skipped, as every lookup of the crate skips one.
@@ -257,7 +239,8 @@ impl Node<'_> {
     /// # Errors
     ///
     /// As [`DeviceTreeBlob::node_register_regions`]: [`ErrorKind::BufferTooSmall`],
-    /// [`ErrorKind::RegionOverflow`] and [`ErrorKind::BadValue`].
+    /// [`ErrorKind::RegionOverflow`], [`ErrorKind::BadValue`] and
+    /// [`ErrorKind::AmbiguousCellCounts`].
     ///
     /// # Examples
     ///
@@ -288,12 +271,12 @@ impl Node<'_> {
             return Ok(0);
         };
         let lineage = self.tree.lineage(self)?;
-        let parent = self.depth - 1;
+        let (bus_address_cells, size_cells) = lineage.counts.for_children_of(self.depth - 1)?;
         decode_regions(
             value,
             self.tree.offset_of(value),
-            lineage.bus_address_cells[parent],
-            lineage.bus_size_cells[parent],
+            bus_address_cells,
+            size_cells,
             out,
         )
     }
@@ -306,9 +289,8 @@ impl Node<'_> {
     /// region, as OpenBSD's `fdt_translate_reg` does (a zero-size region at a window's one-past-end
     /// is not held). An ancestor with no `ranges` is a barrier, as the specification and Linux's
     /// `of_translate_address` read it. A child of the root gets its region back unchanged; the root
-    /// sits on no bus and is refused. A Peripheral Component Interconnect (PCI) bridge's
-    /// `ranges`, whose child addresses carry a cell of flags, is refused: read it with
-    /// [`Node::pci_host_bridge_ranges`].
+    /// sits on no bus and is refused. A Peripheral Component Interconnect (PCI) bridge's `ranges`,
+    /// whose child addresses carry a cell of flags, is refused: use [`Node::pci_host_bridge_ranges`].
     ///
     /// # Errors
     ///
@@ -319,6 +301,7 @@ impl Node<'_> {
     ///   not a whole number of entries, or at an entry holding a value wider than 64 bits.
     /// - [`ErrorKind::RegionOverflow`] at an entry whose window ends past 64 bits on either side,
     ///   or at this node when `region` does, even at exactly 2^64 (a span reaching the last byte).
+    /// - [`ErrorKind::AmbiguousCellCounts`] at a silent ancestor whose counts the mode refuses.
     ///
     /// # Examples
     ///
@@ -362,7 +345,7 @@ impl Node<'_> {
         for depth in (2..self.depth).rev() {
             let value = lineage.ranges[depth].ok_or(Error::new(
                 ErrorKind::Untranslatable,
-                lineage.begin_at[depth],
+                lineage.counts.begin_at(depth),
             ))?;
             if value.is_empty() {
                 continue;

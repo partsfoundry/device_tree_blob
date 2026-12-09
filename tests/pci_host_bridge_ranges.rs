@@ -5,8 +5,8 @@
 //! beside it says how it was built and carries its license.
 
 use device_tree_blob::{
-    BusAddress, DeviceTreeBlob, Error, ErrorKind, Node, PciAddressSpace, PciBusAddressHighCell,
-    PciRange,
+    BusAddress, CellCounts, DeviceTreeBlob, Error, ErrorKind, Node, PciAddressSpace,
+    PciBusAddressHighCell, PciRange,
 };
 
 const QEMU_RISCV64_VIRT: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
@@ -308,10 +308,46 @@ fn the_parent_bus_address_takes_the_cells_its_bus_declares() {
         decode(&one),
         Ok(vec![(0x0200_0000, 0x4000_0000, 0x5000_0000, 0x1000)])
     );
-    // A silent bus gives the default of 2, not the root's 1, as every `reg` read in this crate
-    // does: six cells are not a whole number of seven-cell entries.
-    let defaulted = bridge_tree(1, None, &[3], &[2], &ONE_CELL_ENTRY);
-    assert_eq!(decode(&defaulted), Err((ErrorKind::BadValue, 0)));
+    // A silent bus under a root of 2 takes the default 2, which the root agrees with: an entry
+    // is seven cells.
+    let mut seven = ONE_CELL_ENTRY.to_vec();
+    seven.insert(3, 0);
+    let defaulted = bridge_tree(2, None, &[3], &[2], &seven);
+    assert_eq!(
+        decode(&defaulted),
+        Ok(vec![(0x0200_0000, 0x4000_0000, 0x5000_0000, 0x1000)])
+    );
+    // Under a root of 1 the default and the root disagree, and the bridge's parent count is
+    // refused at the silent bus's begin token.
+    let ambiguous = bridge_tree(1, None, &[3], &[2], &ONE_CELL_ENTRY);
+    let tree = DeviceTreeBlob::from_bytes(&ambiguous).unwrap();
+    let refusal = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap_err();
+    let bus_at = ambiguous.windows(4).position(|w| w == b"bus\0").unwrap() - 4;
+    assert_eq!(
+        (refusal.kind(), refusal.offset()),
+        (ErrorKind::AmbiguousCellCounts, bus_at)
+    );
+    // Inheritance reads the root's 1, the specification the default 2, under which six cells
+    // are not a whole seven-cell entry.
+    let tree = DeviceTreeBlob::from_bytes_with(&ambiguous, CellCounts::Inherit).unwrap();
+    let windows = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap();
+    assert_eq!(
+        windows.iter().map(window).collect::<Vec<_>>(),
+        vec![(0x0200_0000, 0x4000_0000, 0x5000_0000, 0x1000)]
+    );
+    let tree = DeviceTreeBlob::from_bytes_with(&ambiguous, CellCounts::Specification).unwrap();
+    let refusal = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap_err();
+    assert_eq!(refusal.kind(), ErrorKind::BadValue);
+    // The agreeing tree reads the same in every mode.
+    for mode in [CellCounts::Inherit, CellCounts::Specification] {
+        let tree = DeviceTreeBlob::from_bytes_with(&defaulted, mode).unwrap();
+        let windows = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap();
+        assert_eq!(
+            windows.iter().map(window).collect::<Vec<_>>(),
+            vec![(0x0200_0000, 0x4000_0000, 0x5000_0000, 0x1000)],
+            "{mode:?}"
+        );
+    }
     // Under two parent cells an entry is seven cells long, so six cells are refused whole.
     let two = bridge_tree(1, Some(2), &[3], &[2], &ONE_CELL_ENTRY);
     assert_eq!(decode(&two), Err((ErrorKind::BadValue, 0)));
@@ -327,6 +363,22 @@ fn one_size_cell_reads_a_32_bit_size() {
         &[0x0100_0000, 0, 0, 0, 0x3000, 0x100],
     );
     assert_eq!(decode(&blob), Ok(vec![(0x0100_0000, 0, 0x3000, 0x100)]));
+}
+
+/// The root sits on no bus, so no count describes a parent bus address for it, and a root that
+/// calls itself a bridge is refused, whatever it declares.
+#[test]
+fn a_root_bridge_has_no_parent_bus_address_cells() {
+    let mut blob = Blob::default();
+    blob.begin_node(b"")
+        .cells(b"#address-cells", &[3])
+        .cells(b"#size-cells", &[2])
+        .property(b"device_type", b"pci\0")
+        .cells(b"ranges", &ONE_CELL_ENTRY);
+    let blob = blob.end_node().finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let refusal = ranges(tree.root()).unwrap_err();
+    assert_eq!(refusal.kind(), ErrorKind::AmbiguousCellCounts);
 }
 
 #[test]

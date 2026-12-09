@@ -111,10 +111,13 @@ impl Region {
 }
 
 mod bus_address;
+mod cell_counts;
 mod error;
 
 use bus_address::FromPair;
 pub use bus_address::{BusAddress, BusRegion};
+pub use cell_counts::CellCounts;
+use cell_counts::OpenCounts;
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
 
@@ -202,6 +205,8 @@ pub struct DeviceTreeBlob<'a> {
     /// finds it in its walk.
     root_name: &'a [u8],
     root_at: usize,
+    /// How a node that declares no cell counts gives its children theirs.
+    cell_counts: CellCounts,
 }
 
 impl core::fmt::Debug for DeviceTreeBlob<'_> {
@@ -217,6 +222,7 @@ impl core::fmt::Debug for DeviceTreeBlob<'_> {
             .field("strings_offset", &self.strings_offset)
             .field("strings_size", &self.strings.len())
             .field("reservations_offset", &self.reservations_offset)
+            .field("cell_counts", &self.cell_counts)
             .finish()
     }
 }
@@ -329,7 +335,34 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, Error> {
+        Self::from_bytes_with(bytes, CellCounts::Strict)
+    }
+
+    /// Check and borrow a device tree blob, as [`from_bytes`](Self::from_bytes) does, reading a
+    /// node that declares no `#address-cells` or `#size-cells` as `cell_counts` says. The table on
+    /// [`CellCounts`] shows which systems read a tree which way.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`from_bytes`](Self::from_bytes); the mode is used only by later lookups.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{CellCounts, DeviceTreeBlob};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// // Read silent nodes as Linux does.
+    /// let tree = DeviceTreeBlob::from_bytes_with(blob, CellCounts::Inherit)?;
+    /// assert_eq!(tree.total_size_bytes(), blob.len());
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn from_bytes_with(bytes: &'a [u8], cell_counts: CellCounts) -> Result<Self, Error> {
         let mut tree = Self::from_header(bytes)?;
+        tree.cell_counts = cell_counts;
         tree.check_reservations()?;
         (tree.root_name, tree.root_at) = tree.check_structure()?;
         Ok(tree)
@@ -419,6 +452,7 @@ impl<'a> DeviceTreeBlob<'a> {
             structure: &bytes[..structure_end],
             root_name: &[],
             root_at: structure_start,
+            cell_counts: CellCounts::Strict,
         })
     }
 
@@ -689,23 +723,23 @@ impl<'a> DeviceTreeBlob<'a> {
     /// Specification's section 2.2.1 lets a node be named and as libfdt's `fdt_subnode_offset`
     /// matches one. An empty `node` names no node.
     ///
-    /// Decodes with the `#address-cells`/`#size-cells` of the node's **parent**, so a device under
-    /// `/soc` reads as well as one under the root. Each region is a [`BusRegion`], on the node's
-    /// bus; to translate it, take the node from [`find_compatible`](Self::find_compatible) and use
-    /// [`Node::register_regions`] and [`Node::translate_to_root`]. A generic interrupt controller
-    /// (GIC) decodes to two regions, distributor first, as its binding orders them. The first match
-    /// is the answer: one with no `reg` yields zero regions, never a later match's `reg`.
+    /// Decodes with the node's **parent**'s `#address-cells` and `#size-cells`, or as the tree's
+    /// [`CellCounts`] says where it declares none, so a device under `/soc` reads as well as one
+    /// under the root. Each region is a [`BusRegion`], on the node's bus; to translate it, take the
+    /// node from [`find_compatible`](Self::find_compatible) and use [`Node::register_regions`] and
+    /// [`Node::translate_to_root`]. A generic interrupt controller (GIC) decodes to two regions,
+    /// distributor first, as its binding orders them. The first match is the answer: one with no
+    /// `reg` yields zero regions, never a later match's `reg`.
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
-    /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
-    ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
+    /// - [`ErrorKind::BadValue`] for a `reg` not a whole number of pairs, cell counts above
+    ///   [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
+    /// - [`ErrorKind::AmbiguousCellCounts`] at the parent's begin token when [`CellCounts`] refuses.
     ///
     /// # Examples
-    ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
     ///
     /// ```
     /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
@@ -726,21 +760,15 @@ impl<'a> DeviceTreeBlob<'a> {
         node: &[u8],
         out: &mut [BusRegion],
     ) -> Result<usize, Error> {
-        // The cell counts declared by the node open at each depth, applying to its children. Depth
-        // 0 is the slot above the root; the root is depth 1. The specification's defaults are 2
-        // and 1.
-        let mut bus_address_cells = [2u32; DEPTH_SLOTS];
-        let mut bus_size_cells = [1u32; DEPTH_SLOTS];
+        let mut counts = OpenCounts::new(self.cell_counts);
         let mut target_at: Option<usize> = None;
         let mut tokens = self.tokens();
 
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { name } => {
-                    // A node that declares no cell counts gives its children the defaults; they
-                    // are not inherited (section 2.3.5). Its properties come before its children.
-                    bus_address_cells[depth] = 2;
-                    bus_size_cells[depth] = 1;
+                    // A node's properties, its counts among them, come before its children.
+                    counts.begin(depth, tokens.token_at);
                     if depth >= 2 && target_at.is_none() && names_node(node, name) {
                         target_at = Some(depth);
                     }
@@ -754,19 +782,15 @@ impl<'a> DeviceTreeBlob<'a> {
                     }
                 }
                 Token::Property { name, value } => {
-                    declare_cells(
-                        name,
-                        value,
-                        &mut bus_address_cells[depth],
-                        &mut bus_size_cells[depth],
-                    );
+                    counts.property(depth, name, value);
                     if target_at == Some(depth) && name.is(b"reg") {
                         // A node's own `reg` uses its parent's cells, one level up.
+                        let (bus_address_cells, size_cells) = counts.for_children_of(depth - 1)?;
                         return decode_regions(
                             value,
                             self.offset_of(value),
-                            bus_address_cells[depth - 1],
-                            bus_size_cells[depth - 1],
+                            bus_address_cells,
+                            size_cells,
                             out,
                         );
                     }
@@ -1205,7 +1229,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// The other place firmware names memory the OS must not touch, beside the block
     /// [`memory_reservations`](Self::memory_reservations) reads; on RISC-V, `OpenSBI` reserves its physical-memory-protection-guarded
     /// region here, and missing it faults the first write into it. Each depth-3 child's `reg` is
-    /// decoded with `/reserved-memory`'s own cell counts, which default to the root's.
+    /// decoded with `/reserved-memory`'s own cell counts; where it declares none, the tree's
+    /// [`CellCounts`] says what applies, as for every `reg`.
     ///
     /// # Errors
     ///
@@ -1213,7 +1238,9 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
-    ///
+    /// - [`ErrorKind::AmbiguousCellCounts`] at `/reserved-memory`'s begin token when it declares
+    ///   no count and the tree's [`CellCounts`] mode refuses to choose one: under the default
+    ///   [`CellCounts::Strict`], when the root does not declare 2 and 1.
     ///
     /// # Examples
     ///
@@ -1237,8 +1264,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn reserved_memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
-        let mut bus_address_cells = 2u32;
-        let mut bus_size_cells = 2u32;
+        let mut counts = OpenCounts::new(self.cell_counts);
         // Whether the depth-2 node now open is `/reserved-memory`. A child of the root only, as
         // `memory_regions` reads `/memory`: one nested under another node is not the reservation
         // list, and its children would be decoded with the root's cell counts rather than their
@@ -1250,6 +1276,7 @@ impl<'a> DeviceTreeBlob<'a> {
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { name } => {
+                    counts.begin(depth, tokens.token_at);
                     if depth == 2 && name == b"reserved-memory" {
                         in_reserved_memory = true;
                     }
@@ -1261,12 +1288,10 @@ impl<'a> DeviceTreeBlob<'a> {
                     }
                 }
                 Token::Property { name, value } => {
-                    // The root's cell counts are the defaults for the reserved-memory children,
-                    // and the node may declare its own.
-                    if depth == 1 || (depth == 2 && in_reserved_memory) {
-                        declare_cells(name, value, &mut bus_address_cells, &mut bus_size_cells);
-                    }
+                    counts.property(depth, name, value);
                     if depth == 3 && in_reserved_memory && name.is(b"reg") {
+                        // `/reserved-memory`'s own counts, or the defaults where the root agrees.
+                        let (bus_address_cells, bus_size_cells) = counts.for_children_of(2)?;
                         let value_at = self.offset_of(value);
                         let remaining = out
                             .get_mut(found..)

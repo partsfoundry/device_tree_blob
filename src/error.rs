@@ -181,6 +181,18 @@ pub enum ErrorKind {
     /// are; or the node is the root, which sits on no bus.
     /// [`Node::translate_to_root`] reports it.
     Untranslatable,
+    /// A node declares no `#address-cells` or no `#size-cells`, and the two readings of that in
+    /// use disagree on what its children's addresses or sizes take, so its children's `reg` or
+    /// `ranges` cannot be read with confidence. Reported at the node's begin token, only by a tree
+    /// read with [`CellCounts::Strict`](crate::CellCounts::Strict), the default.
+    ///
+    /// The Devicetree Specification (section 2.3.5) gives the node the defaults 2 and 1, as
+    /// FreeBSD, libfdt and the `fdt` crate read it. Linux and OpenBSD take the nearest declaring
+    /// ancestor's count, and Linux falls back to 1 and 1 when none declares one. The strict mode
+    /// reads a default only when the nearest declaring ancestor says the same, and refuses one when
+    /// no node on the path declares the count at all, the root's children included. A PCI bridge
+    /// that is the root is refused with it in every mode: the root sits on no bus.
+    AmbiguousCellCounts,
 }
 
 impl core::fmt::Display for ErrorKind {
@@ -216,6 +228,9 @@ impl core::fmt::Display for ErrorKind {
             ErrorKind::BadLayout => formatter.write_str("device tree blocks misplaced"),
             ErrorKind::Untranslatable => {
                 formatter.write_str("bus address has no translation to the root")
+            }
+            ErrorKind::AmbiguousCellCounts => {
+                formatter.write_str("cell counts differ between the specification and inheritance")
             }
         }
     }
@@ -262,6 +277,7 @@ mod tests {
             ErrorKind::RegionOverflow,
             ErrorKind::BadLayout,
             ErrorKind::Untranslatable,
+            ErrorKind::AmbiguousCellCounts,
         ];
         let shown: Vec<String> = all.iter().map(|kind| kind.to_string()).collect();
         for (index, text) in shown.iter().enumerate() {
