@@ -20,9 +20,10 @@ sentence beside it.
   Linux do, and so read a `reg` or a `ranges` under a silent bus differently from the
   specification. Every register lookup, `Node::translate_to_root` and
   `Node::pci_host_bridge_ranges` follow the rule.
-- Breaking: `node_register_regions_compatible` answers the first match below the root in
-  document order, as `find_compatible` and libfdt's `fdt_node_offset_by_compatible` do. It used
-  to answer the first match to close, so a matching descendant came before its matching parent.
+- Breaking: `node_register_regions_compatible`, `node_property_compatible` and
+  `parent_property_compatible` answer the first match below the root in document order, as
+  `find_compatible` and libfdt's `fdt_node_offset_by_compatible` do. They used to answer the first
+  match to close, so a matching descendant came before its matching parent.
 - New: `BusAddress`, `BusRegion`, `Node::register_regions` (a node's own `reg`, read with its
   parent's cells) and `Node::translate_to_root`. Translation follows every `ranges` up to the root
   and refuses a bus with no `ranges`, or a region no single window holds, with the new
