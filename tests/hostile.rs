@@ -287,11 +287,16 @@ fn the_header_boundaries_are_exact() {
         }),
     ));
 
-    // Each block offset alone can be the thing that is out of bounds. The strings block may be
-    // empty, so its offset may equal totalsize and is refused only past it; at totalsize a
-    // non-empty block is refused at the size field, as it runs past the blob.
+    // Each block offset alone can be the thing that is out of bounds. A structure block moved to
+    // the blob's end runs past it, refused at its size field. The strings block may be empty, so
+    // its offset may equal totalsize and is refused only past it; at totalsize a non-empty block
+    // is refused at the size field, as it runs past the blob. A reservation block past the end
+    // can hold no terminator before the structure block, so it is out of place.
     let t = total as u32;
-    assert_eq!(refused(&patched(&blob, 8, t)), Some(ErrorKind::Truncated));
+    assert_eq!(
+        refused_at(&patched(&blob, 8, t & !3)),
+        Some((ErrorKind::Truncated, 36))
+    );
     assert_eq!(
         refused_at(&patched(&blob, 12, t + 1)),
         Some((ErrorKind::Truncated, 12))
@@ -300,7 +305,7 @@ fn the_header_boundaries_are_exact() {
         refused_at(&patched(&blob, 12, t)),
         Some((ErrorKind::Truncated, 32))
     );
-    assert_eq!(refused(&patched(&blob, 16, t)), Some(ErrorKind::Truncated));
+    assert_eq!(refused(&patched(&blob, 16, t)), Some(ErrorKind::BadLayout));
 }
 
 /// The reservation block, with entries in it. The fixtures' is empty, so `memory_reservations` could
@@ -736,7 +741,8 @@ fn boot_arguments_end_where_chosen_closes() {
 /// `totalsize` against the header's own length, met exactly. A claim smaller than the header
 /// cannot hold the header that makes it, and is refused even with a big buffer and in-range
 /// offsets, so nothing else can be the reason. A claim of exactly `HEADER_LEN` is the smallest
-/// self-consistent one: the header checks pass and the structure walk reports its own truncation.
+/// self-consistent one: `totalsize` passes, and the blocks that must follow the header cannot fit,
+/// so the structure block is refused at its size field.
 #[test]
 fn totalsize_meets_the_header_length_exactly() {
     let blob = minimal_tree();
@@ -745,15 +751,14 @@ fn totalsize_meets_the_header_length_exactly() {
     for off in [8, 12, 16] {
         short = patched(&short, off, 0);
     }
-    assert_eq!(refused(&short), Some(ErrorKind::Truncated));
+    assert_eq!(refused_at(&short), Some((ErrorKind::Truncated, 4)));
 
-    let mut bare = patched(&blob, 4, 40);
-    for off in [8, 12, 16] {
-        bare = patched(&bare, off, 8);
-    }
-    // No structure block either, so the size the header declares for it agrees with the total.
-    let bare = patched(&bare, 36, 0);
-    assert_eq!(refused(&bare), Some(ErrorKind::Truncated));
+    // The reservation block right after the header and the structure block right after its
+    // terminator, both empty and both past a total of exactly the header.
+    let bare = patched(&blob, 4, 40);
+    let bare = patched(&patched(&bare, 16, 40), 8, 56);
+    let bare = patched(&patched(&bare, 12, 56), 36, 0);
+    assert_eq!(refused_at(&bare), Some((ErrorKind::Truncated, 36)));
 }
 
 /// The root cannot be a device for the name walker either (`compatible_respects_the_root...`
@@ -1559,22 +1564,33 @@ fn the_declared_structure_size_bounds_the_walk() {
     assert_eq!(refused(&short), Some(ErrorKind::Truncated));
 }
 
-/// Before version 17 the header has no structure size, and the structure block runs to the strings
-/// block, as libfdt reads it. The blob's own size field is not consulted, so a stale one is no bar.
+/// Before version 17 the header has no structure size, and a property names itself by its full
+/// path, neither of which this parser reads. A blob older than version 17 is refused at its
+/// `version`, whatever its other fields say, even one whose structure block would parse.
 #[test]
-fn a_blob_older_than_version_17_ends_its_structure_at_the_strings() {
+fn a_blob_older_than_version_17_is_refused() {
     let blob = minimal_tree();
-    let version_16 = patched(&blob, VERSION_AT, 16);
-    let old = patched(&version_16, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, 0);
-    let dt = DeviceTreeBlob::from_bytes(&old).unwrap();
-    let mut out = [Region::default(); 2];
-    assert_eq!(dt.memory_regions(&mut out), Ok(0));
+    for version in 0..17 {
+        let old = patched(&patched(&blob, VERSION_AT, version), 24, version.min(16));
+        let error = DeviceTreeBlob::from_bytes(&old).unwrap_err();
+        assert!(
+            matches!(
+                error.kind(),
+                ErrorKind::UnsupportedVersion { version: found, .. } if found == version
+            ),
+            "{version}: {error}"
+        );
+        assert_eq!(error.offset(), VERSION_AT, "{version}");
+        let old = patched(&old, STRUCTURE_BLOCK_SIZE_OFFSET_BYTES, 0);
+        assert_eq!(refused_at(&old).map(|(_, at)| at), Some(VERSION_AT));
+    }
 }
 
-/// The order of the blocks is the writer's: a structure block placed last, ending at exactly
-/// `totalsize`, lies inside the blob, and the tree in it reads as it would in the usual order.
+/// The blocks lie in the specification's order: a structure block placed after the strings block,
+/// whole and aligned and ending at exactly `totalsize`, is refused at the field that places the
+/// strings block ahead of it, as dtoolkit refuses it, although the tree in it would read.
 #[test]
-fn a_structure_block_that_ends_the_blob_is_inside_it() {
+fn a_structure_block_after_the_strings_is_refused() {
     let mut b = Blob::new();
     b.begin_node(b"");
     b.prop(b"#address-cells", &2u32.to_be_bytes());
@@ -1588,21 +1604,21 @@ fn a_structure_block_that_ends_the_blob_is_inside_it() {
     let (total, off_struct, off_strings) = (word(4), word(8), word(12));
     assert_eq!(total, blob.len());
 
-    // The strings block moves ahead of the structure block, which then ends the blob.
+    // The strings block moves ahead of the structure block, padded to keep the structure block on
+    // its 4-byte boundary, and the structure block then ends the blob.
     let mut reordered = blob[..off_struct].to_vec();
     reordered.extend_from_slice(&blob[off_strings..]);
+    while !reordered.len().is_multiple_of(4) {
+        reordered.push(0);
+    }
+    let moved_struct = reordered.len() as u32;
     reordered.extend_from_slice(&blob[off_struct..off_strings]);
-    let strings_bytes = total - off_strings;
     let reordered = patched(
-        &patched(&reordered, 12, off_struct as u32),
-        8,
-        (off_struct + strings_bytes) as u32,
+        &patched(&patched(&reordered, 12, off_struct as u32), 8, moved_struct),
+        4,
+        reordered.len() as u32,
     );
-
-    let dt = DeviceTreeBlob::from_bytes(&reordered).unwrap();
-    let mut out = [Region::default(); 2];
-    assert_eq!(dt.memory_regions(&mut out), Ok(1));
-    assert_eq!(out[0], Region::new(0x4000_0000, 0x1000));
+    assert_eq!(refused_at(&reordered), Some((ErrorKind::BadLayout, 12)));
 }
 
 /// A property's value is bounded by the structure block, exactly. A value that runs into the
