@@ -17,6 +17,8 @@ use crate::{DEPTH_SLOTS, Error, ErrorKind, PropertyName};
 /// | [`Strict`](Self::Strict), the default | 2 and 1, when the nearest declaring ancestor agrees | refused |
 ///
 /// A tree whose silent nodes sit under ancestors that say 2 and 1 reads the same in every mode.
+/// The root's children, the memory nodes among them, are on a path where nothing declares when
+/// the root is silent.
 /// Choose [`Inherit`](Self::Inherit) to read a tree as Linux boots it, and
 /// [`Specification`](Self::Specification) to read it as the specification and libfdt do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

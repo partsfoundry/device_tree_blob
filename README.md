@@ -91,8 +91,8 @@ A few behaviors a stranger may not expect:
   Under `Strict` a lookup that would need a disputed count fails with
   `ErrorKind::AmbiguousCellCounts` at the silent node, and a lookup elsewhere in the tree still
   answers. A tree whose root declares 2 and 1 reads the same in every mode wherever only the
-  root declares. The memory nodes are read with the root's own counts, 2 and 1 when it declares
-  none, in every mode.
+  root declares. The memory nodes take the root's counts, so a root that declares none gives
+  them 2 and 1 under `Specification` and 1 and 1 under `Inherit`, and `Strict` refuses it.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the

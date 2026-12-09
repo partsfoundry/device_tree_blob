@@ -101,6 +101,7 @@ fuzz_target!(|data: &[u8]| {
         let Ok(tree) = DeviceTreeBlob::from_bytes_with(data, mode) else {
             unreachable!("the mode is not read while the tree is checked");
         };
+        let _ = tree.memory_regions(&mut out);
         let _ = tree.reserved_memory_regions(&mut out);
         let _ = tree.node_register_regions(b"a", &mut bus);
         translate_every_reg(&tree, data, &mut bus);

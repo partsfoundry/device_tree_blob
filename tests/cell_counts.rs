@@ -490,3 +490,78 @@ fn reserved_memory_reads_a_silent_node_as_each_mode_says() {
         );
     }
 }
+
+/// The memory nodes take the root's counts. A root that declares none is refused by strict at its
+/// own begin token, read as 1 and 1 by inheritance, as Linux does, and as 2 and 1 by the
+/// specification; a root that declares its counts reads the same in every mode. Six cells are
+/// three pairs under 1 and 1, one of them empty and skipped, and two triples under 2 and 1.
+#[test]
+fn memory_reads_a_silent_root_as_each_mode_says() {
+    let tree = |declared: Option<(u32, u32)>| {
+        let mut b = Blob::default();
+        b.begin("");
+        if let Some((bus_address_cells, size_cells)) = declared {
+            b.cells("#address-cells", &[bus_address_cells])
+                .cells("#size-cells", &[size_cells]);
+        }
+        b.begin("memory@80000000")
+            .cells("reg", &[0, 0x8000_0000, 0x1000_0000, 0, 0x9000_0000, 0x100]);
+        b.end().end();
+        b.finish()
+    };
+    let memory = |tree: &DeviceTreeBlob<'_>| {
+        let mut out = [Region::default(); 4];
+        let found = tree.memory_regions(&mut out)?;
+        Ok(out[..found].to_vec())
+    };
+
+    let silent = tree(None);
+    let refused = DeviceTreeBlob::from_bytes(&silent)
+        .unwrap()
+        .memory_regions(&mut [Region::default(); 4])
+        .unwrap_err();
+    assert_eq!(
+        (refused.kind(), refused.offset()),
+        (ErrorKind::AmbiguousCellCounts, structure_at(&silent))
+    );
+    assert_eq!(
+        under(&silent, CellCounts::Inherit, memory),
+        Ok(vec![
+            Region::new(0, 0x8000_0000),
+            Region::new(0x9000_0000, 0x100),
+        ])
+    );
+    let specification = vec![
+        Region::new(0x8000_0000, 0x1000_0000),
+        Region::new(0x9000_0000, 0x100),
+    ];
+    assert_eq!(
+        under(&silent, CellCounts::Specification, memory),
+        Ok(specification.clone())
+    );
+
+    for declared in [(2, 1), (1, 1)] {
+        let blob = tree(Some(declared));
+        let expected = under(
+            &silent,
+            if declared == (2, 1) {
+                CellCounts::Specification
+            } else {
+                CellCounts::Inherit
+            },
+            memory,
+        );
+        for mode in MODES {
+            assert_eq!(
+                under(&blob, mode, memory),
+                expected,
+                "{declared:?} {mode:?}"
+            );
+        }
+    }
+}
+
+/// Where the structure block starts: the root's begin token, from the header's second offset.
+fn structure_at(blob: &[u8]) -> usize {
+    u32::from_be_bytes(blob[8..12].try_into().unwrap()) as usize
+}

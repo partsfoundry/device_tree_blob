@@ -23,8 +23,9 @@ sentence beside it.
   declares a count, the root's children included, it refuses the lookup with the new
   `ErrorKind::AmbiguousCellCounts` at the silent node. `CellCounts::Inherit` reads as Linux does,
   and `CellCounts::Specification` as libfdt does. The crate used to inherit. Every register
-  lookup, `Node::translate_to_root`, `Node::pci_host_bridge_ranges` and
-  `reserved_memory_regions` follow the mode; `reserved_memory_regions` no longer starts from 2
+  lookup, `Node::translate_to_root`, `Node::pci_host_bridge_ranges`, `memory_regions` and
+  `reserved_memory_regions` follow the mode; `memory_regions` under a silent root no longer
+  reads 2 and 1 in every mode, and `reserved_memory_regions` no longer starts from 2
   and 2. `pci_host_bridge_ranges` refuses a root that calls itself a Peripheral Component
   Interconnect (PCI) bridge with `AmbiguousCellCounts` in every mode.
 - Breaking: `node_register_regions_compatible` is gone. Call
