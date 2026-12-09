@@ -485,7 +485,7 @@ impl<'a> Node<'a> {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::{BusAddress, DeviceTreeBlob, PciAddressSpace};
+    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, PciAddressSpace, Region};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
@@ -496,6 +496,10 @@ impl<'a> Node<'a> {
     /// let window = bridge.pci_host_bridge_ranges()?.expect("a `ranges`").nth(1).unwrap()?;
     /// assert_eq!(window.pci_bus_address_high_cell().space(), PciAddressSpace::Memory32Bit);
     /// assert_eq!(window.parent_bus_address(), BusAddress::new(0x4000_0000));
+    ///
+    /// // The window is on the bridge's bus; translate it to the root's address space.
+    /// let on_bus = BusRegion::new(window.parent_bus_address(), window.size_bytes());
+    /// assert_eq!(bridge.translate_to_root(on_bus)?, Region::new(0x4000_0000, 0x4000_0000));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "ranges")]

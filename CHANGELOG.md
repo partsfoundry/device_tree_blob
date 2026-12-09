@@ -23,7 +23,9 @@ sentence beside it.
 - Breaking: `node_register_regions_compatible`, `node_property_compatible` and
   `parent_property_compatible` answer the first match below the root in document order, as
   `find_compatible` and libfdt's `fdt_node_offset_by_compatible` do. They used to answer the first
-  match to close, so a matching descendant came before its matching parent.
+  match to close, so a matching descendant came before its matching parent. The `*_compatible`
+  lookups skip the root, whose `reg` has no bus to be read on; `find_compatible` and
+  `compatible_nodes` search it too.
 - New: `BusAddress`, `BusRegion`, `Node::register_regions` (a node's own `reg`, read with its
   parent's cells) and `Node::translate_to_root`. Translation follows every `ranges` up to the root
   and refuses a bus with no `ranges`, or a region no single window holds, with the new
@@ -33,6 +35,8 @@ sentence beside it.
   region at a window's one-past-end address is not inside that window.
 - New: `DeviceTreeBlob::find_compatible` and `DeviceTreeBlob::compatible_nodes` find a node by an
   entry of its `compatible` list, so a caller can read and translate that node's own registers.
+- `BusAddress` formats with `{:x}` and `{:X}`. `Region::new` is `#[must_use]` and `Region::end`
+  is a `const fn`, as `BusRegion`'s are.
 - These names stay provisional until a ratification round.
 - `Region` keeps its meaning, an address range in the root's address space: the memory lookups and
   `initial_ramdisk` still return it.

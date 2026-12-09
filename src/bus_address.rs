@@ -31,6 +31,20 @@ use crate::{
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BusAddress(u64);
 
+/// Formats the address as hexadecimal, so `{:#x}` prints `0x10000000`.
+impl core::fmt::LowerHex for BusAddress {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::LowerHex::fmt(&self.0, formatter)
+    }
+}
+
+/// Formats the address as upper-case hexadecimal, so `{:#X}` prints `0x1000000A`.
+impl core::fmt::UpperHex for BusAddress {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::UpperHex::fmt(&self.0, formatter)
+    }
+}
+
 impl BusAddress {
     /// The bus address `bus_address`. Nothing is checked.
     ///
@@ -260,6 +274,7 @@ impl Node<'_> {
     /// ```
     #[doc(alias = "reg")]
     #[doc(alias = "of_get_address")]
+    #[doc(alias = "fdt_get_reg")]
     pub fn register_regions(&self, out: &mut [BusRegion]) -> Result<usize, Error> {
         if self.depth < 2 {
             return Ok(0);

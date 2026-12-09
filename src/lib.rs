@@ -74,6 +74,7 @@ impl Region {
     /// let mut out = [Region::default(); 8];
     /// out[0] = uart;
     /// ```
+    #[must_use]
     pub const fn new(start: u64, size_bytes: u64) -> Self {
         Region { start, size_bytes }
     }
@@ -104,7 +105,7 @@ impl Region {
     /// assert_eq!(Region::new(0x1000, 0x100).end(), 0x1100);
     /// assert_eq!(Region::new(u64::MAX, 2).end(), u64::MAX);
     /// ```
-    pub fn end(&self) -> u64 {
+    pub const fn end(&self) -> u64 {
         self.start.saturating_add(self.size_bytes)
     }
 }
@@ -781,7 +782,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// A match on **any** zero-byte-separated entry counts, as the binding intends: a node that says
     /// `"starfive,jh7110-rtc\0arm,pl031"` claims the real-time clock register layout. The empty piece after the
-    /// final zero byte is not an entry, so an empty `compatible` matches nothing. The first match
+    /// final zero byte is not an entry, so an empty `compatible` matches nothing. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
+    /// The first match
     /// below the root in document order is the answer, as for
     /// [`find_compatible`](Self::find_compatible) and libfdt's `fdt_node_offset_by_compatible`:
     /// a matching node comes before its matching descendants. Returns zero regions for a match
@@ -832,7 +834,7 @@ impl<'a> DeviceTreeBlob<'a> {
 
     /// The raw bytes of property `name` on the first node whose `compatible` property lists the
     /// entry `compatible`, searched at any depth. `Ok(None)` when no such node exists, or the node has no
-    /// such property.
+    /// such property. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
     ///
     /// The first match below the root in document order is the answer, as for
     /// [`find_compatible`](Self::find_compatible). It exists because labels differ between machines:
@@ -870,7 +872,7 @@ impl<'a> DeviceTreeBlob<'a> {
 
     /// The raw bytes of property `name` on the **parent** of the first node whose `compatible`
     /// property lists the entry `compatible`. `Ok(None)` when no such node exists, or its parent
-    /// has no such property.
+    /// has no such property. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
     ///
     /// For a device described as a child of its bus, such as a power management chip under one of seven identical
     /// `snps,designware-i2c` controllers on the JH7110, whose `clocks` and `resets` sit on
