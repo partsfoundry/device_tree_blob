@@ -124,6 +124,10 @@ const FDT_END: u32 = 0x9;
 
 const MAGIC: u32 = 0xd00d_feed;
 const HEADER_BYTES: usize = 40;
+/// The header version this parser reads, and the oldest it accepts.
+const VERSION: u32 = 17;
+/// One memory reservation entry: a 64-bit address and a 64-bit size.
+const RESERVATION_ENTRY_BYTES: usize = 16;
 
 /// The largest `totalsize` [`DeviceTreeBlob::from_pointer`] will believe, 2 MiB.
 ///
@@ -286,20 +290,20 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// A `bytes` longer than the header's `totalsize` is accepted and trimmed to it, so a blob
     /// read into a larger buffer parses as itself. [`MAXIMUM_TOTAL_SIZE_BYTES`] bounds
-    /// [`from_pointer`](Self::from_pointer) only: a slice in hand is already as long as it is. The header's
-    /// `version` decides where the structure block ends (`size_dt_struct` from version 17, the
-    /// strings block before it), and a `last_compatible_version` above 17 is refused. The strings
-    /// block (`size_dt_strings` bytes) must lie inside the blob, though an empty one may start at
-    /// its end. No version is too old, and `boot_cpuid_phys` is not read.
+    /// [`from_pointer`](Self::from_pointer) only: a slice in hand is already as long as it is.
     ///
-    /// It then walks the memory reservation block and the whole structure block once, so a tree it
-    /// returns is whole: a later lookup meets only tokens, names and nesting this walk accepted,
-    /// and fails, if at all, on the shape of a value it reads or a full output slice.
+    /// It checks the header at least as strictly as libfdt's `fdt_check_header`, though it does not
+    /// read `boot_cpuid_phys`, then walks the memory reservation block and the whole structure
+    /// block once, so a tree it returns is whole: a later lookup meets only tokens, names and
+    /// nesting this walk accepted, and fails, if at all, on the shape of a value it reads or a full
+    /// output slice.
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::BadMagic`] when the first word is not `0xd00dfeed`.
-    /// - [`ErrorKind::UnsupportedVersion`] when `last_compatible_version` is above 17.
+    /// - [`ErrorKind::UnsupportedVersion`] for a version this parser does not read, and
+    ///   [`ErrorKind::BadLayout`] for a block inside the header, off its alignment, out of the
+    ///   specification's order (section 5.1) or overlapping another.
     /// - [`ErrorKind::Truncated`] when the header, a block or a value runs past the blob, or the
     ///   structure block ends before its `FDT_END`; [`ErrorKind::BadToken`] for a token the
     ///   specification does not define; [`ErrorKind::BadValue`] for a name with no terminating zero
@@ -329,7 +333,8 @@ impl<'a> DeviceTreeBlob<'a> {
     }
 
     /// The header checks of [`from_bytes`](Self::from_bytes), without its walks over the
-    /// reservation and structure blocks: a tree whose blocks lie inside the blob, and nothing more.
+    /// reservation and structure blocks: a tree whose blocks lie inside the blob, after the header,
+    /// aligned and in the specification's order, and nothing more.
     fn from_header(bytes: &'a [u8]) -> Result<Self, Error> {
         let magic = header_field(bytes, 0)?;
         if magic != MAGIC {
@@ -341,41 +346,55 @@ impl<'a> DeviceTreeBlob<'a> {
             return Err(Error::new(ErrorKind::Truncated, 4));
         }
 
-        // We only understand version 17 and later, which is everything made since about
-        // 2005. The `last_compatible_version` field is the blob telling us the oldest reader
-        // it is still compatible with.
+        // This parser reads version 17, which is everything made since about 2005. The
+        // `last_compatible_version` field is the blob telling us the oldest reader it is still
+        // compatible with, and a blob is never older than that reader.
+        let version = header_field(bytes, 20)?;
         let last_compatible_version = header_field(bytes, 24)?;
-        if last_compatible_version > 17 {
-            return Err(Error::new(
-                ErrorKind::UnsupportedVersion {
-                    last_compatible_version,
-                },
-                24,
-            ));
+        let unsupported = ErrorKind::UnsupportedVersion {
+            version,
+            last_compatible_version,
+        };
+        if last_compatible_version > VERSION {
+            return Err(Error::new(unsupported, 24));
+        }
+        if version < VERSION || version < last_compatible_version {
+            return Err(Error::new(unsupported, 20));
         }
 
         let structure_start = header_field(bytes, 8)? as usize;
         let strings_offset = header_field(bytes, 12)? as usize;
+        let reservations_offset = header_field(bytes, 16)? as usize;
 
-        // Where the structure block ends. From version 17 the header says how long it is; before
-        // that the block runs up to the strings block, which is how libfdt reads such a blob. A
-        // walk that reaches this end without `FDT_END` is truncated; without the bound it would
-        // read the strings block as tokens. A block that ends outside the blob is refused at the
-        // field that gives its end.
-        let (structure_end, structure_end_field) = if header_field(bytes, 20)? >= 17 {
-            let size = header_field(bytes, 36)? as usize;
-            (structure_start.checked_add(size), 36)
-        } else {
-            (Some(strings_offset), 12)
-        };
-        let structure_end = structure_end
-            .filter(|&end| end <= total && end >= structure_start)
-            .ok_or(Error::new(ErrorKind::Truncated, structure_end_field))?;
+        // The blocks follow the header in the specification's order (section 5.1): the
+        // reservation block on an 8-byte boundary, then the structure block on a 4-byte one, then
+        // the strings block, none overlapping the next. The reservation block holds at least its
+        // all-zero terminator, so the structure block starts 16 bytes after it or later. Each
+        // fault is refused at the field that places the block it misplaces.
+        if reservations_offset < HEADER_BYTES || !reservations_offset.is_multiple_of(8) {
+            return Err(Error::new(ErrorKind::BadLayout, 16));
+        }
+        if !structure_start.is_multiple_of(4)
+            || structure_start < reservations_offset.saturating_add(RESERVATION_ENTRY_BYTES)
+        {
+            return Err(Error::new(ErrorKind::BadLayout, 8));
+        }
 
-        // The strings block must lie inside the blob, as libfdt's `fdt_check_header` requires of
-        // every version. Every property name is looked up inside it and nowhere else. An empty
-        // block may start at the blob's end, where a tree with no properties puts it, as libfdt
-        // allows; an offset past the end is refused at the field that places the block.
+        // Where the structure block ends: `size_dt_struct` bytes on. A walk that reaches this end
+        // without `FDT_END` is truncated; without the bound it would read the strings block as
+        // tokens. A block that ends outside the blob is refused at the size field.
+        let structure_end = structure_start
+            .checked_add(header_field(bytes, 36)? as usize)
+            .filter(|&end| end <= total)
+            .ok_or(Error::new(ErrorKind::Truncated, 36))?;
+        if strings_offset < structure_end {
+            return Err(Error::new(ErrorKind::BadLayout, 12));
+        }
+
+        // The strings block must lie inside the blob, as libfdt's `fdt_check_header` requires.
+        // Every property name is looked up inside it and nowhere else. An empty block may start
+        // at the blob's end, where a tree with no properties puts it, as libfdt allows; an offset
+        // past the end is refused at the field that places the block.
         if strings_offset > total {
             return Err(Error::new(ErrorKind::Truncated, 12));
         }
@@ -383,15 +402,6 @@ impl<'a> DeviceTreeBlob<'a> {
             .checked_add(header_field(bytes, 32)? as usize)
             .filter(|&end| end <= total)
             .ok_or(Error::new(ErrorKind::Truncated, 32))?;
-        let reservations_offset = header_field(bytes, 16)? as usize;
-
-        // The structure and reservation blocks each start inside the blob, refused at the field
-        // that places them. Neither can be empty: one holds `FDT_END`, the other its terminator.
-        for (offset, field) in [(structure_start, 8), (reservations_offset, 16)] {
-            if offset >= total {
-                return Err(Error::new(ErrorKind::Truncated, field));
-            }
-        }
 
         Ok(DeviceTreeBlob {
             structure_offset: structure_start,
@@ -409,19 +419,21 @@ impl<'a> DeviceTreeBlob<'a> {
         })
     }
 
-    /// Walk the memory reservation block to its all-zero terminator, refusing what
-    /// [`memory_reservations`](Self::memory_reservations) would refuse other than a full `out`: an
-    /// entry past the blob's end ([`ErrorKind::Truncated`]) and one that wraps
-    /// ([`ErrorKind::RegionOverflow`]).
+    /// Walk the memory reservation block to its all-zero terminator, refusing an entry that wraps
+    /// ([`ErrorKind::RegionOverflow`]), as [`memory_reservations`](Self::memory_reservations)
+    /// would, and a list whose terminator does not end by the start of the structure block
+    /// ([`ErrorKind::BadLayout`], at the entry that would cross into it).
     fn check_reservations(&self) -> Result<(), Error> {
-        // The walk stops at the blob's end even if every read there succeeded, so it ends however
-        // the entries read. An entry that starts there is refused as `reservation` would refuse it.
-        for at in (self.reservations_offset..self.bytes.len()).step_by(16) {
+        // The block ends before the structure block starts, so the walk stops there whatever the
+        // entries read. An entry that would cross into the structure block is refused at the entry.
+        let mut at = self.reservations_offset;
+        while at.saturating_add(RESERVATION_ENTRY_BYTES) <= self.structure_offset {
             if self.reservation(at)?.is_none() {
                 return Ok(());
             }
+            at += RESERVATION_ENTRY_BYTES;
         }
-        Err(Error::new(ErrorKind::Truncated, self.bytes.len()))
+        Err(Error::new(ErrorKind::BadLayout, at))
     }
 
     /// The memory reservation entry at `at`: its region, or `None` for the all-zero entry that
@@ -524,8 +536,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// will happily allocate over the firmware's own tables.
     ///
     /// An entry whose `start + size` does not fit in 64 bits is [`ErrorKind::RegionOverflow`], as a
-    /// `reg` pair of the same shape is. The specification places the block on an 8-byte boundary,
-    /// and that is not checked: every read here is byte-wise, so a misplaced block reads the same.
+    /// `reg` pair of the same shape is. The block lies on an 8-byte boundary between the header and
+    /// the structure block, as [`from_bytes`](Self::from_bytes) checked.
     ///
     /// # Errors
     ///

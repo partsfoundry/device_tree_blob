@@ -3,6 +3,29 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.3
+
+- `from_bytes` checks the header as strictly as libfdt's `fdt_check_header` and dtoolkit 0.5.0
+  do, and in places more strictly, before 0.1.0. A later release can relax a strict check without
+  a break, but cannot tighten a loose one. It now refuses the following, none of which QEMU or
+  `dtc` writes by default:
+  - a block that starts inside the 40-byte header. The parser used to read a memory reservation
+    block placed there as a reservation built from the header's own fields;
+  - a `version` below 17, the version whose `size_dt_struct` and `size_dt_strings` the parser
+    reads. The parser used to end the structure block of an older blob at the strings block;
+  - a `version` below the blob's own `last_compatible_version`;
+  - a memory reservation block off an 8-byte boundary or a structure block off a 4-byte one, as
+    the specification places them;
+  - blocks out of the specification's order (header, memory reservation, structure, strings) or
+    overlapping, including a reservation list whose terminator does not end by the start of the
+    structure block. The parser used to read a structure block placed after the strings block.
+- `ErrorKind::BadLayout` names a misplaced block, at the header field that places it, or at the
+  reservation entry that would cross into the structure block. Provisional name.
+- `ErrorKind::UnsupportedVersion` gains the field `version`, the header's `version`, beside
+  `last_compatible_version`; the error for a `version` fault points at byte 20. Its message
+  names both. Provisional name.
+- The continuous integration builds the crate for `thumbv7em-none-eabi`, a 32-bit target.
+
 ## 0.1.0-pre.2
 
 - Breaking, before 0.1.0: `Region` keeps its fields private and offers the `const fn` accessors `start` and

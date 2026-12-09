@@ -3,6 +3,10 @@ use super::*;
 /// Enough bytes to place a `be64` read at a few different offsets.
 const N: usize = 12;
 
+/// The first place the header checks let a structure block start: after the header and the
+/// reservation block's 16-byte terminator.
+const FIRST_STRUCTURE_OFFSET: usize = HEADER_BYTES + RESERVATION_ENTRY_BYTES;
+
 /// Falsification: replayable `falsifications/verification.be32_is_total.patch`
 /// **`be32` is total: no offset panics.** For any bytes and any offset, `be32` returns `Ok` or
 /// `Err(Truncated)`, never panicking, even at `usize::MAX` where the old `at + 4` would have
@@ -118,14 +122,14 @@ fn decode_regions_stays_inside_its_output() {
 }
 
 /// Falsification: replayable `falsifications/verification.the_header_checks_are_total.patch`
-/// **The header checks are total.** For any buffer of up to 48 bytes (a header and a little more),
-/// the header checks of `from_bytes` return a tree or an error and never panic, and a tree they
-/// return lies inside the buffer. The walks `from_bytes` adds are loops over the token step the
+/// **The header checks are total.** For any buffer of up to 64 bytes (a header, a reservation
+/// terminator and a little more), the header checks of `from_bytes` return a tree or an error and
+/// never panic, and a tree they return lies inside the buffer. The walks `from_bytes` adds are loops over the token step the
 /// next harness proves; the model checker runs out of memory on them whole, so the fuzz target
 /// runs them whole instead.
 #[kani::proof]
 fn the_header_checks_are_total() {
-    let bytes: [u8; 48] = kani::any();
+    let bytes: [u8; 64] = kani::any();
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
     if let Ok(tree) = DeviceTreeBlob::from_header(&bytes[..length]) {
@@ -135,18 +139,39 @@ fn the_header_checks_are_total() {
 }
 
 /// Falsification: replayable `falsifications/verification.a_header_refusal_names_a_header_field.patch`
-/// **A header refusal names a header field.** For any buffer of up to 48 bytes, an error from the
+/// **A header refusal names a header field.** For any buffer of up to 64 bytes, an error from the
 /// header checks of `from_bytes` carries the offset of one of the header's 4-byte fields, so a
 /// caller reading the offset of a bad header is pointed at the field to blame and never past the
 /// header.
 #[kani::proof]
 fn a_header_refusal_names_a_header_field() {
-    let bytes: [u8; 48] = kani::any();
+    let bytes: [u8; 64] = kani::any();
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
     if let Err(error) = DeviceTreeBlob::from_header(&bytes[..length]) {
         assert!(error.offset() < HEADER_BYTES);
         assert!(error.offset().is_multiple_of(4));
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_returned_header_places_its_blocks_in_order.patch`
+/// **A tree the header checks return places its blocks as the specification orders them.** For
+/// any buffer of up to 64 bytes, a tree the header checks of `from_bytes` return has its
+/// reservation block after the header on an 8-byte boundary and its terminator's 16 bytes before
+/// the structure block, the structure block on a 4-byte boundary, and the strings block at or
+/// after the structure block's end and inside the blob, so no block overlaps the header or another.
+#[kani::proof]
+fn a_returned_header_places_its_blocks_in_order() {
+    let bytes: [u8; 64] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    if let Ok(tree) = DeviceTreeBlob::from_header(&bytes[..length]) {
+        assert!(tree.reservations_offset >= HEADER_BYTES);
+        assert!(tree.reservations_offset.is_multiple_of(8));
+        assert!(tree.reservations_offset + RESERVATION_ENTRY_BYTES <= tree.structure_offset);
+        assert!(tree.structure_offset.is_multiple_of(4));
+        assert!(tree.structure.len() <= tree.strings_offset);
+        assert!(tree.strings_offset + tree.strings.len() <= tree.total_size_bytes());
     }
 }
 
@@ -158,11 +183,11 @@ fn a_header_refusal_names_a_header_field() {
 #[kani::proof]
 #[kani::unwind(17)]
 fn a_token_refusal_names_its_token() {
-    let bytes: [u8; 56] = kani::any();
+    let bytes: [u8; 72] = kani::any();
     let Ok(tree) = DeviceTreeBlob::from_header(&bytes) else {
         return;
     };
-    kani::assume(tree.structure_offset == HEADER_BYTES && tree.strings_offset >= HEADER_BYTES);
+    kani::assume(tree.structure_offset == FIRST_STRUCTURE_OFFSET);
     let mut tokens = tree.tokens();
     for _ in 0..3 {
         let before = tokens.at;
@@ -180,20 +205,20 @@ fn a_token_refusal_names_its_token() {
 
 /// Falsification: replayable `falsifications/verification.a_token_step_is_total_and_moves_forward.patch`
 /// **One step of the token walk is total, moves forward, and keeps the depth in bounds.** Over
-/// any 56-byte blob whose header `from_bytes` accepts and whose structure and strings blocks
-/// start after the header, whatever those blocks hold, three steps each return a token, the end
-/// or an error without panicking; each token
-/// moves the cursor forward, so no walk can stall, and the depth never passes `MAXIMUM_DEPTH`.
-/// Starting both blocks after the header bounds every name scan at 16 bytes, which is what
-/// keeps the unwinding small; the bytes of the blocks themselves are unconstrained.
+/// any 72-byte blob whose header `from_bytes` accepts and whose structure block starts at byte 56,
+/// right after the header and a reservation terminator, whatever the blocks hold, three steps each
+/// return a token, the end or an error without panicking; each token moves the cursor forward, so
+/// no walk can stall, and the depth never passes `MAXIMUM_DEPTH`. Starting the structure block
+/// there, with the strings block after it, bounds every name scan at 16 bytes, which is what keeps
+/// the unwinding small; the bytes of the blocks themselves are unconstrained.
 #[kani::proof]
 #[kani::unwind(17)]
 fn a_token_step_is_total_and_moves_forward() {
-    let bytes: [u8; 56] = kani::any();
+    let bytes: [u8; 72] = kani::any();
     let Ok(tree) = DeviceTreeBlob::from_header(&bytes) else {
         return;
     };
-    kani::assume(tree.structure_offset == HEADER_BYTES && tree.strings_offset >= HEADER_BYTES);
+    kani::assume(tree.structure_offset == FIRST_STRUCTURE_OFFSET);
     let mut tokens = tree.tokens();
     for _ in 0..3 {
         let before = tokens.at;
