@@ -11,13 +11,13 @@ under one-cell addresses and sizes (24 bytes, two slots).
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1882,8 +1882,7 @@
+@@ -1914,8 +1914,7 @@
              return Err(Error::new(ErrorKind::RegionOverflow, pair_at));
          }
  
 -        *out.get_mut(n)
--            .ok_or(Error::new(ErrorKind::BufferTooSmall, pair_at))? = Region {
-+        out[n] = Region {
-             start,
-             size_bytes: size,
-         };
+-            .ok_or(Error::new(ErrorKind::BufferTooSmall, pair_at))? = R::from_pair(start, size);
++        out[n] = R::from_pair(start, size);
+         n += 1;
+     }
+ 

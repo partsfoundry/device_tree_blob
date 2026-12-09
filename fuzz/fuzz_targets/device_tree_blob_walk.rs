@@ -10,7 +10,7 @@
 
 #![no_main]
 
-use device_tree_blob::{DeviceTreeBlob, Error, ErrorKind, Region};
+use device_tree_blob::{BusRegion, DeviceTreeBlob, Error, ErrorKind, Region};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -22,6 +22,7 @@ fuzz_target!(|data: &[u8]| {
     // interesting paths are the ones where the output runs out and the parser has to say
     // `BufferTooSmall` instead of writing past the end.
     let mut out = [Region::default(); 8];
+    let mut bus = [BusRegion::default(); 8];
 
     let _ = dtb.total_size_bytes();
     let _ = dtb.memory_reservations(&mut out);
@@ -33,7 +34,7 @@ fuzz_target!(|data: &[u8]| {
     // `pl031`/`goldfish-rtc`, `virtio_mmio`). The one-letter `a` is the name a fuzzer reaches
     // cheapest, which takes the walk to the decode path.
     for node in [&b"a"[..], b"intc", b"plic", b"memory", b"virtio_mmio"] {
-        let _ = dtb.node_register_regions(node, &mut out);
+        let _ = dtb.node_register_regions(node, &mut bus);
         let _ = dtb.node_property(node, b"reg");
         let _ = dtb.node_property(node, b"compatible");
         // The inherited variant keeps a per-depth value stack the blob's nesting indexes, which is
@@ -58,7 +59,7 @@ fuzz_target!(|data: &[u8]| {
         b"google,goldfish-rtc",
         b"riscv,plic0",
     ] {
-        let _ = dtb.node_register_regions_compatible(compat, &mut out);
+        let _ = dtb.node_register_regions_compatible(compat, &mut bus);
     }
 
     // The general traversal. `from_bytes` accepted the blob, so each walk is total and they agree:
@@ -82,6 +83,30 @@ fuzz_target!(|data: &[u8]| {
             let found = dtb.find_node(&path[..=name.len()]);
             if !name.is_empty() && !name.contains(&b'/') {
                 assert!(found.is_some());
+            }
+        }
+    }
+
+    // Every node's own `reg`, translated through every `ranges` above it. A refusal is one of the
+    // three kinds a translation reports, inside the blob, and a region that translates still ends
+    // within 64 bits.
+    for node in dtb.nodes() {
+        let Ok(found) = node.register_regions(&mut bus) else {
+            continue;
+        };
+        for region in &bus[..found] {
+            match node.translate_to_root(*region) {
+                Ok(translated) => {
+                    assert_eq!(translated.size_bytes(), region.size_bytes());
+                    assert!(translated.start().checked_add(translated.size_bytes()).is_some());
+                }
+                Err(error) => {
+                    assert!(matches!(
+                        error.kind(),
+                        ErrorKind::Untranslatable | ErrorKind::BadValue | ErrorKind::RegionOverflow
+                    ));
+                    assert!(error.offset() < data.len());
+                }
             }
         }
     }

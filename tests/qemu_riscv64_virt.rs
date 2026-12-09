@@ -9,7 +9,7 @@
 //!     dtc -I dts -O dtb tests/fixtures/qemu-riscv64-virt.dts \
 //!         -o tests/fixtures/qemu-riscv64-virt.tree
 
-use device_tree_blob::{DeviceTreeBlob, ErrorKind, Region};
+use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, ErrorKind, Region};
 
 const QEMU_RISCV_VIRT: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
 
@@ -34,11 +34,14 @@ fn finds_the_ram() {
 #[test]
 fn finds_the_plic_nested_under_soc() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV_VIRT).unwrap();
-    let mut regions = [Region::default(); 4];
+    let mut regions = [BusRegion::default(); 4];
     let n = tree.node_register_regions(b"plic", &mut regions).unwrap();
 
     assert_eq!(n, 1, "the PLIC has one register block (the GIC has two)");
-    assert_eq!(regions[0], Region::new(0xc00_0000, 0x60_0000));
+    assert_eq!(
+        regions[0],
+        BusRegion::new(BusAddress::new(0xc00_0000), 0x60_0000)
+    );
 }
 
 /// **A property, found by binding rather than by label.** `node_property_compatible` exists because
@@ -125,14 +128,17 @@ fn finds_opensbis_reserved_memory() {
 #[test]
 fn finds_the_rtc_by_compatible() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV_VIRT).unwrap();
-    let mut regs = [Region::default(); 2];
+    let mut regs = [BusRegion::default(); 2];
 
     assert_eq!(
         tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut regs)
             .unwrap(),
         1
     );
-    assert_eq!(regs[0], Region::new(0x0010_1000, 0x1000));
+    assert_eq!(
+        regs[0],
+        BusRegion::new(BusAddress::new(0x0010_1000), 0x1000)
+    );
 }
 
 /// And the real-time clock is not on this board. Both boots probe for both devices, so both absences are
@@ -140,7 +146,7 @@ fn finds_the_rtc_by_compatible() {
 #[test]
 fn the_pl031_is_absent_on_riscv() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV_VIRT).unwrap();
-    let mut regs = [Region::default(); 2];
+    let mut regs = [BusRegion::default(); 2];
     assert_eq!(
         tree.node_register_regions_compatible(b"arm,pl031", &mut regs)
             .unwrap(),

@@ -15,7 +15,9 @@
 //! (`sys/dev/fdt`) and FreeBSD's `ofw_pcib_fill_ranges` (`sys/dev/ofw/ofw_pcib.c`) do, and refuses
 //! a value that is not a whole number of entries, as the OpenBSD drivers do.
 
-use crate::{DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Token, cells};
+use crate::{
+    BusAddress, DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Token, cells,
+};
 
 // The fields of `phys.hi`, as the binding places them.
 const NON_RELOCATABLE_BIT: u32 = 1 << 31;
@@ -251,10 +253,10 @@ impl core::fmt::Debug for PciBusAddressHighCell {
 /// One entry of a PCI host bridge's `ranges`: a window of PCI addresses and where it lies on the
 /// bridge's parent bus.
 ///
-/// The parent bus address is the address as the bridge's parent sees it. The crate does not apply
-/// the parent's own `ranges`, so where the parent translates addresses the caller translates this
-/// one too; where the parent is the processor's own bus, as on QEMU's `virt` machines and the
-/// JH7110, it is the processor's physical address.
+/// The parent bus address is a [`BusAddress`] on the bus the bridge sits on, the same address space
+/// as the bridge's own `reg`. [`Node::translate_to_root`] on the bridge takes it to the root's
+/// address space through every `ranges` above the bridge; where the bridge's parent is the root, as
+/// on QEMU's `virt` machines and the JH7110, it comes back unchanged.
 ///
 /// The fields are private and read through accessors, so a later check on a decoded value or a
 /// change of representation breaks no caller. [`Node::pci_host_bridge_ranges`] builds them; there
@@ -265,7 +267,7 @@ impl core::fmt::Debug for PciBusAddressHighCell {
 pub struct PciRange {
     pci_bus_address_high_cell: PciBusAddressHighCell,
     pci_bus_address: u64,
-    parent_bus_address: u64,
+    parent_bus_address: BusAddress,
     size_bytes: u64,
 }
 
@@ -289,7 +291,7 @@ impl PciRange {
     #[doc(alias = "phys_base")]
     #[doc(alias = "host")]
     #[doc(alias = "cpu_address")]
-    pub const fn parent_bus_address(&self) -> u64 {
+    pub const fn parent_bus_address(&self) -> BusAddress {
         self.parent_bus_address
     }
 
@@ -309,7 +311,7 @@ impl PciRange {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, PciAddressSpace};
+    /// use device_tree_blob::{BusAddress, DeviceTreeBlob, PciAddressSpace};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
@@ -324,19 +326,22 @@ impl PciRange {
     ///         range.pci_bus_address_high_cell().space() == PciAddressSpace::Io
     ///     }))
     ///     .expect("QEMU maps an input and output window");
-    /// assert_eq!(input_output.parent_bus_address_of(0x3f8), Some(0x0300_03f8));
+    /// assert_eq!(input_output.parent_bus_address_of(0x3f8), Some(BusAddress::new(0x0300_03f8)));
     /// assert_eq!(input_output.parent_bus_address_of(0x1_0000), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[must_use]
     #[doc(alias = "cpu_address")]
     #[doc(alias = "host")]
-    pub const fn parent_bus_address_of(&self, pci_bus_address: u64) -> Option<u64> {
+    pub const fn parent_bus_address_of(&self, pci_bus_address: u64) -> Option<BusAddress> {
         let offset = match pci_bus_address.checked_sub(self.pci_bus_address) {
             Some(offset) if offset < self.size_bytes => offset,
             _ => return None,
         };
-        self.parent_bus_address.checked_add(offset)
+        match self.parent_bus_address.get().checked_add(offset) {
+            Some(address) => Some(BusAddress::new(address)),
+            None => None,
+        }
     }
 }
 
@@ -409,7 +414,7 @@ impl<'a> PciRanges<'a> {
         Ok(PciRange {
             pci_bus_address_high_cell: PciBusAddressHighCell(high),
             pci_bus_address,
-            parent_bus_address,
+            parent_bus_address: BusAddress::new(parent_bus_address),
             size_bytes,
         })
     }
@@ -480,7 +485,7 @@ impl<'a> Node<'a> {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, PciAddressSpace};
+    /// use device_tree_blob::{BusAddress, DeviceTreeBlob, PciAddressSpace};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
@@ -490,7 +495,7 @@ impl<'a> Node<'a> {
     /// let bridge = tree.find_node(b"/soc/pci").expect("a host bridge");
     /// let window = bridge.pci_host_bridge_ranges()?.expect("a `ranges`").nth(1).unwrap()?;
     /// assert_eq!(window.pci_bus_address_high_cell().space(), PciAddressSpace::Memory32Bit);
-    /// assert_eq!(window.parent_bus_address(), 0x4000_0000);
+    /// assert_eq!(window.parent_bus_address(), BusAddress::new(0x4000_0000));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "ranges")]

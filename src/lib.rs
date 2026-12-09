@@ -16,7 +16,7 @@
 //! fixture holds it:
 //!
 //! ```
-//! use device_tree_blob::{DeviceTreeBlob, Region};
+//! use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Region};
 //!
 //! let blob = include_bytes!(concat!(
 //!     env!("CARGO_MANIFEST_DIR"),
@@ -28,24 +28,24 @@
 //! let banks = tree.memory_regions(&mut ram)?;
 //! assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
 //!
-//! // A device found by what it is, whatever this machine calls its node.
-//! let mut uart = [Region::default(); 1];
+//! // A device found by what it is, whatever this machine calls its node. Its `reg` is an address
+//! // on the bus it sits on, translated to a physical one through every `ranges` above it.
+//! let mut uart = [BusRegion::default(); 1];
 //! let found = tree.node_register_regions_compatible(b"ns16550a", &mut uart)?;
-//! assert_eq!(&uart[..found], [Region::new(0x1000_0000, 0x100)]);
-//!
-//! // Any node by its path, and any of its properties.
-//! let chosen = tree.find_node(b"/chosen").expect("QEMU writes /chosen");
-//! assert_eq!(chosen.property(b"stdout-path"), Some(&b"/soc/serial@10000000\0"[..]));
+//! assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
+//! let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
+//! assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+//! assert_eq!(serial.property(b"compatible"), Some(&b"ns16550a\0"[..]));
 //! # Ok::<(), device_tree_blob::Error>(())
 //! ```
 
 #![no_std]
 
-/// A contiguous span of memory: an address and a length in bytes.
+/// A contiguous span of the root's address space, the processor's physical one: an address and a
+/// length in bytes.
 ///
-/// From the memory and reservation lookups the address is physical. From a register lookup it is
-/// the address as the node's parent bus sees it: `ranges` is not applied, so behind a bus that
-/// translates addresses the caller translates it.
+/// The memory and reservation lookups, [`DeviceTreeBlob::initial_ramdisk`] and
+/// [`Node::translate_to_root`] hand these out. A register lookup hands out a [`BusRegion`].
 ///
 /// Ordered by `start`, then by `size_bytes`, so a sorted memory map lists its regions by address.
 ///
@@ -110,8 +110,11 @@ impl Region {
     }
 }
 
+mod address;
 mod error;
 
+use address::FromPair;
+pub use address::{BusAddress, BusRegion};
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
 
@@ -687,7 +690,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// matches one. An empty `node` names no node.
     ///
     /// Decodes with the `#address-cells`/`#size-cells` of the node's **parent**, carried down a
-    /// per-depth stack, so a device nested under `/soc` reads as well as one under the root. A generic interrupt controller (GIC)
+    /// per-depth stack, so a device nested under `/soc` reads as well as one under the root. Each
+    /// region is a [`BusRegion`], on the bus the node sits on. A generic interrupt controller (GIC)
     /// decodes to two regions, distributor first, as its binding orders them. Matching a name
     /// rather than `compatible` is a simplification; [`node_register_regions_compatible`](Self::node_register_regions_compatible)
     /// is the correct lookup. The first match is the answer: one with no `reg` yields zero regions, and
@@ -700,26 +704,29 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     ///
-    ///
     /// # Examples
     ///
     /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
     ///
     /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, Region};
+    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut uart = [Region::default(); 1];
+    /// let mut uart = [BusRegion::default(); 1];
     /// let found = tree.node_register_regions(b"serial", &mut uart)?;
-    /// assert_eq!(&uart[..found], [Region::new(0x1000_0000, 0x100)]);
+    /// assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "reg")]
-    pub fn node_register_regions(&self, node: &[u8], out: &mut [Region]) -> Result<usize, Error> {
+    pub fn node_register_regions(
+        &self,
+        node: &[u8],
+        out: &mut [BusRegion],
+    ) -> Result<usize, Error> {
         // The cell counts declared by the node open at each depth, applying to its children. Depth
         // 0 is the slot above the root; the root is depth 1. The specification's defaults are 2
         // and 1.
@@ -779,23 +786,25 @@ impl<'a> DeviceTreeBlob<'a> {
     /// final zero byte is not an entry, so an empty `compatible` matches nothing. The property may follow
     /// `reg` in the same node, so each open node's `reg` is remembered on a per-depth stack and
     /// decoded when the matched node closes; a matched parent is still answered after its
-    /// children close. Returns zero regions for a match with no `reg`.
+    /// children close. Returns zero regions for a match with no `reg`. Each region is a
+    /// [`BusRegion`], an address on the bus the node sits on with no `ranges` applied;
+    /// [`Node::translate_to_root`] makes it physical.
     ///
     /// # Examples
     ///
     /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
     ///
     /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, Region};
+    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut rtc = [Region::default(); 1];
+    /// let mut rtc = [BusRegion::default(); 1];
     /// let found = tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut rtc)?;
-    /// assert_eq!(&rtc[..found], [Region::new(0x10_1000, 0x1000)]);
+    /// assert_eq!(&rtc[..found], [BusRegion::new(BusAddress::new(0x10_1000), 0x1000)]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     ///
@@ -809,7 +818,7 @@ impl<'a> DeviceTreeBlob<'a> {
     pub fn node_register_regions_compatible(
         &self,
         compatible: &[u8],
-        out: &mut [Region],
+        out: &mut [BusRegion],
     ) -> Result<usize, Error> {
         let mut bus_address_cells = [2u32; DEPTH_SLOTS];
         let mut bus_size_cells = [1u32; DEPTH_SLOTS];
@@ -1864,12 +1873,12 @@ fn integer(value: &[u8], value_at: usize) -> Result<u64, Error> {
 /// A pair is refused at its own offset: [`ErrorKind::BadValue`] for a cell value wider than 64
 /// bits, [`ErrorKind::RegionOverflow`] for one that wraps, and [`ErrorKind::BufferTooSmall`] for
 /// one that finds `out` full.
-fn decode_regions(
+fn decode_regions<R: FromPair>(
     value: &[u8],
     value_at: usize,
     bus_address_cells: u32,
     bus_size_cells: u32,
-    out: &mut [Region],
+    out: &mut [R],
 ) -> Result<usize, Error> {
     if bus_address_cells > MAXIMUM_CELLS || bus_size_cells > MAXIMUM_CELLS {
         return Err(Error::new(ErrorKind::BadValue, value_at));
@@ -1906,10 +1915,7 @@ fn decode_regions(
         }
 
         *out.get_mut(n)
-            .ok_or(Error::new(ErrorKind::BufferTooSmall, pair_at))? = Region {
-            start,
-            size_bytes: size,
-        };
+            .ok_or(Error::new(ErrorKind::BufferTooSmall, pair_at))? = R::from_pair(start, size);
         n += 1;
     }
 

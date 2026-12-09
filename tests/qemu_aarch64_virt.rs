@@ -6,7 +6,7 @@
 //!     qemu-system-aarch64 -machine virt,dumpdtb=f.dtb -cpu cortex-a72 -nographic
 //!     dtc -I dtb -O dtb -o tests/fixtures/qemu-aarch64-virt.dtb f.tree
 
-use device_tree_blob::{DeviceTreeBlob, ErrorKind, Region};
+use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, ErrorKind, Region};
 
 const QEMU_VIRT: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt.dtb");
 
@@ -126,7 +126,7 @@ fn an_initial_ramdisk_does_not_disturb_the_memory_map() {
 #[test]
 fn finds_the_interrupt_controller() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
-    let mut regs = [Region::default(); 4];
+    let mut regs = [BusRegion::default(); 4];
 
     let n = tree.node_register_regions(b"intc", &mut regs).unwrap();
 
@@ -136,8 +136,14 @@ fn finds_the_interrupt_controller() {
         "the GIC should have a distributor and a CPU interface"
     );
 
-    assert_eq!(regs[0], Region::new(0x0800_0000, 0x1_0000)); // GICD, distributor
-    assert_eq!(regs[1], Region::new(0x0801_0000, 0x1_0000)); // GICC, CPU interface
+    assert_eq!(
+        regs[0],
+        BusRegion::new(BusAddress::new(0x0800_0000), 0x1_0000)
+    ); // GICD, distributor
+    assert_eq!(
+        regs[1],
+        BusRegion::new(BusAddress::new(0x0801_0000), 0x1_0000)
+    ); // GICC, CPU interface
 }
 
 #[test]
@@ -146,16 +152,16 @@ fn finds_the_uart_the_console_hardcodes() {
     // exists to debug it). But now we can *check* the hardcode against what the machine says,
     // which is the cross-check that catches the day it changes.
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
-    let mut regs = [Region::default(); 2];
+    let mut regs = [BusRegion::default(); 2];
 
     assert_eq!(tree.node_register_regions(b"pl011", &mut regs).unwrap(), 1);
-    assert_eq!(regs[0].start(), 0x0900_0000);
+    assert_eq!(regs[0].start(), BusAddress::new(0x0900_0000));
 }
 
 #[test]
 fn a_missing_node_is_zero_regions_not_an_error() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
-    let mut regs = [Region::default(); 2];
+    let mut regs = [BusRegion::default(); 2];
     assert_eq!(
         tree.node_register_regions(b"nonesuch", &mut regs).unwrap(),
         0
@@ -204,14 +210,17 @@ fn no_reserved_memory_node_is_zero_regions() {
 #[test]
 fn finds_the_rtc_by_compatible() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
-    let mut regs = [Region::default(); 2];
+    let mut regs = [BusRegion::default(); 2];
 
     assert_eq!(
         tree.node_register_regions_compatible(b"arm,pl031", &mut regs)
             .unwrap(),
         1
     );
-    assert_eq!(regs[0], Region::new(0x0901_0000, 0x1000));
+    assert_eq!(
+        regs[0],
+        BusRegion::new(BusAddress::new(0x0901_0000), 0x1000)
+    );
 }
 
 /// The RISC-V RTC is not on this board, and asking for it must be an honest zero rather than an
@@ -219,7 +228,7 @@ fn finds_the_rtc_by_compatible() {
 #[test]
 fn the_goldfish_rtc_is_absent_on_aarch64() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
-    let mut regs = [Region::default(); 2];
+    let mut regs = [BusRegion::default(); 2];
     assert_eq!(
         tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut regs)
             .unwrap(),
