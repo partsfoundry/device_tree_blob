@@ -11,12 +11,12 @@ strings block starts past the header and runs past the blob.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -375,7 +375,7 @@
+@@ -410,7 +410,7 @@ impl<'a> DeviceTreeBlob<'a> {
          let strings_end = strings_offset
              .checked_add(header_field(bytes, 32)? as usize)
              .filter(|&end| end <= total)
 -            .ok_or(Error::new(ErrorKind::Truncated, 32))?;
 +            .ok_or(Error::new(ErrorKind::Truncated, strings_offset))?;
-         let reservations_offset = header_field(bytes, 16)? as usize;
  
-         // The structure and reservation blocks each start inside the blob, refused at the field
+         Ok(DeviceTreeBlob {
+             structure_offset: structure_start,

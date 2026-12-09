@@ -1,0 +1,25 @@
+Falsifies `device_tree_blob::verification::a_returned_header_places_its_blocks_in_order`.
+
+The defect: the header checks of `from_bytes` drop the 4-byte alignment check on the structure
+block and keep the order check beside it. The function still reads as checking where the
+structure block starts, and every tree `dtc` writes still parses, but a header that places the
+structure block at an odd offset is accepted, where the specification requires a 4-byte
+boundary and dtoolkit refuses it.
+
+Expected to fail: the assertion that the structure block's offset is a multiple of 4, for any
+header that places it off that boundary.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -383,9 +383,7 @@ impl<'a> DeviceTreeBlob<'a> {
+         if reservations_offset < HEADER_BYTES || !reservations_offset.is_multiple_of(8) {
+             return Err(Error::new(ErrorKind::BadLayout, 16));
+         }
+-        if !structure_start.is_multiple_of(4)
+-            || structure_start < reservations_offset.saturating_add(RESERVATION_ENTRY_BYTES)
+-        {
++        if structure_start < reservations_offset.saturating_add(RESERVATION_ENTRY_BYTES) {
+             return Err(Error::new(ErrorKind::BadLayout, 8));
+         }
+ 
