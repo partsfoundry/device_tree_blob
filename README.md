@@ -198,7 +198,7 @@ newest). Depend on it by git, pinned to a tag and never to a branch:
 
 ```toml
 [dependencies]
-device_tree_blob = { git = "https://github.com/partsfoundry/device_tree_blob", tag = "v0.1.0-pre.3" }
+device_tree_blob = { git = "https://github.com/partsfoundry/device_tree_blob", tag = "v0.1.0-pre.4" }
 ```
 
 `CHANGELOG.md` says what each tag changed. A tag before 0.1.0 may break the interface, and its

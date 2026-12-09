@@ -5,12 +5,6 @@ sentence beside it.
 
 ## 0.1.0-pre.4
 
-- A count of bytes puts a quantity word before `_bytes`. The crate-private `entry_bytes` field of
-  `PciRanges` is now `entry_size_bytes`, and the `ranges` decoder's `start_bytes` and `pair_bytes`
-  locals are `start_size_bytes` and `pair_size_bytes`. No public name or value changed.
-
-## 0.1.0-pre.3
-
 - `from_bytes` checks the header as strictly as libfdt's `fdt_check_header` and dtoolkit 0.5.0
   do, and in places more strictly, before 0.1.0. A later release can relax a strict check without
   a break, but cannot tighten a loose one. It now refuses the following, none of which QEMU or
@@ -31,6 +25,9 @@ sentence beside it.
   `last_compatible_version`; the error for a `version` fault points at byte 20. Its message
   names both. Provisional name.
 - The continuous integration builds the crate for `thumbv7em-none-eabi`, a 32-bit target.
+- A count of bytes puts a quantity word before `_bytes`. The crate-private `entry_bytes` field of
+  `PciRanges` is now `entry_size_bytes`, and the `ranges` decoder's `start_bytes` and `pair_bytes`
+  locals are `start_size_bytes` and `pair_size_bytes`. No public name or value changed.
 
 ## 0.1.0-pre.2
 
