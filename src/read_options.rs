@@ -12,12 +12,12 @@ use crate::MissingCellCounts;
 /// use device_tree_blob::{MissingCellCounts, ReadOptions};
 ///
 /// let options = ReadOptions::default().missing_cell_counts(MissingCellCounts::Inherited);
-/// assert_eq!(options.missing_cell_counts_mode(), MissingCellCounts::Inherited);
+/// assert_ne!(options, ReadOptions::default());
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ReadOptions {
-    missing_cell_counts: MissingCellCounts,
+    pub(crate) missing_cell_counts: MissingCellCounts,
 }
 
 impl ReadOptions {
@@ -29,13 +29,5 @@ impl ReadOptions {
     pub const fn missing_cell_counts(mut self, missing_cell_counts: MissingCellCounts) -> Self {
         self.missing_cell_counts = missing_cell_counts;
         self
-    }
-
-    /// How these options read a node that declares no `#address-cells` or `#size-cells`.
-    #[must_use]
-    #[doc(alias = "#address-cells")]
-    #[doc(alias = "#size-cells")]
-    pub const fn missing_cell_counts_mode(&self) -> MissingCellCounts {
-        self.missing_cell_counts
     }
 }
