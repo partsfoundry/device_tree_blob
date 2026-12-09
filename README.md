@@ -10,8 +10,10 @@ The device tree blob is the machine describing itself, handed over by firmware (
 Interface (UEFI) loader or QEMU). The crate reads it as untrusted input. It checks every offset and bounds every
 walk, and a malformed blob is an `Error`, never a panic. It is `no_std`, has no allocator and no
 dependencies, and reads the flattened format of chapter 5 of the Devicetree Specification
-(release 0.4), versions up to 17. The crate refuses no lower version: a blob older than version 17
-has its structure block end where the strings block begins, as libfdt reads it.
+(release 0.4), version 17. It checks the header at least as strictly as libfdt's `fdt_check_header`
+and dtoolkit do. It refuses a version below 17 or below the blob's own last compatible version. It
+also refuses blocks that start inside the header, sit off their alignment, run out of the
+specification's order or overlap.
 
 ## EXAMPLES
 
@@ -123,8 +125,9 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - One token step is total and advances, so a walk ends.
 - A cell value wider than 64 bits is `BadValue`, and the region decoder never writes past its
   output.
-- The header checks give a tree or an error for any buffer of up to 48 bytes, and the tree lies
-  inside the buffer. An error from them names one of the header's 4-byte fields. The walk that
+- The header checks give a tree or an error for any buffer of up to 64 bytes, and the tree lies
+  inside the buffer. An error from them names one of the header's 4-byte fields. A tree they
+  return has its blocks after the header, aligned, in the specification's order and apart. The walk that
   `from_bytes` adds after them is a loop over the token step; the model checker runs out of memory
   on that walk whole, so the fuzz target runs it instead.
 - An error from the token walk names the offset of the token it refused, never an `FDT_NOP` the
@@ -142,10 +145,11 @@ behavior of each lookup on hand-built blobs, and a fuzz target covers the walker
 
 ```sh
 cargo test
-rustup target add x86_64-unknown-none aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf
+rustup target add x86_64-unknown-none aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf thumbv7em-none-eabi
 cargo build --lib --target x86_64-unknown-none
 cargo build --lib --target aarch64-unknown-none-softfloat
 cargo build --lib --target riscv64imac-unknown-none-elf
+cargo build --lib --target thumbv7em-none-eabi
 ```
 
 ### Running the proofs
@@ -158,16 +162,16 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured on an x86_64 Linux machine with Kani 0.68.0, the run of all thirteen harnesses took about
-12 minutes of wall time and peaked at 7.8 GiB of resident memory; give it 12 GiB. Two harnesses
-take most of that: `a_token_refusal_names_its_token` about 310 seconds and
-`a_token_step_is_total_and_moves_forward` about 240. `decode_regions_stays_inside_its_output`
-takes about 90 seconds, and each of the other ten takes under 10.
+Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fourteen harnesses take
+about 16 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
+Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 seconds and
+`a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
+takes about 90 seconds, and each of the other eleven takes under 15.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
-is the last line, `Complete - 13 successfully verified harnesses, 0 failures, 13 total.`
+is the last line, `Complete - 14 successfully verified harnesses, 0 failures, 14 total.`
 To run one harness, give its full path:
 
 ```sh
@@ -188,15 +192,17 @@ The failing run prints `VERIFICATION:- FAILED` and `cargo kani` exits 1.
 
 ## Using it
 
-The project has not published this crate, and publishing is on hold. No release tag exists yet.
-Depend on it by git, pinned to a commit of this repository's `main` and never to a branch:
+The project has not published this crate to crates.io, and publishing is on hold. Its releases are
+pre-release tags of this repository (`v0.1.0-pre.1` and later; the tags list on GitHub names the
+newest). Depend on it by git, pinned to a tag and never to a branch:
 
 ```toml
 [dependencies]
-device_tree_blob = { git = "https://github.com/partsfoundry/device_tree_blob", rev = "<full commit hash>" }
+device_tree_blob = { git = "https://github.com/partsfoundry/device_tree_blob", tag = "v0.1.0-pre.3" }
 ```
 
-Once a pre-release tag exists, use `tag = "<that tag>"` in place of `rev`.
+`CHANGELOG.md` says what each tag changed. A tag before 0.1.0 may break the interface, and its
+changelog entry says how to move.
 
 ## Fuzzing
 
@@ -211,8 +217,9 @@ weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from
 
 - `from_pointer` reads eight bytes through a raw pointer before it validates anything. That is the
   crate's one `unsafe` function, and the caller must hand it a pointer to a blob.
-- No continuous integration job runs on a 32-bit target. Kani proves the cursor arithmetic for a
-  32-bit `usize`, and the tests pass on `i686-unknown-linux-musl` when run by hand.
+- Continuous integration builds the crate for a 32-bit target, `thumbv7em-none-eabi`, but runs no
+  tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
+  `i686-unknown-linux-musl` when run by hand.
 - The walkers are not proved.
 - `reserved_memory_regions` defaults to 2 and 2 cells where every other lookup defaults to 2
   and 1.
