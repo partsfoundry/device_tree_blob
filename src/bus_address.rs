@@ -315,9 +315,8 @@ impl Node<'_> {
     /// - [`ErrorKind::Untranslatable`] at the root's contents for the root, at an ancestor's begin
     ///   token when it has no `ranges`, or at its `ranges` value when no window holds the region
     ///   or its child or parent addresses are wider than 2 cells.
-    /// - [`ErrorKind::BadValue`] at a `ranges` value whose size cell count is above
-    ///   [`MAXIMUM_CELLS`], or that is not a whole number of entries, or at an entry holding a
-    ///   value wider than 64 bits.
+    /// - [`ErrorKind::BadValue`] at a `ranges` value with over [`MAXIMUM_CELLS`] size cells or
+    ///   not a whole number of entries, or at an entry holding a value wider than 64 bits.
     /// - [`ErrorKind::RegionOverflow`] at an entry whose window ends past 64 bits on either side,
     ///   or at this node when `region` does, even at exactly 2^64 (a span reaching the last byte).
     ///
