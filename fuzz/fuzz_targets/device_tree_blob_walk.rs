@@ -98,7 +98,12 @@ fuzz_target!(|data: &[u8]| {
             match node.translate_to_root(*region) {
                 Ok(translated) => {
                     assert_eq!(translated.size_bytes(), region.size_bytes());
-                    assert!(translated.start().checked_add(translated.size_bytes()).is_some());
+                    assert!(
+                        translated
+                            .start()
+                            .checked_add(translated.size_bytes())
+                            .is_some()
+                    );
                 }
                 Err(error) => {
                     assert!(matches!(

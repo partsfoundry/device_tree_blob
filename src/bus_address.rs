@@ -4,7 +4,7 @@
 //! Devicetree Specification (release 0.4, section 2.3.8) calls a child-bus-address when a `ranges`
 //! maps it. Only the root's address space is the processor's physical one. [`BusAddress`] keeps
 //! the two apart, so a bus address never passes for a physical one without a translation or a
-//! deliberate [`BusAddress::get`].
+//! deliberate [`BusAddress::untranslated`].
 
 use crate::{
     DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Region, Token, cells,
@@ -15,7 +15,7 @@ use crate::{
 ///
 /// Below a bus that translates addresses it is not a physical address, and it has no conversion to
 /// a `u64` that reads as one: [`Node::translate_to_root`] turns a [`BusRegion`] into a [`Region`]
-/// of the root's address space, and [`get`](Self::get) hands the raw value to a caller who knows
+/// of the root's address space, and [`untranslated`](Self::untranslated) hands the raw value to a caller who knows
 /// the bus maps one to one.
 ///
 /// # Examples
@@ -24,7 +24,7 @@ use crate::{
 /// use device_tree_blob::BusAddress;
 ///
 /// let uart = BusAddress::new(0x1000_0000);
-/// assert_eq!(uart.get(), 0x1000_0000);
+/// assert_eq!(uart.untranslated(), 0x1000_0000);
 /// ```
 #[doc(alias = "child-bus-address")]
 #[doc(alias = "bus_addr_t")]
@@ -32,18 +32,18 @@ use crate::{
 pub struct BusAddress(u64);
 
 impl BusAddress {
-    /// The bus address `address`. Nothing is checked.
+    /// The bus address `bus_address`. Nothing is checked.
     ///
     /// # Examples
     ///
     /// ```
     /// use device_tree_blob::BusAddress;
     ///
-    /// assert_eq!(BusAddress::new(0x3f8).get(), 0x3f8);
+    /// assert_eq!(BusAddress::new(0x3f8).untranslated(), 0x3f8);
     /// ```
     #[must_use]
-    pub const fn new(address: u64) -> Self {
-        BusAddress(address)
+    pub const fn new(bus_address: u64) -> Self {
+        BusAddress(bus_address)
     }
 
     /// The raw value, untranslated: the escape hatch for a caller who knows every bus above the
@@ -54,9 +54,9 @@ impl BusAddress {
     /// ```
     /// use device_tree_blob::BusAddress;
     ///
-    /// assert_eq!(BusAddress::new(0x1000).get(), 0x1000);
+    /// assert_eq!(BusAddress::new(0x1000).untranslated(), 0x1000);
     /// ```
-    pub const fn get(self) -> u64 {
+    pub const fn untranslated(self) -> u64 {
         self.0
     }
 }
@@ -121,9 +121,12 @@ impl BusRegion {
 
 /// What a walk to a node learned about the nodes above it, one slot per depth.
 struct Lineage<'a> {
-    /// The cell counts each open node declares (or inherits) for its children.
-    address_cells: [u32; DEPTH_SLOTS],
-    size_cells: [u32; DEPTH_SLOTS],
+    /// The `#address-cells` each open node declares for its children, or the default 2.
+    bus_address_cells: [u32; DEPTH_SLOTS],
+    /// (`bus_size_cells`, the Devicetree Specification's `#size-cells`) The count each open node
+    /// declares for its children's sizes, or the default 1.
+    #[doc(alias = "size cell count")]
+    bus_size_cells: [u32; DEPTH_SLOTS],
     /// Each open node's `ranges` value, when it has one.
     ranges: [Option<&'a [u8]>; DEPTH_SLOTS],
     /// Where each open node's begin token starts.
@@ -134,8 +137,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// Walk to `node` and record what its ancestors declare. The node must lie below the root.
     fn lineage(&self, node: &Node<'_>) -> Result<Lineage<'a>, Error> {
         let mut lineage = Lineage {
-            address_cells: [2; DEPTH_SLOTS],
-            size_cells: [1; DEPTH_SLOTS],
+            bus_address_cells: [2; DEPTH_SLOTS],
+            bus_size_cells: [1; DEPTH_SLOTS],
             ranges: [None; DEPTH_SLOTS],
             begin_at: [0; DEPTH_SLOTS],
         };
@@ -147,8 +150,10 @@ impl<'a> DeviceTreeBlob<'a> {
                     if tokens.at == node.contents_at {
                         return Ok(lineage);
                     }
-                    lineage.address_cells[depth] = lineage.address_cells[depth - 1];
-                    lineage.size_cells[depth] = lineage.size_cells[depth - 1];
+                    // Cell counts are not inherited: a node that declares none gives its children
+                    // the defaults (section 2.3.5).
+                    lineage.bus_address_cells[depth] = 2;
+                    lineage.bus_size_cells[depth] = 1;
                     lineage.ranges[depth] = None;
                     lineage.begin_at[depth] = tokens.token_at;
                 }
@@ -156,8 +161,8 @@ impl<'a> DeviceTreeBlob<'a> {
                     declare_cells(
                         name,
                         value,
-                        &mut lineage.address_cells[depth],
-                        &mut lineage.size_cells[depth],
+                        &mut lineage.bus_address_cells[depth],
+                        &mut lineage.bus_size_cells[depth],
                     );
                     if name.is(b"ranges") {
                         lineage.ranges[depth] = Some(value);
@@ -183,11 +188,12 @@ impl<'a> DeviceTreeBlob<'a> {
     ) -> Result<u64, Error> {
         let value_at = self.offset_of(value);
         let refused = Error::new(ErrorKind::BadValue, value_at);
-        let child_cells = lineage.address_cells[depth];
-        let parent_cells = lineage.address_cells[depth - 1];
-        let size_cells = lineage.size_cells[depth];
-        if child_cells > MAXIMUM_CELLS || parent_cells > MAXIMUM_CELLS || size_cells > MAXIMUM_CELLS
-        {
+        let child_cells = lineage.bus_address_cells[depth];
+        let parent_cells = lineage.bus_address_cells[depth - 1];
+        let size_cells = lineage.bus_size_cells[depth];
+        // A child address above two cells carries more than an offset (a PCI bus's first cell
+        // holds flags), and `cells` would read three cells with a zero top one as a plain address.
+        if child_cells > 2 || parent_cells > MAXIMUM_CELLS || size_cells > MAXIMUM_CELLS {
             return Err(refused);
         }
         // At most 4 + 4 + 4 cells, so neither the sum nor the product can overflow.
@@ -211,8 +217,9 @@ impl<'a> DeviceTreeBlob<'a> {
             else {
                 return Err(at_entry(ErrorKind::RegionOverflow));
             };
-            // The whole span must lie inside one window, as OpenBSD's `fdt_translate_reg` asks.
-            if child <= start && end <= child_end {
+            // The whole span must lie inside one window, as OpenBSD's `fdt_translate_reg` asks, and
+            // start inside it: a zero-size span at the window's one-past-end is not in it.
+            if child <= start && start < child_end && end <= child_end {
                 // `start - child` is below `length`, and `parent + length` fits.
                 return Ok(parent + (start - child));
             }
@@ -222,8 +229,8 @@ impl<'a> DeviceTreeBlob<'a> {
 }
 
 impl Node<'_> {
-    /// The node's own `reg`, decoded with its parent's `#address-cells` and `#size-cells` (or the
-    /// nearest ancestor's that declares them, or 2 and 1), written into `out` as regions of the bus
+    /// The node's own `reg`, decoded with its parent's `#address-cells` and `#size-cells` (2 and 1
+    /// when the parent declares none; neither is inherited), written into `out` as regions of the bus
     /// the node sits on. Returns how many it wrote: zero for the root, or a node with no `reg`.
     ///
     /// A zero-length pair is skipped, as every lookup of the crate skips one.
@@ -265,8 +272,8 @@ impl Node<'_> {
         decode_regions(
             value,
             self.tree.offset_of(value),
-            lineage.address_cells[parent],
-            lineage.size_cells[parent],
+            lineage.bus_address_cells[parent],
+            lineage.bus_size_cells[parent],
             out,
         )
     }
@@ -276,21 +283,22 @@ impl Node<'_> {
     ///
     /// Each ancestor below the root maps its children's addresses to its parent's: an empty
     /// `ranges` one to one, a `ranges` with entries through the first window that holds the whole
-    /// region, as OpenBSD's `fdt_translate_reg` does. An ancestor with no `ranges` is a barrier, as
-    /// the specification and Linux's `of_translate_address` read it, and is refused rather than
-    /// passed through. A child of the root gets its region back unchanged. A Peripheral Component
-    /// Interconnect (PCI) bridge's `ranges`, whose child addresses carry a first cell of flags, is
-    /// refused; read it with [`Node::pci_host_bridge_ranges`].
+    /// region, as OpenBSD's `fdt_translate_reg` does (a zero-size region at a window's one-past-end
+    /// is not held). An ancestor with no `ranges` is a barrier, as the specification and Linux's
+    /// `of_translate_address` read it. A child of the root gets its region back unchanged; the root
+    /// sits on no bus and is refused. A Peripheral Component Interconnect (PCI) bridge's
+    /// `ranges`, whose child addresses carry a cell of flags, is refused: read it with
+    /// [`Node::pci_host_bridge_ranges`].
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::Untranslatable`] at an ancestor's begin token when it has no `ranges`, or at
-    ///   its `ranges` value when no window holds the whole region.
-    /// - [`ErrorKind::BadValue`] at a `ranges` value whose cell counts are above
-    ///   [`MAXIMUM_CELLS`] or that is not a whole number of entries, or at an entry holding a value
-    ///   wider than 64 bits.
+    /// - [`ErrorKind::Untranslatable`] at the root's contents for the root, at an ancestor's begin
+    ///   token when it has no `ranges`, or at its `ranges` value when no window holds the region.
+    /// - [`ErrorKind::BadValue`] at a `ranges` value whose child addresses are above 2 cells, whose
+    ///   other cell counts are above [`MAXIMUM_CELLS`], or that is not a whole number of entries,
+    ///   or at an entry holding a value wider than 64 bits.
     /// - [`ErrorKind::RegionOverflow`] at an entry whose window ends past 64 bits on either side,
-    ///   or at this node when `region` itself does.
+    ///   or at this node when `region` does, even at exactly 2^64 (a span reaching the last byte).
     ///
     /// # Examples
     ///
@@ -304,7 +312,7 @@ impl Node<'_> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
+    /// let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
     /// let mut uart = [BusRegion::default(); 1];
     /// serial.register_regions(&mut uart)?;
     /// assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
@@ -315,12 +323,16 @@ impl Node<'_> {
     #[doc(alias = "fdt_translate_reg")]
     #[doc(alias = "ofw_reg_to_paddr")]
     pub fn translate_to_root(&self, region: BusRegion) -> Result<Region, Error> {
-        let start = region.start.get();
+        // The root sits on no bus, so nothing it could name is a bus address.
+        if self.depth < 2 {
+            return Err(Error::new(ErrorKind::Untranslatable, self.contents_at));
+        }
+        let start = region.start.untranslated();
         let size_bytes = region.size_bytes;
         let end = start
             .checked_add(size_bytes)
             .ok_or(Error::new(ErrorKind::RegionOverflow, self.contents_at))?;
-        if self.depth < 3 {
+        if self.depth == 2 {
             return Ok(Region::new(start, size_bytes));
         }
         let lineage = self.tree.lineage(self)?;

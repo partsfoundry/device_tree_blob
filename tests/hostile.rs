@@ -143,6 +143,8 @@ fn nested(depth: usize) -> Vec<u8> {
     b.prop(b"#size-cells", &2u32.to_be_bytes());
     for _ in 0..depth - 2 {
         b.begin_node(b"bus");
+        b.prop(b"#address-cells", &2u32.to_be_bytes());
+        b.prop(b"#size-cells", &2u32.to_be_bytes());
     }
     b.begin_node(b"intc@8000000");
     b.prop(b"reg", &reg64(0x800_0000, 0x1_0000));
@@ -173,7 +175,7 @@ fn a_node_at_the_deepest_depth_is_found_and_one_deeper_is_refused() {
             Ok(1),
             "a node at depth {depth} is found"
         );
-        assert_eq!(out[0], intc, "and decoded with the root's 2/2 cells");
+        assert_eq!(out[0], intc, "and decoded with its parent's 2/2 cells");
         assert_eq!(
             tree.node_property(b"intc", b"reg"),
             Ok(Some(&reg64(0x800_0000, 0x1_0000)[..]))
@@ -226,7 +228,7 @@ fn region_end_saturates_rather_than_wrapping() {
 // What a mutation run (cargo-mutants) proved this file was not yet checking. Every test below
 // kills named survivors from a baseline run. The recurring finding: the suite parsed only trees
 // with the DEFAULT cell widths (2/2 declared explicitly), so every walker's #address-cells
-// handling, inheritance, and parent-vs-own-cells arithmetic was unexercised, and the header's
+// handling, defaults, and parent-vs-own-cells arithmetic was unexercised, and the header's
 // boundary comparisons had never been met exactly.
 // ================================================================================================
 
@@ -383,13 +385,14 @@ fn memory_with_one_start_cell() {
     );
 }
 
-/// Cell widths flow DOWN the tree and a node's own declaration applies to its CHILDREN, not to
-/// its own `reg`. Three generations pin both rules: the bus inherits the root's 1/1 without
-/// declaring anything (kills the inherit index becoming `depth / 1`), and the device declares
-/// 2/2 for children it does not have, which must NOT apply to its own reg (kills the decode
-/// index becoming `depth` instead of `depth - 1`).
+/// Cell widths are not inherited (Devicetree Specification section 2.3.5), and a node's own
+/// declaration applies to its CHILDREN, not to its own `reg`. Three generations pin both rules:
+/// the bus declares nothing, so its children take the defaults 2 and 1 rather than the root's 1/1,
+/// and the device declares 2/2 for children it does not have, which must NOT apply to its own
+/// reg. Six cells read as two pairs under 2/1; under the root's 1/1 they would be three pairs,
+/// and under the device's own 2/2 they are not a whole number of pairs.
 #[test]
-fn cell_widths_are_inherited_and_a_reg_uses_its_parents() {
+fn cell_widths_are_not_inherited_and_a_reg_uses_its_parents() {
     let mut b = Blob::new();
     b.begin_node(b"");
     b.prop(b"#address-cells", &1u32.to_be_bytes());
@@ -399,10 +402,9 @@ fn cell_widths_are_inherited_and_a_reg_uses_its_parents() {
     b.prop(b"#address-cells", &2u32.to_be_bytes());
     b.prop(b"#size-cells", &2u32.to_be_bytes());
     let mut reg = Vec::new();
-    reg.extend(cell32(0x1000_0000));
-    reg.extend(cell32(0x100));
-    reg.extend(cell32(0x2000_0000));
-    reg.extend(cell32(0x200));
+    for cell in [0x1, 0x1000_0000, 0x100, 0x2, 0x2000_0000, 0x200] {
+        reg.extend(cell32(cell));
+    }
     b.prop(b"reg", &reg);
     b.end_node();
     b.end_node();
@@ -413,12 +415,11 @@ fn cell_widths_are_inherited_and_a_reg_uses_its_parents() {
     let mut out = [BusRegion::default(); 4];
     assert_eq!(dt.node_register_regions(b"dev", &mut out), Ok(2));
     assert_eq!(
-        (out[0].start().get(), out[0].size_bytes()),
-        (0x1000_0000, 0x100)
-    );
-    assert_eq!(
-        (out[1].start().get(), out[1].size_bytes()),
-        (0x2000_0000, 0x200)
+        out[..2],
+        [
+            BusRegion::new(BusAddress::new(0x1_1000_0000), 0x100),
+            BusRegion::new(BusAddress::new(0x2_2000_0000), 0x200),
+        ]
     );
 }
 
@@ -442,10 +443,7 @@ fn a_prefix_finds_its_node_not_the_first_node() {
 
     let mut out = [BusRegion::default(); 2];
     assert_eq!(dt.node_register_regions(b"uart", &mut out), Ok(1));
-    assert_eq!(
-        (out[0].start().get(), out[0].size_bytes()),
-        (0x900_0000, 0x1000)
-    );
+    assert_eq!(out[0], BusRegion::new(BusAddress::new(0x900_0000), 0x1000));
 }
 
 /// A property after its node's first child is refused when the tree is built. The specification
@@ -518,12 +516,12 @@ fn a_declaration_at_the_deepest_depth_has_its_own_slot() {
 
     let mut out = [BusRegion::default(); 1];
     assert_eq!(dt.node_register_regions(b"m", &mut out), Ok(1));
-    assert_eq!((out[0].start().get(), out[0].size_bytes()), (0xAB00, 0x40));
+    assert_eq!(out[0], BusRegion::new(BusAddress::new(0xAB00), 0x40));
 }
 
 /// The compatible walker's own copies of the same rules: the root cannot be a device (its match
 /// guard requires depth >= 2, and `true` there hands back the root's reg), the cell widths
-/// inherit, and a matching child's reg decodes with its parent's widths.
+/// come from the parent, and a matching child's reg decodes with its parent's widths.
 #[test]
 fn compatible_respects_the_root_and_the_cell_widths() {
     let mut b = Blob::new();
@@ -555,10 +553,7 @@ fn compatible_respects_the_root_and_the_cell_widths() {
         dt.node_register_regions_compatible(b"google,goldfish-rtc", &mut out),
         Ok(1)
     );
-    assert_eq!(
-        (out[0].start().get(), out[0].size_bytes()),
-        (0x0010_1000, 0x1000)
-    );
+    assert_eq!(out[0], BusRegion::new(BusAddress::new(0x0010_1000), 0x1000));
 }
 
 /// Property lookup is by name, not position, and the walk has to stride over values whose
@@ -746,7 +741,7 @@ fn boot_arguments_end_where_chosen_closes() {
 
 // The tests above came from the baseline run's survivor list; the ones below close the gaps that
 // list still had after them. Several survivors dodge the earlier tests by coincidence of shape
-// (a device that is a direct child of the root never reads the inherited cell slots; a matched
+// (a device that is a direct child of the root never reads a defaulted cell slot; a matched
 // node that is the first child never meets a foreign END_NODE), so each test here names the shape
 // that was still missing.
 
@@ -796,13 +791,13 @@ fn a_roots_reg_is_never_a_named_devices() {
     assert_eq!(dt.node_register_regions(b"absent", &mut out), Ok(0));
 }
 
-/// The compatible walker inherits cell widths through a silent intermediary, the same
-/// three-generation rule `cell_widths_are_inherited...` pins for the name walker; the earlier
-/// compatible test's device sits directly under the root, so the inherited slots were never the
-/// ones read. The size's high cell is nonzero, so a decode with anything but the inherited 1/2
-/// finds no pair at all or reports a size of 1.
+/// The compatible walker does not inherit cell widths through a silent intermediary, the same
+/// three-generation rule `cell_widths_are_not_inherited...` pins for the name walker; the earlier
+/// compatible test's device sits directly under the root, so the defaulted slots were never the
+/// ones read. Under the defaults 2/1 the three cells are one pair; under the root's 1/2 they would
+/// be a different one.
 #[test]
-fn compatible_inherits_cell_widths_through_a_silent_bus() {
+fn compatible_does_not_inherit_cell_widths_through_a_silent_bus() {
     let mut b = Blob::new();
     b.begin_node(b"");
     b.prop(b"#address-cells", &1u32.to_be_bytes());
@@ -827,8 +822,8 @@ fn compatible_inherits_cell_widths_through_a_silent_bus() {
         Ok(1)
     );
     assert_eq!(
-        (out[0].start().get(), out[0].size_bytes()),
-        (0x2000, 0x1_0000_2000)
+        out[0],
+        BusRegion::new(BusAddress::new(0x2000_0000_0001), 0x2000)
     );
 }
 
@@ -1243,11 +1238,10 @@ fn a_tree_of_one_and_a_half_mebibytes_is_not_too_large() {
     ));
 }
 
-/// A `#address-cells` that is not one cell long is ignored, and the width inherited from above
-/// stands. A hand-built tree with many harts once wrote its `/cpus` declaration as two bytes,
+/// A `#address-cells` that is not one cell long is ignored, and the default width of 2 stands. A hand-built tree with many harts once wrote its `/cpus` declaration as two bytes,
 /// and `be32` over those two bytes takes the padding after them as well: a count of 0x20000 cells,
 /// which turns every `reg` below into zero regions. Linux's `of_n_addr_cells` passes over a short
-/// value the same way and takes the parent's. Measuring the dtoolkit crate against this one found
+/// value the same way, though it then takes an ancestor's. Measuring the dtoolkit crate against this one found
 /// it.
 #[test]
 fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
@@ -1259,7 +1253,8 @@ fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
     b.prop(b"#address-cells", &[0, 2]);
     b.begin_node(b"dev@1000");
     b.prop(b"compatible", b"example,dev\0");
-    let mut reg = cell32(0x1000);
+    let mut reg = cell32(0);
+    reg.extend(cell32(0x1000));
     reg.extend(cell32(0x10));
     b.prop(b"reg", &reg);
     b.end_node();
@@ -1277,14 +1272,14 @@ fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [BusRegion::default(); 2];
-    let dev = (0x1000, 0x10);
+    let dev = BusRegion::new(BusAddress::new(0x1000), 0x10);
     assert_eq!(dt.node_register_regions(b"dev", &mut out), Ok(1));
-    assert_eq!((out[0].start().get(), out[0].size_bytes()), dev);
+    assert_eq!(out[0], dev);
     assert_eq!(
         dt.node_register_regions_compatible(b"example,dev", &mut out),
         Ok(1)
     );
-    assert_eq!((out[0].start().get(), out[0].size_bytes()), dev);
+    assert_eq!(out[0], dev);
     let mut out = [Region::default(); 2];
     assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
     assert_eq!((out[0].start(), out[0].size_bytes()), (0x2000, 0x20));
@@ -1412,8 +1407,8 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
                 "{case:?}"
             );
             assert_eq!(
-                (bus[0].start().get(), bus[0].size_bytes()),
-                (0x1000, 0x10),
+                bus[0],
+                BusRegion::new(BusAddress::new(0x1000), 0x10),
                 "{case:?}"
             );
             assert_eq!(
@@ -1422,8 +1417,8 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
                 "{case:?}"
             );
             assert_eq!(
-                (bus[0].start().get(), bus[0].size_bytes()),
-                (0x1000, 0x10),
+                bus[0],
+                BusRegion::new(BusAddress::new(0x1000), 0x10),
                 "{case:?}"
             );
             assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1), "{case:?}");
@@ -1459,7 +1454,7 @@ fn node_reg_stops_at_the_first_matching_node_even_without_a_reg() {
 
     // The control: asked for the second node by its own name, it answers.
     assert_eq!(dt.node_register_regions(b"uart@2", &mut out), Ok(1));
-    assert_eq!((out[0].start().get(), out[0].size_bytes()), (0x2000, 0x100));
+    assert_eq!(out[0], BusRegion::new(BusAddress::new(0x2000), 0x100));
 }
 
 /// Only the root's `reserved-memory` child is the reservation list. One nested deeper (here under
@@ -1780,9 +1775,8 @@ fn a_reg_that_does_not_fit_a_region_is_a_bad_value() {
         let (mut out, mut bus) = ([Region::default(); 4], [BusRegion::default(); 4]);
         // A child of the root's `reg` is already in the root's address space.
         let root = |bus: &[BusRegion]| -> Vec<Region> {
-            let start = |region: &BusRegion| region.start().get();
             bus.iter()
-                .map(|r| Region::new(start(r), r.size_bytes()))
+                .map(|r| Region::new(r.start().untranslated(), r.size_bytes()))
                 .collect()
         };
         [

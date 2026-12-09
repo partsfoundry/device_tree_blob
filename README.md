@@ -30,15 +30,13 @@ fn main() -> Result<(), Error> {
     let banks = tree.memory_regions(&mut ram)?;
     assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
 
-    // A register lookup answers in the address space of the bus the node sits on.
-    let mut rtc = [BusRegion::default(); 1];
-    let found = tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut rtc)?;
-    assert_eq!(&rtc[..found], [BusRegion::new(BusAddress::new(0x10_1000), 0x1000)]);
+    // A device found by what it is. Its `reg` is an address on the bus it sits on.
+    let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+    let mut uart = [BusRegion::default(); 1];
+    let found = serial.register_regions(&mut uart)?;
+    assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
 
     // Translated through every `ranges` above it, it is a processor physical address.
-    let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
-    let mut uart = [BusRegion::default(); 1];
-    serial.register_regions(&mut uart)?;
     assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
     Ok(())
 }
@@ -46,7 +44,7 @@ fn main() -> Result<(), Error> {
 
 `include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`node_register_regions_compatible` and `Node::translate_to_root`.
+`find_compatible` and `Node::translate_to_root`.
 
 ## What it reads
 
@@ -59,7 +57,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
-| Any node, by path or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, then `Node::children`, `Node::properties`, `Node::property` |
+| Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
@@ -80,28 +78,30 @@ A few behaviors a stranger may not expect:
   walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
   the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
   `#[non_exhaustive]`, so a match needs a wildcard arm and `..` in each pattern with fields.
-- Cell widths come from the nearest ancestor that declares them, as OpenBSD's
-  `fdt_get_cells` (`sys/dev/ofw/fdt.c` 1.44) reads them. The specification instead
-  applies its default to a parent that declares none, so the two read a tree differently when a
-  parent is silent and an ancestor is not. When no ancestor declares them, the crate uses the
-  specification's default of 2 and 1, where OpenBSD uses 1 and 1. The one exception is
-  `reserved_memory_regions`, which uses 2 and 2 when neither the root nor `/reserved-memory`
-  declares them.
+- A node's `#address-cells` and `#size-cells` apply to its children only, as the specification
+  (section 2.3.5) reads them and FreeBSD's `fdt_addrsize_cells` does: a parent that declares
+  none gives the defaults 2 and 1, and nothing is inherited from further up. OpenBSD's
+  `fdt_get_cells` and Linux's `of_n_addr_cells` instead walk up to the nearest ancestor that
+  declares them, so they read a tree differently when a parent is silent and an ancestor is not.
+  The one exception is `reserved_memory_regions`, which uses 2 and 2 when neither the root nor
+  `/reserved-memory` declares them.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the
   processor's physical one: the memory lookups, `initial_ramdisk` and `Node::translate_to_root`
-  make one. A register lookup makes a `BusRegion`, whose start is a `BusAddress` on the bus the node
-  sits on, which is a physical address only when no bus above it translates. `BusAddress::get`
-  takes the number out for a caller who knows the bus does not translate.
+  make one. A register lookup makes a `BusRegion`, whose start is a `BusAddress` on the bus the
+  node sits on, which is a physical address only when no bus above it translates.
+  `BusAddress::untranslated` takes the number out for a caller who knows the bus does not
+  translate.
 - `Node::translate_to_root` follows every `ranges` from the node's parent up to the root. An empty
   `ranges` maps one to one; otherwise the first window that holds the whole region maps it, as
   OpenBSD's `fdt_translate_reg` (`sys/dev/ofw/fdt.c`) checks. A bus with no `ranges` is a
   translation barrier, as the specification and Linux's `of_translate_address` read it, and the
-  region is refused with `ErrorKind::Untranslatable`. OpenBSD and FreeBSD's `ofw_reg_to_paddr`
+  crate refuses the region with `ErrorKind::Untranslatable`, as it refuses the root, which sits on
+  no bus. OpenBSD and FreeBSD's `ofw_reg_to_paddr`
   pass such a bus through unchanged; this crate refuses, since a later release can relax the rule
-  but not tighten it. A `ranges` whose child addresses do not fit 64 bits, as a PCI host bridge's
-  do not, is `ErrorKind::BadValue`.
+  but not tighten it. A `ranges` whose child addresses are wider than 2 cells, as a PCI host
+  bridge's are, is `ErrorKind::BadValue`.
 - `Node::pci_host_bridge_ranges` reads a PCI host bridge's `ranges` as the PCI bus binding to the
   Institute of Electrical and Electronics Engineers (IEEE) standard 1275 lays it out. The cell
   counts come from the tree: the bridge's own `#address-cells`, which must be 3, and
@@ -245,8 +245,9 @@ weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from
   and 1.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
-- `node_register_regions` and `node_register_regions_compatible` hand out bus regions without the
-  node they came from, so translating one needs the node again, from `find_node` or `nodes`.
+- `node_register_regions_compatible` answers the first matching node to close, so of a matching
+  node and a matching descendant it answers the descendant, where `find_compatible` answers the
+  node.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
   first cell of flags, and does not read `dma-ranges`.
 

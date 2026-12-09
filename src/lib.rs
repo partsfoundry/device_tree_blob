@@ -30,12 +30,11 @@
 //!
 //! // A device found by what it is, whatever this machine calls its node. Its `reg` is an address
 //! // on the bus it sits on, translated to a physical one through every `ranges` above it.
+//! let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
 //! let mut uart = [BusRegion::default(); 1];
-//! let found = tree.node_register_regions_compatible(b"ns16550a", &mut uart)?;
+//! let found = serial.register_regions(&mut uart)?;
 //! assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
-//! let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
 //! assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
-//! assert_eq!(serial.property(b"compatible"), Some(&b"ns16550a\0"[..]));
 //! # Ok::<(), device_tree_blob::Error>(())
 //! ```
 
@@ -110,11 +109,11 @@ impl Region {
     }
 }
 
-mod address;
+mod bus_address;
 mod error;
 
-use address::FromPair;
-pub use address::{BusAddress, BusRegion};
+use bus_address::FromPair;
+pub use bus_address::{BusAddress, BusRegion};
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
 
@@ -689,13 +688,12 @@ impl<'a> DeviceTreeBlob<'a> {
     /// Specification's section 2.2.1 lets a node be named and as libfdt's `fdt_subnode_offset`
     /// matches one. An empty `node` names no node.
     ///
-    /// Decodes with the `#address-cells`/`#size-cells` of the node's **parent**, carried down a
-    /// per-depth stack, so a device nested under `/soc` reads as well as one under the root. Each
-    /// region is a [`BusRegion`], on the bus the node sits on. A generic interrupt controller (GIC)
-    /// decodes to two regions, distributor first, as its binding orders them. Matching a name
-    /// rather than `compatible` is a simplification; [`node_register_regions_compatible`](Self::node_register_regions_compatible)
-    /// is the correct lookup. The first match is the answer: one with no `reg` yields zero regions, and
-    /// a later match's `reg` is never read in its place.
+    /// Decodes with the `#address-cells`/`#size-cells` of the node's **parent**, so a device under
+    /// `/soc` reads as well as one under the root. Each region is a [`BusRegion`], on the node's
+    /// bus; to translate it, take the node from [`find_compatible`](Self::find_compatible) and use
+    /// [`Node::register_regions`] and [`Node::translate_to_root`]. A generic interrupt controller
+    /// (GIC) decodes to two regions, distributor first, as its binding orders them. The first match
+    /// is the answer: one with no `reg` yields zero regions, never a later match's `reg`.
     ///
     /// # Errors
     ///
@@ -738,10 +736,10 @@ impl<'a> DeviceTreeBlob<'a> {
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { name } => {
-                    // A node inherits its parent's cell counts until it declares its own (its
-                    // properties come before its children).
-                    bus_address_cells[depth] = bus_address_cells[depth - 1];
-                    bus_size_cells[depth] = bus_size_cells[depth - 1];
+                    // A node that declares no cell counts gives its children the defaults; they
+                    // are not inherited (section 2.3.5). Its properties come before its children.
+                    bus_address_cells[depth] = 2;
+                    bus_size_cells[depth] = 1;
                     if depth >= 2 && target_at.is_none() && names_node(node, name) {
                         target_at = Some(depth);
                     }
@@ -787,8 +785,9 @@ impl<'a> DeviceTreeBlob<'a> {
     /// `reg` in the same node, so each open node's `reg` is remembered on a per-depth stack and
     /// decoded when the matched node closes; a matched parent is still answered after its
     /// children close. Returns zero regions for a match with no `reg`. Each region is a
-    /// [`BusRegion`], an address on the bus the node sits on with no `ranges` applied;
-    /// [`Node::translate_to_root`] makes it physical.
+    /// [`BusRegion`], an address on the bus the node sits on with no `ranges` applied; to make it
+    /// physical, take the node from [`find_compatible`](Self::find_compatible) and call
+    /// [`Node::register_regions`] and [`Node::translate_to_root`] on it.
     ///
     /// # Examples
     ///
@@ -831,8 +830,8 @@ impl<'a> DeviceTreeBlob<'a> {
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { .. } => {
-                    bus_address_cells[depth] = bus_address_cells[depth - 1];
-                    bus_size_cells[depth] = bus_size_cells[depth - 1];
+                    bus_address_cells[depth] = 2;
+                    bus_size_cells[depth] = 1;
                     register_values[depth] = None;
                     matched[depth] = false;
                 }
@@ -1811,7 +1810,7 @@ impl<'a> Tokens<'a> {
 }
 
 /// Record a `#address-cells` or `#size-cells` declaration into the counts the node declares for
-/// its children. A declaration that is not exactly one cell is ignored, so the inherited width
+/// its children. A declaration that is not exactly one cell is ignored, so the default width
 /// stands: a shorter value read as a cell would take the padding and the next token as the count.
 fn declare_cells(
     name: PropertyName<'_>,
