@@ -10,7 +10,9 @@
 
 #![no_main]
 
-use device_tree_blob::{BusRegion, CellCounts, DeviceTreeBlob, Error, ErrorKind, Region};
+use device_tree_blob::{
+    BusRegion, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, ReadOptions, Region,
+};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -94,11 +96,14 @@ fuzz_target!(|data: &[u8]| {
     // translation reports, inside the blob, and a region that translates still ends within 64
     // bits.
     for mode in [
-        CellCounts::Strict,
-        CellCounts::Inherit,
-        CellCounts::Specification,
+        MissingCellCounts::Strict,
+        MissingCellCounts::Inherited,
+        MissingCellCounts::SpecificationDefaults,
     ] {
-        let Ok(tree) = DeviceTreeBlob::from_bytes_with(data, mode) else {
+        let Ok(tree) = DeviceTreeBlob::from_bytes_with_options(
+            data,
+            ReadOptions::default().missing_cell_counts(mode),
+        ) else {
             unreachable!("the mode is not read while the tree is checked");
         };
         let _ = tree.memory_regions(&mut out);

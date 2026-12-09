@@ -1,9 +1,10 @@
 //! How a node that declares no `#address-cells` or `#size-cells` is read under each
-//! [`CellCounts`] mode, on trees built by hand: the strict default refuses where the
+//! [`MissingCellCounts`] mode, on trees built by hand: the strict default refuses where the
 //! specification's defaults and inheritance disagree, and every mode reads a tree where they agree.
 
 use device_tree_blob::{
-    BusAddress, BusRegion, CellCounts, DeviceTreeBlob, Error, ErrorKind, Node, Region,
+    BusAddress, BusRegion, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, Node, ReadOptions,
+    Region,
 };
 
 /// A flattened tree assembled token by token: the header, an empty reservation block, the
@@ -114,13 +115,13 @@ fn a_silent_bus_reads_the_defaults_its_ancestor_agrees_with() {
     }
 }
 
-const MODES: [CellCounts; 3] = [
-    CellCounts::Strict,
-    CellCounts::Inherit,
-    CellCounts::Specification,
+const MODES: [MissingCellCounts; 3] = [
+    MissingCellCounts::Strict,
+    MissingCellCounts::Inherited,
+    MissingCellCounts::SpecificationDefaults,
 ];
 
-fn agreeing_silent_bus(mode: CellCounts) {
+fn agreeing_silent_bus(mode: MissingCellCounts) {
     let mut b = Blob::default();
     b.begin("")
         .cells("#address-cells", &[2])
@@ -131,7 +132,11 @@ fn agreeing_silent_bus(mode: CellCounts) {
         .cells("reg", &[0, 0x1100, 0x100, 0, 0x1800, 0x80]);
     b.end().end().end();
     let blob = b.finish();
-    let tree = DeviceTreeBlob::from_bytes_with(&blob, mode).unwrap();
+    let tree = DeviceTreeBlob::from_bytes_with_options(
+        &blob,
+        ReadOptions::default().missing_cell_counts(mode),
+    )
+    .unwrap();
     let device = tree.find_node(b"/bus/device").unwrap();
     let mut out = [BusRegion::default(); 3];
     assert_eq!(device.register_regions(&mut out), Ok(2));
@@ -185,7 +190,11 @@ fn a_silent_bus_under_other_counts_is_refused_and_its_siblings_still_read() {
     // Under the root's two and two, not a whole number of pairs; under the defaults, two.
     let root_two_two = silent_bus([2, 2], &[0, 0x1100, 0x100, 0, 0x1800, 0x80]);
     let read = |blob: &[u8], mode| {
-        let tree = DeviceTreeBlob::from_bytes_with(blob, mode).unwrap();
+        let tree = DeviceTreeBlob::from_bytes_with_options(
+            blob,
+            ReadOptions::default().missing_cell_counts(mode),
+        )
+        .unwrap();
         let mut out = [BusRegion::default(); 3];
         let device = tree.find_node(b"/bus/device").unwrap();
         device
@@ -198,7 +207,7 @@ fn a_silent_bus_under_other_counts_is_refused_and_its_siblings_still_read() {
         BusRegion::new(BusAddress::new(0x1800), 0x80),
     ];
     assert_eq!(
-        read(&root_one_one, CellCounts::Inherit),
+        read(&root_one_one, MissingCellCounts::Inherited),
         // The middle pair, 0x100 and 0, is empty and skipped.
         Ok(vec![
             BusRegion::new(BusAddress::new(0), 0x1100),
@@ -206,11 +215,14 @@ fn a_silent_bus_under_other_counts_is_refused_and_its_siblings_still_read() {
         ])
     );
     assert_eq!(
-        read(&root_two_two, CellCounts::Inherit),
+        read(&root_two_two, MissingCellCounts::Inherited),
         Err(ErrorKind::BadValue)
     );
     for blob in [&root_one_one, &root_two_two] {
-        assert_eq!(read(blob, CellCounts::Specification), Ok(defaults.clone()));
+        assert_eq!(
+            read(blob, MissingCellCounts::SpecificationDefaults),
+            Ok(defaults.clone())
+        );
     }
 
     for blob in [root_one_one, root_two_two] {
@@ -272,9 +284,11 @@ fn a_silent_bus_above_a_declaring_bridge_stops_translation() {
     );
 }
 
-/// A path on which no node declares a count is refused: the specification reads two and one,
-/// Linux one and one. The root's own children are read with the root's counts, so a root that
-/// declares neither, or only one, refuses them at its begin token.
+/// A path on which no node declares an address count is refused: the specification reads two,
+/// Linux one. The root's own children are read with the root's counts, so a root that declares
+/// no address count refuses them at its begin token. A size count no node declares is read as 1,
+/// where the specification and Linux agree, so a root that declares only its address count
+/// refuses nothing.
 #[test]
 fn a_root_that_declares_no_counts_refuses_its_children() {
     for root in [&[][..], &[("#address-cells", 2)], &[("#size-cells", 1)]] {
@@ -290,9 +304,9 @@ fn a_root_that_declares_no_counts_refuses_its_children() {
         // The specification reads two pairs whatever the root says; inheritance reads the root's
         // count where it declares one and Linux's one and one where it does not.
         for (mode, pairs) in [
-            (CellCounts::Specification, 2),
+            (MissingCellCounts::SpecificationDefaults, 2),
             (
-                CellCounts::Inherit,
+                MissingCellCounts::Inherited,
                 if root.len() == 1 && root[0].0 == "#address-cells" {
                     2
                 } else {
@@ -300,7 +314,11 @@ fn a_root_that_declares_no_counts_refuses_its_children() {
                 },
             ),
         ] {
-            let tree = DeviceTreeBlob::from_bytes_with(&blob, mode).unwrap();
+            let tree = DeviceTreeBlob::from_bytes_with_options(
+                &blob,
+                ReadOptions::default().missing_cell_counts(mode),
+            )
+            .unwrap();
             let device = tree.find_node(b"/device").unwrap();
             let mut out = [BusRegion::default(); 3];
             assert_eq!(
@@ -310,6 +328,14 @@ fn a_root_that_declares_no_counts_refuses_its_children() {
             );
         }
         let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+        // Where the root declares the address count, the size count that no node declares is the
+        // 1 the specification and Linux agree on, so only the address count can be refused.
+        if root == [("#address-cells", 2)] {
+            let device = tree.find_node(b"/device").unwrap();
+            let mut out = [BusRegion::default(); 3];
+            assert_eq!(device.register_regions(&mut out), Ok(2), "{root:?}");
+            continue;
+        }
         // The structure block starts where the header says, with the root's begin token.
         let root_at = u32::from_be_bytes(blob[8..12].try_into().unwrap()) as usize;
         let ambiguous = (ErrorKind::AmbiguousCellCounts, root_at);
@@ -332,10 +358,14 @@ fn a_root_that_declares_no_counts_refuses_its_children() {
 /// A tree read under each mode: the regions `read` finds, or the kind of its refusal.
 fn under<T>(
     blob: &[u8],
-    mode: CellCounts,
+    mode: MissingCellCounts,
     read: impl FnOnce(&DeviceTreeBlob<'_>) -> Result<Vec<T>, Error>,
 ) -> Result<Vec<T>, ErrorKind> {
-    let tree = DeviceTreeBlob::from_bytes_with(blob, mode).unwrap();
+    let tree = DeviceTreeBlob::from_bytes_with_options(
+        blob,
+        ReadOptions::default().missing_cell_counts(mode),
+    )
+    .unwrap();
     read(&tree).map_err(|error| error.kind())
 }
 
@@ -373,14 +403,18 @@ fn a_silent_bus_is_read_as_each_mode_says_and_a_reg_uses_its_parents() {
         (ErrorKind::AmbiguousCellCounts, begin_token_of(&blob, "bus"))
     );
     assert_eq!(
-        under(&blob, CellCounts::Specification, named(b"dev")),
+        under(
+            &blob,
+            MissingCellCounts::SpecificationDefaults,
+            named(b"dev")
+        ),
         Ok(vec![
             BusRegion::new(BusAddress::new(0x1_1000_0000), 0x100),
             BusRegion::new(BusAddress::new(0x2_2000_0000), 0x200),
         ])
     );
     assert_eq!(
-        under(&blob, CellCounts::Inherit, named(b"dev")),
+        under(&blob, MissingCellCounts::Inherited, named(b"dev")),
         Ok(vec![
             BusRegion::new(BusAddress::new(0x1), 0x1000_0000),
             BusRegion::new(BusAddress::new(0x100), 0x2),
@@ -417,11 +451,11 @@ fn compatible_reads_a_silent_bus_as_each_mode_says() {
     };
 
     assert_eq!(
-        under(&blob, CellCounts::Strict, compatible),
+        under(&blob, MissingCellCounts::Strict, compatible),
         Err(ErrorKind::AmbiguousCellCounts)
     );
     assert_eq!(
-        under(&blob, CellCounts::Inherit, compatible),
+        under(&blob, MissingCellCounts::Inherited, compatible),
         Ok(vec![
             BusRegion::new(BusAddress::new(0x2000), 0x1000),
             BusRegion::new(BusAddress::new(0x3000), 0x1000),
@@ -429,7 +463,7 @@ fn compatible_reads_a_silent_bus_as_each_mode_says() {
         ])
     );
     assert_eq!(
-        under(&blob, CellCounts::Specification, compatible),
+        under(&blob, MissingCellCounts::SpecificationDefaults, compatible),
         Ok(vec![
             BusRegion::new(BusAddress::new(0x1000_0000_0000), 0x3000),
             BusRegion::new(BusAddress::new(0x4000_0000_0000), 0x1000),
@@ -473,11 +507,15 @@ fn reserved_memory_reads_a_silent_node_as_each_mode_says() {
         )
     );
     assert_eq!(
-        under(&disagreeing, CellCounts::Inherit, reserved),
+        under(&disagreeing, MissingCellCounts::Inherited, reserved),
         Ok(firmware.clone())
     );
     assert_eq!(
-        under(&disagreeing, CellCounts::Specification, reserved),
+        under(
+            &disagreeing,
+            MissingCellCounts::SpecificationDefaults,
+            reserved
+        ),
         Err(ErrorKind::BadValue)
     );
 
@@ -525,7 +563,7 @@ fn memory_reads_a_silent_root_as_each_mode_says() {
         (ErrorKind::AmbiguousCellCounts, structure_at(&silent))
     );
     assert_eq!(
-        under(&silent, CellCounts::Inherit, memory),
+        under(&silent, MissingCellCounts::Inherited, memory),
         Ok(vec![
             Region::new(0, 0x8000_0000),
             Region::new(0x9000_0000, 0x100),
@@ -536,7 +574,7 @@ fn memory_reads_a_silent_root_as_each_mode_says() {
         Region::new(0x9000_0000, 0x100),
     ];
     assert_eq!(
-        under(&silent, CellCounts::Specification, memory),
+        under(&silent, MissingCellCounts::SpecificationDefaults, memory),
         Ok(specification.clone())
     );
 
@@ -545,9 +583,9 @@ fn memory_reads_a_silent_root_as_each_mode_says() {
         let expected = under(
             &silent,
             if declared == (2, 1) {
-                CellCounts::Specification
+                MissingCellCounts::SpecificationDefaults
             } else {
-                CellCounts::Inherit
+                MissingCellCounts::Inherited
             },
             memory,
         );
@@ -564,4 +602,48 @@ fn memory_reads_a_silent_root_as_each_mode_says() {
 /// Where the structure block starts: the root's begin token, from the header's second offset.
 fn structure_at(blob: &[u8]) -> usize {
     u32::from_be_bytes(blob[8..12].try_into().unwrap()) as usize
+}
+
+/// Where no node on the path declares a size count, the specification and Linux both give 1, so
+/// the strict mode reads it, as every mode does, beside an address count that the nearest
+/// declaring ancestor makes agree. An address count no node declares is still refused.
+#[test]
+fn a_size_count_no_node_declares_is_one_in_every_mode() {
+    let mut b = Blob::default();
+    b.begin("").cells("#address-cells", &[2]);
+    b.begin("bus@0")
+        .cells("ranges", &[0, 0x1000, 0, 0x9000_0000, 0x1000]);
+    b.begin("device@1100")
+        .cells("reg", &[0, 0x1100, 0x100, 0, 0x1800, 0x80]);
+    b.end().end().end();
+    let blob = b.finish();
+    for mode in MODES {
+        let tree = DeviceTreeBlob::from_bytes_with_options(
+            &blob,
+            ReadOptions::default().missing_cell_counts(mode),
+        )
+        .unwrap();
+        let device = tree.find_node(b"/bus/device").unwrap();
+        let mut out = [BusRegion::default(); 3];
+        assert_eq!(device.register_regions(&mut out), Ok(2), "{mode:?}");
+        assert_eq!(
+            device.translate_to_root(out[0]),
+            Ok(Region::new(0x9000_0100, 0x100)),
+            "{mode:?}"
+        );
+    }
+
+    // The same tree with no address count declared: the specification's 2 and Linux's 1 differ.
+    let mut b = Blob::default();
+    b.begin("");
+    b.begin("device@1100").cells("reg", &[0, 0x1100, 0x100]);
+    b.end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let device = tree.find_node(b"/device").unwrap();
+    let mut out = [BusRegion::default(); 1];
+    assert_eq!(
+        device.register_regions(&mut out).map_err(|e| e.kind()),
+        Err(ErrorKind::AmbiguousCellCounts)
+    );
 }
