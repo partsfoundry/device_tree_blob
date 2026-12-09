@@ -27,7 +27,7 @@ fn window(range: &PciRange) -> Window {
     (
         range.pci_bus_address_high_cell().bits(),
         range.pci_bus_address(),
-        range.parent_bus_address().get(),
+        range.parent_bus_address().untranslated(),
         range.size_bytes(),
     )
 }
@@ -308,9 +308,10 @@ fn the_parent_bus_address_takes_the_cells_its_bus_declares() {
         decode(&one),
         Ok(vec![(0x0200_0000, 0x4000_0000, 0x5000_0000, 0x1000)])
     );
-    // A silent bus takes the root's count, as every `reg` read in this crate does.
-    let inherited = bridge_tree(1, None, &[3], &[2], &ONE_CELL_ENTRY);
-    assert_eq!(decode(&inherited), decode(&one));
+    // A silent bus gives the default of 2, not the root's 1, as every `reg` read in this crate
+    // does: six cells are not a whole number of seven-cell entries.
+    let defaulted = bridge_tree(1, None, &[3], &[2], &ONE_CELL_ENTRY);
+    assert_eq!(decode(&defaulted), Err((ErrorKind::BadValue, 0)));
     // Under two parent cells an entry is seven cells long, so six cells are refused whole.
     let two = bridge_tree(1, Some(2), &[3], &[2], &ONE_CELL_ENTRY);
     assert_eq!(decode(&two), Err((ErrorKind::BadValue, 0)));

@@ -338,7 +338,7 @@ impl PciRange {
             Some(offset) if offset < self.size_bytes => offset,
             _ => return None,
         };
-        match self.parent_bus_address.get().checked_add(offset) {
+        match self.parent_bus_address.untranslated().checked_add(offset) {
             Some(address) => Some(BusAddress::new(address)),
             None => None,
         }
@@ -468,7 +468,7 @@ impl<'a> Node<'a> {
     /// The bridge must declare its own `#address-cells`, which must be 3, and its own
     /// `#size-cells`, because nothing above it describes its children's PCI addresses. The parent
     /// bus address takes the cells the bridge's parent declares, read as for every `reg` in this
-    /// crate: from the nearest ancestor that declares them, or 2 when none does. Each entry's first
+    /// crate: 2 when the parent declares none, since the count is not inherited. Each entry's first
     /// cell keeps every bit, in a [`PciBusAddressHighCell`].
     ///
     /// # Errors
@@ -527,8 +527,8 @@ impl<'a> Node<'a> {
 }
 
 impl DeviceTreeBlob<'_> {
-    /// The `#address-cells` that applies to `node`'s own addresses: its parent's, or the nearest
-    /// ancestor's that declares one, or 2 when none does.
+    /// The `#address-cells` that applies to `node`'s own addresses: its parent's, or 2 when the
+    /// parent declares none. The count is not inherited from further up.
     fn parent_bus_address_cells(&self, node: &Node<'_>) -> Result<u32, Error> {
         // The count declared by the node open at each depth, as `node_register_regions` keeps it.
         let mut bus_address_cells = [2u32; DEPTH_SLOTS];
@@ -541,7 +541,7 @@ impl DeviceTreeBlob<'_> {
                     if tokens.at == node.contents_at {
                         return Ok(bus_address_cells[depth - 1]);
                     }
-                    bus_address_cells[depth] = bus_address_cells[depth - 1];
+                    bus_address_cells[depth] = 2;
                 }
                 Token::Property { name, value } => crate::declare_cells(
                     name,

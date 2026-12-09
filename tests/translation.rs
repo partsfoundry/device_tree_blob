@@ -228,9 +228,9 @@ fn a_region_no_single_window_holds_is_untranslatable() {
 }
 
 #[test]
-fn a_window_that_wraps_is_refused_at_its_entry() {
+fn a_window_that_ends_at_two_to_the_64_is_refused_at_its_entry() {
     // The bus's window starts 4 KiB below the top of 64 bits on the root's side and is 4 KiB
-    // long, so its parent side ends past 64 bits.
+    // long, so its parent side ends exactly at 2^64, one past what a `u64` holds.
     let mut b = Blob::default();
     b.begin("")
         .cells("#address-cells", &[2])
@@ -261,25 +261,100 @@ fn a_region_that_wraps_is_refused_at_the_node() {
     let blob = two_buses(Some(&[]), Some(&[]));
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let device = device_of(&tree);
-    let region = BusRegion::new(BusAddress::new(u64::MAX), 2);
-    assert_eq!(
-        device
-            .translate_to_root(region)
-            .map_err(|error| error.kind()),
-        Err(ErrorKind::RegionOverflow)
-    );
+    // Past 2^64, and exactly at it: a region that holds the last byte has no end to name.
+    for region in [
+        BusRegion::new(BusAddress::new(u64::MAX), 2),
+        BusRegion::new(BusAddress::new(u64::MAX), 1),
+    ] {
+        assert_eq!(
+            device
+                .translate_to_root(region)
+                .map_err(|error| error.kind()),
+            Err(ErrorKind::RegionOverflow)
+        );
+    }
 }
 
 #[test]
-fn a_child_of_the_root_is_already_in_the_roots_space() {
+fn a_child_of_the_root_is_already_in_the_roots_space_and_the_root_is_on_no_bus() {
     let blob = two_buses(None, None);
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let bus = tree.find_node(b"/bus").unwrap();
     let region = BusRegion::new(BusAddress::new(0x1234), 0x10);
     assert_eq!(bus.translate_to_root(region), Ok(Region::new(0x1234, 0x10)));
+    // The root's contents start after the 56-byte header and reservation block, its begin token
+    // and its empty name padded to four bytes.
     assert_eq!(
-        tree.root().translate_to_root(region),
-        Ok(Region::new(0x1234, 0x10))
+        translated(&tree.root(), region),
+        Err((ErrorKind::Untranslatable, 56 + 4 + 4))
+    );
+}
+
+#[test]
+fn a_zero_size_region_at_a_windows_end_is_not_in_that_window() {
+    // The first window is 0x1000..0x1100; the second starts where it ends.
+    let blob = two_buses(
+        Some(&[]),
+        Some(&[0x1000, 0x8000, 0x100, 0x1100, 0x2_0000, 0x100]),
+    );
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let device = device_of(&tree);
+    let at = |address| BusRegion::new(BusAddress::new(address), 0);
+    assert_eq!(
+        device.translate_to_root(at(0x1000)),
+        Ok(Region::new(0x8000, 0))
+    );
+    assert_eq!(
+        device.translate_to_root(at(0x1100)),
+        Ok(Region::new(0x2_0000, 0))
+    );
+    let ranges = tree
+        .find_node(b"/bus/bridge")
+        .unwrap()
+        .property(b"ranges")
+        .unwrap();
+    assert_eq!(
+        translated(&device, at(0x1200)),
+        Err((ErrorKind::Untranslatable, offset_in(&blob, ranges))),
+        "the second window's one-past-end holds nothing either"
+    );
+}
+
+/// A bus that declares no cell counts gives its children the specification's defaults, 2 and 1,
+/// not its parent's 1 and 1 (section 2.3.5). Its `ranges` is then four cells an entry (two child,
+/// one parent, one size) and its device's six-cell `reg` two pairs; read with the root's counts,
+/// both would be refused as not whole.
+#[test]
+fn a_bus_that_declares_no_cells_gives_its_children_the_defaults() {
+    let mut b = Blob::default();
+    b.begin("")
+        .cells("#address-cells", &[1])
+        .cells("#size-cells", &[1]);
+    b.begin("bus@0")
+        .cells("ranges", &[0, 0x1000, 0x9000_0000, 0x1000]);
+    b.begin("device@1100")
+        .cells("reg", &[0, 0x1100, 0x100, 0, 0x1800, 0x80]);
+    b.end().end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let device = tree.find_node(b"/bus/device").unwrap();
+    let mut out = [BusRegion::default(); 3];
+    assert_eq!(device.register_regions(&mut out), Ok(2));
+    assert_eq!(
+        out[..2],
+        [
+            BusRegion::new(BusAddress::new(0x1100), 0x100),
+            BusRegion::new(BusAddress::new(0x1800), 0x80),
+        ]
+    );
+    assert_eq!(tree.node_register_regions(b"device", &mut out), Ok(2));
+    assert_eq!(
+        device.translate_to_root(out[0]),
+        Ok(Region::new(0x9000_0100, 0x100))
+    );
+    assert_eq!(
+        device.translate_to_root(out[1]),
+        Ok(Region::new(0x9000_0800, 0x80))
     );
 }
 
@@ -301,7 +376,7 @@ fn a_ranges_that_is_not_whole_entries_is_a_bad_value() {
 }
 
 #[test]
-fn a_pci_style_child_address_is_a_bad_value_at_its_entry() {
+fn a_child_bus_address_above_two_cells_is_a_bad_value() {
     let mut b = Blob::default();
     b.begin("")
         .cells("#address-cells", &[2])
@@ -332,10 +407,218 @@ fn a_pci_style_child_address_is_a_bad_value_at_its_entry() {
     );
 }
 
+/// A PCI configuration-space window has a first cell of zero, so its three cells read as one
+/// number would pass for a memory address. The count alone refuses it.
+#[test]
+fn a_pci_configuration_space_window_is_not_read_as_memory() {
+    let mut b = Blob::default();
+    b.begin("")
+        .cells("#address-cells", &[2])
+        .cells("#size-cells", &[2]);
+    b.begin("pci@0")
+        .cells("#address-cells", &[3])
+        .cells("#size-cells", &[2]);
+    b.cells("ranges", &[0, 0, 0, 0, 0x3000_0000, 0, 0x1000_0000]);
+    b.begin("device@0").cells("reg", &[0, 0, 0x100, 0, 0x10]);
+    b.end().end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let device = tree.find_node(b"/pci/device").unwrap();
+    let ranges = tree
+        .find_node(b"/pci")
+        .unwrap()
+        .property(b"ranges")
+        .unwrap();
+    let region = register_region(&device);
+    assert_eq!(
+        translated(&device, region),
+        Err((ErrorKind::BadValue, offset_in(&blob, ranges)))
+    );
+}
+
 #[test]
 fn a_bus_region_end_saturates() {
     let region = BusRegion::new(BusAddress::new(u64::MAX - 1), 4);
     assert_eq!(region.end(), BusAddress::new(u64::MAX));
-    assert_eq!(BusAddress::new(7).get(), 7);
+    assert_eq!(BusAddress::new(7).untranslated(), 7);
     assert!(BusAddress::new(1) < BusAddress::new(2));
+}
+
+/// A property whose value is the given bytes, for a `compatible` list.
+fn with_bytes(b: &mut Blob, name: &str, value: &[u8]) {
+    let name_at = b.strings.len() as u32;
+    b.strings.extend_from_slice(name.as_bytes());
+    b.strings.push(0);
+    b.word(3).word(value.len() as u32).word(name_at);
+    b.structure.extend_from_slice(value);
+    b.pad();
+}
+
+/// `find_compatible` answers in the order of `nodes`, the root included, and `compatible_nodes`
+/// yields every match in that order.
+#[test]
+fn a_node_is_found_by_any_entry_of_its_compatible_list() {
+    let mut b = Blob::default();
+    b.begin("")
+        .cells("#address-cells", &[1])
+        .cells("#size-cells", &[1])
+        .cells("reg", &[0, 0x1000]);
+    with_bytes(&mut b, "compatible", b"example,machine\0");
+    b.begin("bus@100").cells("reg", &[0x100, 0x10]);
+    with_bytes(&mut b, "compatible", b"example,bus\0example,dev\0");
+    b.cells("#address-cells", &[1]).cells("#size-cells", &[1]);
+    b.begin("dev@200").cells("reg", &[0x200, 0x20]);
+    with_bytes(&mut b, "compatible", b"example,dev\0");
+    b.end().end();
+    b.begin("other@300");
+    with_bytes(&mut b, "compatible", b"example,dev-other\0");
+    b.end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let name = |node: Option<Node<'_>>| node.map(|node| node.name().to_vec());
+
+    assert_eq!(name(tree.find_compatible(b"example,machine")), Some(vec![]));
+    assert_eq!(
+        name(tree.find_compatible(b"example,dev")),
+        Some(b"bus@100".to_vec()),
+        "a parent comes before its child, and its second entry counts"
+    );
+    assert_eq!(
+        tree.compatible_nodes(b"example,dev")
+            .map(|node| node.name())
+            .collect::<Vec<_>>(),
+        [&b"bus@100"[..], b"dev@200"]
+    );
+    for absent in [&b"example"[..], b"", b"example,dev-"] {
+        assert!(tree.find_compatible(absent).is_none(), "{absent:?}");
+    }
+    let mut out = [BusRegion::default(); 1];
+    assert_eq!(
+        tree.root().register_regions(&mut out),
+        Ok(0),
+        "the root's own reg has no bus to be read on"
+    );
+    let found = tree.find_compatible(b"example,dev").unwrap();
+    assert_eq!(found.register_regions(&mut out), Ok(1));
+    assert_eq!(out[0], BusRegion::new(BusAddress::new(0x100), 0x10));
+    assert_eq!(
+        tree.node_register_regions_compatible(b"example,dev", &mut out),
+        Ok(1)
+    );
+    assert_eq!(
+        out[0],
+        BusRegion::new(BusAddress::new(0x200), 0x20),
+        "the register walker answers the first match to close, the child (a BUGS entry)"
+    );
+}
+
+/// The span's end is carried up with its start: a window above that holds where the span starts
+/// but not where it ends does not hold it, and one that ends exactly where the span ends does.
+#[test]
+fn the_whole_span_is_carried_through_each_window() {
+    // The bridge maps 0x1000.. to 0x2_1000.., so the device's 0x1100..0x1200 is 0x2_1100..0x2_1200
+    // on the bus, which the bus's window then holds in part or exactly.
+    let bridge: &[u32] = &[0x1000, 0x2_1000, 0x1000];
+    let short = two_buses(Some(&[0x2_0000, 0x9000_0000, 0x1180]), Some(bridge));
+    let tree = DeviceTreeBlob::from_bytes(&short).unwrap();
+    let device = device_of(&tree);
+    let region = register_region(&device);
+    let ranges = tree
+        .find_node(b"/bus")
+        .unwrap()
+        .property(b"ranges")
+        .unwrap();
+    assert_eq!(
+        translated(&device, region),
+        Err((ErrorKind::Untranslatable, offset_in(&short, ranges)))
+    );
+    let exact = two_buses(Some(&[0x2_0000, 0x9000_0000, 0x1200]), Some(bridge));
+    let tree = DeviceTreeBlob::from_bytes(&exact).unwrap();
+    assert_eq!(
+        device_of(&tree).translate_to_root(region),
+        Ok(Region::new(0x9000_1100, 0x100))
+    );
+}
+
+/// A refusal at a later entry names that entry, not the first.
+#[test]
+fn a_refusal_at_a_later_entry_names_that_entry() {
+    let mut b = Blob::default();
+    b.begin("")
+        .cells("#address-cells", &[2])
+        .cells("#size-cells", &[2]);
+    b.begin("bus@0")
+        .cells("#address-cells", &[1])
+        .cells("#size-cells", &[1]);
+    // Child, two parent cells, size: the first window does not hold the device, and the second
+    // ends past 64 bits on the root's side.
+    b.cells(
+        "ranges",
+        &[0, 0, 0x8000, 0x10, 0x20, 0xffff_ffff, 0xffff_fff0, 0x100],
+    );
+    b.begin("device@20").cells("reg", &[0x20, 0x10]);
+    b.end().end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let device = tree.find_node(b"/bus/device").unwrap();
+    let ranges = tree
+        .find_node(b"/bus")
+        .unwrap()
+        .property(b"ranges")
+        .unwrap();
+    let region = register_region(&device);
+    assert_eq!(
+        translated(&device, region),
+        Err((ErrorKind::RegionOverflow, offset_in(&blob, ranges) + 16))
+    );
+}
+
+/// A tree whose root declares `root_cells` address cells, and whose bus declares one child
+/// address cell and `bus_size` size cells, with one window mapping the bus's 0.. to 0x8000..
+fn wide_cells(root_cells: u32, bus_size: u32) -> Vec<u8> {
+    let mut ranges = vec![0];
+    ranges.extend(std::iter::repeat_n(0, root_cells as usize - 1));
+    ranges.push(0x8000);
+    ranges.extend(std::iter::repeat_n(0, bus_size as usize - 1));
+    ranges.push(0x1000);
+    let mut reg = vec![0x100];
+    reg.extend(std::iter::repeat_n(0, bus_size as usize - 1));
+    reg.push(0x10);
+    let mut b = Blob::default();
+    b.begin("")
+        .cells("#address-cells", &[root_cells])
+        .cells("#size-cells", &[1]);
+    b.begin("bus@0")
+        .cells("#address-cells", &[1])
+        .cells("#size-cells", &[bus_size]);
+    b.cells("ranges", &ranges);
+    b.begin("device@100").cells("reg", &reg);
+    b.end().end().end();
+    b.finish()
+}
+
+/// Four parent or size cells are the most a `ranges` may use; five are a bad value.
+#[test]
+fn a_ranges_takes_up_to_four_parent_and_size_cells() {
+    for (root_cells, bus_size) in [(4, 1), (1, 4), (4, 4), (5, 1), (1, 5)] {
+        let blob = wide_cells(root_cells, bus_size);
+        let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+        let device = tree.find_node(b"/bus/device").unwrap();
+        let ranges = tree
+            .find_node(b"/bus")
+            .unwrap()
+            .property(b"ranges")
+            .unwrap();
+        let region = BusRegion::new(BusAddress::new(0x100), 0x10);
+        let answer = if root_cells > 4 || bus_size > 4 {
+            Err((ErrorKind::BadValue, offset_in(&blob, ranges)))
+        } else {
+            Ok(Region::new(0x8100, 0x10))
+        };
+        assert_eq!(
+            translated(&device, region),
+            answer,
+            "{root_cells}/{bus_size}"
+        );
+    }
 }

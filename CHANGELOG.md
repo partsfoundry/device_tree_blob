@@ -8,16 +8,28 @@ sentence beside it.
 - Breaking: a register lookup hands out a `BusRegion` in place of a `Region`. A node's `reg` is an
   address on the bus the node sits on, and a `Region` let it pass silently as a processor physical
   address behind a bus that translates. A `BusRegion` holds its start as a `BusAddress`, which a
-  caller translates or takes out with `BusAddress::get`. To move:
+  caller translates or takes out with `BusAddress::untranslated`. To move:
   - `node_register_regions` and `node_register_regions_compatible` write into `&mut [BusRegion]`.
-    Where no bus above the node translates, `region.start().get()` is the old number; otherwise
-    find the node and call `Node::translate_to_root`.
+    Where no bus above the node translates, `region.start().untranslated()` is the old number.
+    Otherwise find the node with `find_compatible` and call `Node::translate_to_root`.
   - `PciRange::parent_bus_address` and `PciRange::parent_bus_address_of` return a `BusAddress`.
-    Translate it with `Node::translate_to_root` on the bridge, or take it out with `get`.
+    Translate it with `Node::translate_to_root` on the bridge, or take it out with `untranslated`.
+- Breaking: `#address-cells` and `#size-cells` are no longer inherited. A node that declares
+  neither gives its children the defaults 2 and 1, as section 2.3.5 of the specification says
+  and FreeBSD reads them. The crate used to take the nearest ancestor's counts, as OpenBSD and
+  Linux do, and so read a `reg` or a `ranges` under a silent bus differently from the
+  specification. Every register lookup, `Node::translate_to_root` and
+  `Node::pci_host_bridge_ranges` follow the rule.
 - New: `BusAddress`, `BusRegion`, `Node::register_regions` (a node's own `reg`, read with its
   parent's cells) and `Node::translate_to_root`. Translation follows every `ranges` up to the root
   and refuses a bus with no `ranges`, or a region no single window holds, with the new
-  `ErrorKind::Untranslatable`. These names stay provisional until a ratification round.
+  `ErrorKind::Untranslatable`. It also refuses the root, which sits on no bus, and a `ranges`
+  whose child addresses are wider than 2 cells, such as a Peripheral Component Interconnect (PCI)
+  bus's. A window or region that ends at exactly 2^64 is a `RegionOverflow`, and a zero-size
+  region at a window's one-past-end address is not inside that window.
+- New: `DeviceTreeBlob::find_compatible` and `DeviceTreeBlob::compatible_nodes` find a node by an
+  entry of its `compatible` list, so a caller can read and translate that node's own registers.
+- These names stay provisional until a ratification round.
 - `Region` keeps its meaning, an address range in the root's address space: the memory lookups and
   `initial_ramdisk` still return it.
 
