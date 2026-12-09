@@ -53,10 +53,11 @@ impl Error {
     ///
     /// - A fault in the header: the header field at fault. That is 0 for the magic, 4 for a
     ///   `totalsize` the blob does not hold or [`from_pointer`](DeviceTreeBlob::from_pointer)
-    ///   will not believe, 24 for `last_compatible_version`, and the field that places a block
-    ///   (or gives its size) for a block outside the blob.
-    /// - A fault in the memory reservation block: the field of the entry that ran past the blob,
-    ///   or the entry that wraps the address space.
+    ///   will not believe, 24 for a `last_compatible_version` above 17, 20 for a `version` too
+    ///   old, the field that places a block for a block out of place, and the field that places a
+    ///   block (or gives its size) for a block outside the blob.
+    /// - A fault in the memory reservation block: the entry that wraps the address space, or the
+    ///   one that would cross into the structure block.
     /// - A fault in the structure block's tokens, names or nesting: the token. A block that ends
     ///   before its end token reports where the next token would start.
     /// - A value of the wrong shape: the value. A `reg` pair that wraps the address space, or
@@ -112,14 +113,17 @@ pub enum ErrorKind {
         /// The first four bytes, read big-endian.
         found: u32,
     },
-    /// The blob claims a version this parser does not read: its `last_compatible_version` is above 17.
+    /// The blob claims a version this parser does not read: its `last_compatible_version` is above
+    /// 17, or its `version` is below 17 or below its own `last_compatible_version`.
     #[non_exhaustive]
     UnsupportedVersion {
+        /// The header's `version`.
+        version: u32,
         /// The header's `last_compatible_version`.
         last_compatible_version: u32,
     },
-    /// The blob, or one of its blocks, ends before something it must hold: an offset in the header
-    /// points outside the blob, the strings block runs past the blob's end, a property's name
+    /// The blob, or one of its blocks, ends before something it must hold: a block the header
+    /// places runs past the blob's end, the strings block runs past the blob's end, a property's name
     /// offset lies past the strings block, a property's value runs past the structure block, or the
     /// walk reaches the end of the structure block without its end token.
     Truncated,
@@ -162,6 +166,13 @@ pub enum ErrorKind {
     /// where RAM is should be told the firmware's memory map is impossible rather than quietly
     /// work around it.
     RegionOverflow,
+    /// The header places its blocks where the specification forbids (section 5.1): a block starts
+    /// inside the header, the memory reservation block is not on an 8-byte boundary or the
+    /// structure block not on a 4-byte one, or the blocks are not in the order reservation,
+    /// structure, strings, or one overlaps the next. A reservation list whose terminator does not
+    /// end by the start of the structure block overlaps it.
+    #[doc(alias = "FDT_ERR_BADLAYOUT")]
+    BadLayout,
 }
 
 impl core::fmt::Display for ErrorKind {
@@ -171,10 +182,11 @@ impl core::fmt::Display for ErrorKind {
                 write!(formatter, "bad device tree magic {found:#010x}")
             }
             ErrorKind::UnsupportedVersion {
+                version,
                 last_compatible_version,
             } => write!(
                 formatter,
-                "unsupported device tree version {last_compatible_version}"
+                "unsupported device tree version {version} (last compatible version {last_compatible_version})"
             ),
             ErrorKind::Truncated => formatter.write_str("device tree truncated"),
             ErrorKind::BadValue => {
@@ -193,6 +205,7 @@ impl core::fmt::Display for ErrorKind {
             ErrorKind::RegionOverflow => {
                 formatter.write_str("region wraps the 64-bit address space")
             }
+            ErrorKind::BadLayout => formatter.write_str("device tree blocks misplaced"),
         }
     }
 }
@@ -223,6 +236,7 @@ mod tests {
         let all = [
             ErrorKind::BadMagic { found: 0x1234_5678 },
             ErrorKind::UnsupportedVersion {
+                version: 17,
                 last_compatible_version: 18,
             },
             ErrorKind::Truncated,
@@ -235,6 +249,7 @@ mod tests {
                 total_size_bytes: 3 << 20,
             },
             ErrorKind::RegionOverflow,
+            ErrorKind::BadLayout,
         ];
         let shown: Vec<String> = all.iter().map(|kind| kind.to_string()).collect();
         for (index, text) in shown.iter().enumerate() {
@@ -247,10 +262,14 @@ mod tests {
             );
         }
         assert_eq!(shown[0], "bad device tree magic 0x12345678");
-        assert_eq!(shown[1], "unsupported device tree version 18");
+        assert_eq!(
+            shown[1],
+            "unsupported device tree version 17 (last compatible version 18)"
+        );
         assert_eq!(shown[4], "unknown device tree token 0x7");
         assert_eq!(shown[5], "output slice too small");
         assert_eq!(shown[6], "device tree structure is not one tree");
+        assert_eq!(shown[10], "device tree blocks misplaced");
         assert_eq!(
             shown[8],
             "device tree claims 3145728 bytes, above the ceiling"
