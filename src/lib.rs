@@ -366,7 +366,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// ```
     pub fn from_bytes_with_options(bytes: &'a [u8], options: ReadOptions) -> Result<Self, Error> {
         let mut tree = Self::from_header(bytes)?;
-        tree.missing_cell_counts = options.missing_cell_counts_mode();
+        tree.missing_cell_counts = options.missing_cell_counts;
         tree.check_reservations()?;
         (tree.root_name, tree.root_at) = tree.check_structure()?;
         Ok(tree)

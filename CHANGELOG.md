@@ -3,6 +3,15 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.6
+
+- Breaking: `ReadOptions::missing_cell_counts_mode`, the getter, is gone. `ReadOptions` has setters
+  and no getters, as `std::fs::OpenOptions` does; compare two `ReadOptions` with `==`. A getter
+  added later is named `get_missing_cell_counts`, as `std::process::Command`'s are.
+- The names ratified 2026-12-09: `BusAddress`, `BusRegion`, `Node::register_regions`,
+  `Node::translate_to_root`, `DeviceTreeBlob::find_compatible` and the `ReadOptions` setter
+  `missing_cell_counts`.
+
 ## 0.1.0-pre.5
 
 - Breaking: a register lookup hands out a `BusRegion` in place of a `Region`. A node's `reg` is an
@@ -35,8 +44,7 @@ sentence beside it.
   on no bus.
 - The names of the missing-cell-counts mode, ratified 2026-12-09: `MissingCellCounts` with
   `Strict`, `Inherited` and `SpecificationDefaults`; `ReadOptions`; `DeviceTreeBlob::from_bytes_with_options`;
-  and `ErrorKind::AmbiguousCellCounts`, which keeps its name. Provisional names: the
-  `ReadOptions` setter `missing_cell_counts` and its getter `missing_cell_counts_mode`.
+  and `ErrorKind::AmbiguousCellCounts`, which keeps its name.
 - Breaking: `node_register_regions_compatible` is gone. Call
   `tree.find_compatible(entry).map_or(Ok(0), |node| node.register_regions(&mut out))`, then
   `Node::translate_to_root` on the same node for a physical address. One difference: the old

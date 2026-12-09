@@ -1,6 +1,6 @@
 [package]
 name = "device_tree_blob"
-version = "0.1.0-pre.5"
+version = "0.1.0-pre.6"
 edition = "2024"
 rust-version = "1.88"
 description = "A flattened device tree parser: bytes in, memory regions, register regions and property values out, with every offset checked"
