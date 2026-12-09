@@ -10,9 +10,9 @@ use device_tree_blob::{DeviceTreeBlob, ErrorKind, Region};
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
 
-const STRUCTURE_OFFSET_AT: usize = 8;
-const STRINGS_OFFSET_AT: usize = 12;
-const RESERVATIONS_OFFSET_AT: usize = 16;
+const STRUCTURE_OFFSET_FIELD_BYTES: usize = 8;
+const STRINGS_OFFSET_FIELD_BYTES: usize = 12;
+const RESERVATIONS_OFFSET_FIELD_BYTES: usize = 16;
 const VERSION_AT: usize = 20;
 const LAST_COMPATIBLE_VERSION_AT: usize = 24;
 
@@ -37,8 +37,8 @@ fn refused_at(blob: &[u8]) -> Option<(ErrorKind, usize)> {
 
 #[test]
 fn the_fixture_places_its_blocks_as_these_tests_expect() {
-    assert_eq!(word(FIXTURE, RESERVATIONS_OFFSET_AT), 40);
-    assert_eq!(word(FIXTURE, STRUCTURE_OFFSET_AT), 56);
+    assert_eq!(word(FIXTURE, RESERVATIONS_OFFSET_FIELD_BYTES), 40);
+    assert_eq!(word(FIXTURE, STRUCTURE_OFFSET_FIELD_BYTES), 56);
     assert_eq!(word(FIXTURE, VERSION_AT), 17);
     assert_eq!(word(FIXTURE, LAST_COMPATIBLE_VERSION_AT), 16);
     assert!(DeviceTreeBlob::from_bytes(FIXTURE).is_ok());
@@ -52,8 +52,8 @@ fn the_fixture_places_its_blocks_as_these_tests_expect() {
 fn a_reservation_block_inside_the_header_is_refused() {
     for offset in [0, 8, 24, 32] {
         assert_eq!(
-            refused_at(&with(RESERVATIONS_OFFSET_AT, offset)),
-            Some((ErrorKind::BadLayout, RESERVATIONS_OFFSET_AT)),
+            refused_at(&with(RESERVATIONS_OFFSET_FIELD_BYTES, offset)),
+            Some((ErrorKind::BadLayout, RESERVATIONS_OFFSET_FIELD_BYTES)),
             "{offset}"
         );
     }
@@ -64,13 +64,13 @@ fn a_reservation_block_inside_the_header_is_refused() {
 fn a_structure_or_strings_block_inside_the_header_is_refused() {
     for offset in [0, 24, 36] {
         assert_eq!(
-            refused_at(&with(STRUCTURE_OFFSET_AT, offset)),
-            Some((ErrorKind::BadLayout, STRUCTURE_OFFSET_AT)),
+            refused_at(&with(STRUCTURE_OFFSET_FIELD_BYTES, offset)),
+            Some((ErrorKind::BadLayout, STRUCTURE_OFFSET_FIELD_BYTES)),
             "structure at {offset}"
         );
         assert_eq!(
-            refused_at(&with(STRINGS_OFFSET_AT, offset)),
-            Some((ErrorKind::BadLayout, STRINGS_OFFSET_AT)),
+            refused_at(&with(STRINGS_OFFSET_FIELD_BYTES, offset)),
+            Some((ErrorKind::BadLayout, STRINGS_OFFSET_FIELD_BYTES)),
             "strings at {offset}"
         );
     }
@@ -122,8 +122,8 @@ fn a_version_below_17_is_refused_and_a_newer_one_compatible_with_17_is_not() {
 fn an_unaligned_reservation_block_is_refused() {
     for offset in [41, 42, 44, 46] {
         assert_eq!(
-            refused_at(&with(RESERVATIONS_OFFSET_AT, offset)),
-            Some((ErrorKind::BadLayout, RESERVATIONS_OFFSET_AT)),
+            refused_at(&with(RESERVATIONS_OFFSET_FIELD_BYTES, offset)),
+            Some((ErrorKind::BadLayout, RESERVATIONS_OFFSET_FIELD_BYTES)),
             "{offset}"
         );
     }
@@ -135,8 +135,8 @@ fn an_unaligned_reservation_block_is_refused() {
 fn an_unaligned_structure_block_is_refused() {
     for offset in [57, 58, 59] {
         assert_eq!(
-            refused_at(&with(STRUCTURE_OFFSET_AT, offset)),
-            Some((ErrorKind::BadLayout, STRUCTURE_OFFSET_AT)),
+            refused_at(&with(STRUCTURE_OFFSET_FIELD_BYTES, offset)),
+            Some((ErrorKind::BadLayout, STRUCTURE_OFFSET_FIELD_BYTES)),
             "{offset}"
         );
     }
@@ -148,8 +148,8 @@ fn an_unaligned_structure_block_is_refused() {
 fn a_reservation_block_that_reaches_the_structure_block_is_refused() {
     for offset in [48, 56, 64] {
         assert_eq!(
-            refused_at(&with(RESERVATIONS_OFFSET_AT, offset)),
-            Some((ErrorKind::BadLayout, STRUCTURE_OFFSET_AT)),
+            refused_at(&with(RESERVATIONS_OFFSET_FIELD_BYTES, offset)),
+            Some((ErrorKind::BadLayout, STRUCTURE_OFFSET_FIELD_BYTES)),
             "{offset}"
         );
     }
@@ -171,12 +171,12 @@ fn a_reservation_list_that_runs_into_the_structure_block_is_refused() {
 /// accepted.
 #[test]
 fn a_strings_block_that_overlaps_the_structure_block_is_refused() {
-    let structure_end = word(FIXTURE, STRUCTURE_OFFSET_AT) + word(FIXTURE, 36);
-    assert_eq!(word(FIXTURE, STRINGS_OFFSET_AT), structure_end);
+    let structure_end = word(FIXTURE, STRUCTURE_OFFSET_FIELD_BYTES) + word(FIXTURE, 36);
+    assert_eq!(word(FIXTURE, STRINGS_OFFSET_FIELD_BYTES), structure_end);
     for offset in [56, structure_end - 4, structure_end - 1] {
         assert_eq!(
-            refused_at(&with(STRINGS_OFFSET_AT, offset)),
-            Some((ErrorKind::BadLayout, STRINGS_OFFSET_AT)),
+            refused_at(&with(STRINGS_OFFSET_FIELD_BYTES, offset)),
+            Some((ErrorKind::BadLayout, STRINGS_OFFSET_FIELD_BYTES)),
             "{offset}"
         );
     }
