@@ -3,6 +3,24 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.5
+
+- Breaking: a register lookup hands out a `BusRegion` in place of a `Region`. A node's `reg` is an
+  address on the bus the node sits on, and a `Region` let it pass silently as a processor physical
+  address behind a bus that translates. A `BusRegion` holds its start as a `BusAddress`, which a
+  caller translates or takes out with `BusAddress::get`. To move:
+  - `node_register_regions` and `node_register_regions_compatible` write into `&mut [BusRegion]`.
+    Where no bus above the node translates, `region.start().get()` is the old number; otherwise
+    find the node and call `Node::translate_to_root`.
+  - `PciRange::parent_bus_address` and `PciRange::parent_bus_address_of` return a `BusAddress`.
+    Translate it with `Node::translate_to_root` on the bridge, or take it out with `get`.
+- New: `BusAddress`, `BusRegion`, `Node::register_regions` (a node's own `reg`, read with its
+  parent's cells) and `Node::translate_to_root`. Translation follows every `ranges` up to the root
+  and refuses a bus with no `ranges`, or a region no single window holds, with the new
+  `ErrorKind::Untranslatable`. These names stay provisional until a ratification round.
+- `Region` keeps its meaning, an address range in the root's address space: the memory lookups and
+  `initial_ramdisk` still return it.
+
 ## 0.1.0-pre.4
 
 - `from_bytes` checks the header as strictly as libfdt's `fdt_check_header` and dtoolkit 0.5.0
