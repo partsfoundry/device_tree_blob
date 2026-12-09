@@ -5,7 +5,8 @@
 //! beside it says how it was built and carries its license.
 
 use device_tree_blob::{
-    DeviceTreeBlob, Error, ErrorKind, Node, PciAddressSpace, PciBusAddressHighCell, PciRange,
+    BusAddress, DeviceTreeBlob, Error, ErrorKind, Node, PciAddressSpace, PciBusAddressHighCell,
+    PciRange,
 };
 
 const QEMU_RISCV64_VIRT: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
@@ -26,7 +27,7 @@ fn window(range: &PciRange) -> Window {
     (
         range.pci_bus_address_high_cell().bits(),
         range.pci_bus_address(),
-        range.parent_bus_address(),
+        range.parent_bus_address().get(),
         range.size_bytes(),
     )
 }
@@ -471,8 +472,14 @@ fn a_window_translates_the_bus_addresses_inside_it_and_no_others() {
     let [window] = ranges(tree.find_node(b"/bus/pci").unwrap()).unwrap()[..] else {
         panic!("one window");
     };
-    assert_eq!(window.parent_bus_address_of(0x4000_0000), Some(0x5000_0000));
-    assert_eq!(window.parent_bus_address_of(0x4000_0fff), Some(0x5000_0fff));
+    assert_eq!(
+        window.parent_bus_address_of(0x4000_0000),
+        Some(BusAddress::new(0x5000_0000))
+    );
+    assert_eq!(
+        window.parent_bus_address_of(0x4000_0fff),
+        Some(BusAddress::new(0x5000_0fff))
+    );
     assert_eq!(window.parent_bus_address_of(0x4000_1000), None);
     assert_eq!(window.parent_bus_address_of(0x3fff_ffff), None);
     let empty = [ONE_CELL_ENTRY[0], 0, 0x4000_0000, 0x5000_0000, 0, 0];
