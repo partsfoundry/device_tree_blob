@@ -238,7 +238,7 @@ fn the_goldfish_rtc_is_absent_on_aarch64() {
     );
 }
 
-/// **`interrupt-parent` lives on the ROOT of this tree**, one declaration for every device on the
+/// **`interrupt-parent` lives on the root of this tree**, one declaration for every device on the
 /// machine; the pl011 itself does not carry it. So `node_property` honestly answers `None`, and only
 /// the inherited read can decode any `interrupts` on this board at all. The parent it finds is
 /// the generic interrupt controller (GIC), whose `#interrupt-cells = <3>` is what makes the pl011's `<0 1 4>` mean shared peripheral interrupt (SPI) 1.

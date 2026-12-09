@@ -16,7 +16,7 @@
 //! a value that is not a whole number of entries, as the OpenBSD drivers do.
 
 use crate::{
-    BusAddress, DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Token, cells,
+    BusAddress, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, OpenCounts, Token, cells,
 };
 
 // The fields of `phys.hi`, as the binding places them.
@@ -464,9 +464,8 @@ impl<'a> Node<'a> {
     /// An empty `ranges;` is refused: it means an identity mapping, which a PCI child address of
     /// three cells cannot have, and OpenBSD's `pciecam` driver fails to attach on it. The bridge
     /// must declare its own `#address-cells`, which must be 3, and its own `#size-cells`, because
-    /// nothing above it describes its children's PCI addresses. The parent bus address takes the
-    /// cells the bridge's parent declares, 2 when it declares none, as for every `reg`. Each
-    /// entry's first cell keeps every bit, in a [`PciBusAddressHighCell`].
+    /// nothing above it describes its children's PCI addresses; a parent bus address takes the count
+    /// its own `reg` does. Each entry's first cell keeps every bit, in a [`PciBusAddressHighCell`].
     ///
     /// # Errors
     ///
@@ -475,6 +474,7 @@ impl<'a> Node<'a> {
     ///   is missing or outside 1 to [`MAXIMUM_CELLS`], the parent's `#address-cells` is outside
     ///   1 to [`MAXIMUM_CELLS`], or the value is empty or not a whole number of entries. A
     ///   bridge's own count that is not one cell long counts as missing.
+    /// - [`ErrorKind::AmbiguousCellCounts`] at a silent parent the mode refuses, or at the root.
     /// - Each item: [`ErrorKind::BadValue`] at the entry for a first cell whose bits 28 to 26 are
     ///   not zero, or a value wider than 64 bits; [`ErrorKind::RegionOverflow`] at the entry for a
     ///   window whose end does not fit in 64 bits, on either side.
@@ -527,33 +527,26 @@ impl<'a> Node<'a> {
 }
 
 impl DeviceTreeBlob<'_> {
-    /// The `#address-cells` that applies to `node`'s own addresses: its parent's, or 2 when the
-    /// parent declares none. The count is not inherited from further up.
+    /// The `#address-cells` that applies to `node`'s own addresses: its parent's, or, when the
+    /// parent declares none, what the tree's [`CellCounts`](crate::CellCounts) reads.
     fn parent_bus_address_cells(&self, node: &Node<'_>) -> Result<u32, Error> {
-        // The count declared by the node open at each depth, as `node_register_regions` keeps it.
-        let mut bus_address_cells = [2u32; DEPTH_SLOTS];
-        let mut bus_size_cells = [1u32; DEPTH_SLOTS];
+        let mut counts = OpenCounts::new(self.cell_counts);
         let mut tokens = self.tokens();
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { .. } => {
                     // Where a node's contents start names it: no two nodes share one.
                     if tokens.at == node.contents_at {
-                        return Ok(bus_address_cells[depth - 1]);
+                        return counts.bus_address_cells(depth - 1);
                     }
-                    bus_address_cells[depth] = 2;
+                    counts.begin(depth, tokens.token_at);
                 }
-                Token::Property { name, value } => crate::declare_cells(
-                    name,
-                    value,
-                    &mut bus_address_cells[depth],
-                    &mut bus_size_cells[depth],
-                ),
+                Token::Property { name, value } => counts.property(depth, name, value),
                 Token::EndNode => {}
             }
         }
         // Only the root ends the walk here: its contents start after its name, past the token
-        // `tree.root()` records. Its addresses take the default the slot above it holds.
-        Ok(bus_address_cells[0])
+        // `tree.root()` records. It sits on no bus, so no count describes its addresses.
+        Err(Error::new(ErrorKind::AmbiguousCellCounts, node.contents_at))
     }
 }

@@ -78,13 +78,21 @@ A few behaviors a stranger may not expect:
   walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
   the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
   `#[non_exhaustive]`, so a match needs a wildcard arm and `..` in each pattern with fields.
-- A node's `#address-cells` and `#size-cells` apply to its children only, as the specification
-  (section 2.3.5) reads them and FreeBSD's `fdt_addrsize_cells` does: a parent that declares
-  none gives the defaults 2 and 1, and nothing is inherited from further up. OpenBSD's
-  `fdt_get_cells` and Linux's `of_n_addr_cells` instead walk up to the nearest ancestor that
-  declares them, so they read a tree differently when a parent is silent and an ancestor is not.
-  The one exception is `reserved_memory_regions`, which uses 2 and 2 when neither the root nor
-  `/reserved-memory` declares them.
+- A node's `#address-cells` and `#size-cells` apply to its children only. Where a parent
+  declares none, readers disagree, and `DeviceTreeBlob::from_bytes_with` takes a `CellCounts`
+  that says which way to read. `from_bytes` reads `Strict`.
+
+  | `CellCounts` and who reads so | A silent node's children take | Where no node on the path declares |
+  |---|---|---|
+  | `Specification`: the specification (section 2.3.5), FreeBSD, libfdt, the `fdt` crate | 2 and 1 | 2 and 1 |
+  | `Inherit`: Linux's `of_n_addr_cells`, OpenBSD's `fdt_get_cells` | the nearest declaring ancestor's | 1 and 1 |
+  | `Strict`, the default | 2 and 1, when the nearest declaring ancestor agrees | refused |
+
+  Under `Strict` a lookup that would need a disputed count fails with
+  `ErrorKind::AmbiguousCellCounts` at the silent node, and a lookup elsewhere in the tree still
+  answers. A tree whose root declares 2 and 1 reads the same in every mode wherever only the
+  root declares. The memory nodes are read with the root's own counts, 2 and 1 when it declares
+  none, in every mode.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the
@@ -241,8 +249,6 @@ weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
 - The walkers are not proved.
-- `reserved_memory_regions` defaults to 2 and 2 cells where every other lookup defaults to 2
-  and 1.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a

@@ -10,7 +10,7 @@
 
 #![no_main]
 
-use device_tree_blob::{BusRegion, DeviceTreeBlob, Error, ErrorKind, Region};
+use device_tree_blob::{BusRegion, CellCounts, DeviceTreeBlob, Error, ErrorKind, Region};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -89,33 +89,21 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    // Every node's own `reg`, translated through every `ranges` above it. A refusal is one of the
-    // three kinds a translation reports, inside the blob, and a region that translates still ends
-    // within 64 bits.
-    for node in dtb.nodes() {
-        let Ok(found) = node.register_regions(&mut bus) else {
-            continue;
+    // Every node's own `reg`, translated through every `ranges` above it, under each way of
+    // reading a node that declares no cell counts. A refusal is one of the four kinds a
+    // translation reports, inside the blob, and a region that translates still ends within 64
+    // bits.
+    for mode in [
+        CellCounts::Strict,
+        CellCounts::Inherit,
+        CellCounts::Specification,
+    ] {
+        let Ok(tree) = DeviceTreeBlob::from_bytes_with(data, mode) else {
+            unreachable!("the mode is not read while the tree is checked");
         };
-        for region in &bus[..found] {
-            match node.translate_to_root(*region) {
-                Ok(translated) => {
-                    assert_eq!(translated.size_bytes(), region.size_bytes());
-                    assert!(
-                        translated
-                            .start()
-                            .checked_add(translated.size_bytes())
-                            .is_some()
-                    );
-                }
-                Err(error) => {
-                    assert!(matches!(
-                        error.kind(),
-                        ErrorKind::Untranslatable | ErrorKind::BadValue | ErrorKind::RegionOverflow
-                    ));
-                    assert!(error.offset() < data.len());
-                }
-            }
-        }
+        let _ = tree.reserved_memory_regions(&mut out);
+        let _ = tree.node_register_regions(b"a", &mut bus);
+        translate_every_reg(&tree, data, &mut bus);
     }
 
     // Every node read as a PCI host bridge. An accepted walk ends after its last entry or its
@@ -175,3 +163,35 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 });
+
+/// Each node's own `reg` translated to the root, checked as the target's comment says.
+fn translate_every_reg(tree: &DeviceTreeBlob<'_>, data: &[u8], bus: &mut [BusRegion]) {
+    for node in tree.nodes() {
+        let Ok(found) = node.register_regions(bus) else {
+            continue;
+        };
+        for region in &bus[..found] {
+            match node.translate_to_root(*region) {
+                Ok(translated) => {
+                    assert_eq!(translated.size_bytes(), region.size_bytes());
+                    assert!(
+                        translated
+                            .start()
+                            .checked_add(translated.size_bytes())
+                            .is_some()
+                    );
+                }
+                Err(error) => {
+                    assert!(matches!(
+                        error.kind(),
+                        ErrorKind::Untranslatable
+                            | ErrorKind::BadValue
+                            | ErrorKind::RegionOverflow
+                            | ErrorKind::AmbiguousCellCounts
+                    ));
+                    assert!(error.offset() < data.len());
+                }
+            }
+        }
+    }
+}
