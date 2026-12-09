@@ -1875,20 +1875,20 @@ fn decode_regions(
         return Err(Error::new(ErrorKind::BadValue, value_at));
     }
     // At most four cells each, so neither product nor the sum can overflow.
-    let start_bytes = bus_address_cells as usize * 4;
-    let pair_bytes = start_bytes + bus_size_cells as usize * 4;
-    if pair_bytes == 0 {
+    let start_size_bytes = bus_address_cells as usize * 4;
+    let pair_size_bytes = start_size_bytes + bus_size_cells as usize * 4;
+    if pair_size_bytes == 0 {
         return Ok(0);
     }
-    if !value.len().is_multiple_of(pair_bytes) {
+    if !value.len().is_multiple_of(pair_size_bytes) {
         return Err(Error::new(ErrorKind::BadValue, value_at));
     }
 
     let mut n = 0;
-    for (index, pair) in value.chunks_exact(pair_bytes).enumerate() {
+    for (index, pair) in value.chunks_exact(pair_size_bytes).enumerate() {
         // The value lies inside the blob, so no pair's offset wraps.
-        let pair_at = value_at + index * pair_bytes;
-        let (start, size) = pair.split_at(start_bytes);
+        let pair_at = value_at + index * pair_size_bytes;
+        let (start, size) = pair.split_at(start_size_bytes);
         let start = cells(start).at_offset(pair_at)?;
         let size = cells(size).at_offset(pair_at)?;
 
