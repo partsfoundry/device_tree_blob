@@ -113,13 +113,15 @@ impl Region {
 mod bus_address;
 mod cell_counts;
 mod error;
+mod read_options;
 
 use bus_address::FromPair;
 pub use bus_address::{BusAddress, BusRegion};
-pub use cell_counts::CellCounts;
+pub use cell_counts::MissingCellCounts;
 use cell_counts::OpenCounts;
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
+pub use read_options::ReadOptions;
 
 // Structure-block tokens.
 const FDT_BEGIN_NODE: u32 = 0x1;
@@ -206,7 +208,7 @@ pub struct DeviceTreeBlob<'a> {
     root_name: &'a [u8],
     root_at: usize,
     /// How a node that declares no cell counts gives its children theirs.
-    cell_counts: CellCounts,
+    missing_cell_counts: MissingCellCounts,
 }
 
 impl core::fmt::Debug for DeviceTreeBlob<'_> {
@@ -222,7 +224,7 @@ impl core::fmt::Debug for DeviceTreeBlob<'_> {
             .field("strings_offset", &self.strings_offset)
             .field("strings_size", &self.strings.len())
             .field("reservations_offset", &self.reservations_offset)
-            .field("cell_counts", &self.cell_counts)
+            .field("missing_cell_counts", &self.missing_cell_counts)
             .finish()
     }
 }
@@ -335,34 +337,36 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, Error> {
-        Self::from_bytes_with(bytes, CellCounts::Strict)
+        Self::from_bytes_with_options(bytes, ReadOptions::default())
     }
 
-    /// Check and borrow a device tree blob, as [`from_bytes`](Self::from_bytes) does, reading a
-    /// node that declares no `#address-cells` or `#size-cells` as `cell_counts` says. The table on
-    /// [`CellCounts`] shows which systems read a tree which way.
+    /// Check and borrow a device tree blob, as [`from_bytes`](Self::from_bytes) does, reading it
+    /// with `options`: a node that declares no `#address-cells` or `#size-cells` is read as
+    /// [`ReadOptions::missing_cell_counts`] says. The table on [`MissingCellCounts`] shows which
+    /// systems read a tree which way.
     ///
     /// # Errors
     ///
-    /// Those of [`from_bytes`](Self::from_bytes); the mode is used only by later lookups.
+    /// Those of [`from_bytes`](Self::from_bytes); the options are used only by later lookups.
     ///
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::{CellCounts, DeviceTreeBlob};
+    /// use device_tree_blob::{DeviceTreeBlob, MissingCellCounts, ReadOptions};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// // Read silent nodes as Linux does.
-    /// let tree = DeviceTreeBlob::from_bytes_with(blob, CellCounts::Inherit)?;
+    /// let options = ReadOptions::default().missing_cell_counts(MissingCellCounts::Inherited);
+    /// let tree = DeviceTreeBlob::from_bytes_with_options(blob, options)?;
     /// assert_eq!(tree.total_size_bytes(), blob.len());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn from_bytes_with(bytes: &'a [u8], cell_counts: CellCounts) -> Result<Self, Error> {
+    pub fn from_bytes_with_options(bytes: &'a [u8], options: ReadOptions) -> Result<Self, Error> {
         let mut tree = Self::from_header(bytes)?;
-        tree.cell_counts = cell_counts;
+        tree.missing_cell_counts = options.missing_cell_counts_mode();
         tree.check_reservations()?;
         (tree.root_name, tree.root_at) = tree.check_structure()?;
         Ok(tree)
@@ -452,7 +456,7 @@ impl<'a> DeviceTreeBlob<'a> {
             structure: &bytes[..structure_end],
             root_name: &[],
             root_at: structure_start,
-            cell_counts: CellCounts::Strict,
+            missing_cell_counts: MissingCellCounts::Strict,
         })
     }
 
@@ -617,8 +621,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// A memory node is a child of the root that is named `memory` or `memory@<address>`, or that
     /// says `device_type = "memory"`, and that the firmware has not disabled: a `status` other than
     /// `"okay"` (or the older `"ok"`) leaves the node out. Its `reg` is decoded with the root's
-    /// cell counts; where the root declares none, [`CellCounts`] says how to read it. Linux's `linux,usable-memory`, which a kexec loader
-    /// writes to narrow a bank, is not read.
+    /// cell counts; where the root declares none, [`MissingCellCounts`] says how to read it.
+    /// Linux's `linux,usable-memory`, which a kexec loader writes to narrow a bank, is not read.
     ///
     /// Returns how many regions it wrote; refuses a full `out` with [`ErrorKind::BufferTooSmall`] and a
     /// wrapping pair with [`ErrorKind::RegionOverflow`].
@@ -648,12 +652,12 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     /// - [`ErrorKind::AmbiguousCellCounts`] at the root's begin token when the root declares no
-    ///   counts and the mode is [`CellCounts::Strict`].
+    ///   `#address-cells` and the mode is [`MissingCellCounts::Strict`].
     pub fn memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
         // `reg` is a list of (address, size) pairs, but how many 32-bit cells each of those takes
         // is not fixed. It is declared by #address-cells and #size-cells on the PARENT node, which
         // for a memory node is the root; where the root declares none, the mode decides.
-        let mut counts = OpenCounts::new(self.cell_counts);
+        let mut counts = OpenCounts::new(self.missing_cell_counts);
 
         let mut found = 0;
         // What the depth-2 node now open has said so far. `device_type` and `status` may follow
@@ -724,8 +728,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// matches one. An empty `node` names no node.
     ///
     /// Decodes with the node's **parent**'s `#address-cells` and `#size-cells`, or as the tree's
-    /// [`CellCounts`] says where it declares none, so a device under `/soc` reads as well as one
-    /// under the root. Each region is a [`BusRegion`], on the node's bus; to translate it, take the
+    /// [`MissingCellCounts`] says where it declares none, so a device under `/soc` reads as well as
+    /// one under the root. Each region is a [`BusRegion`], on the node's bus; to translate it, take the
     /// node from [`find_compatible`](Self::find_compatible) and use [`Node::register_regions`] and
     /// [`Node::translate_to_root`]. A generic interrupt controller (GIC) decodes to two regions,
     /// distributor first, as its binding orders them. The first match is the answer: one with no
@@ -737,7 +741,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
     /// - [`ErrorKind::BadValue`] for a `reg` not a whole number of pairs, cell counts above
     ///   [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
-    /// - [`ErrorKind::AmbiguousCellCounts`] at the parent's begin token when [`CellCounts`] refuses.
+    /// - [`ErrorKind::AmbiguousCellCounts`] at the parent's begin token when [`MissingCellCounts`] refuses.
     ///
     /// # Examples
     ///
@@ -760,7 +764,7 @@ impl<'a> DeviceTreeBlob<'a> {
         node: &[u8],
         out: &mut [BusRegion],
     ) -> Result<usize, Error> {
-        let mut counts = OpenCounts::new(self.cell_counts);
+        let mut counts = OpenCounts::new(self.missing_cell_counts);
         let mut target_at: Option<usize> = None;
         let mut tokens = self.tokens();
 
@@ -1230,7 +1234,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// [`memory_reservations`](Self::memory_reservations) reads; on RISC-V, `OpenSBI` reserves its physical-memory-protection-guarded
     /// region here, and missing it faults the first write into it. Each depth-3 child's `reg` is
     /// decoded with `/reserved-memory`'s own cell counts; where it declares none, the tree's
-    /// [`CellCounts`] says what applies, as for every `reg`.
+    /// [`MissingCellCounts`] says what applies, as for every `reg`.
     ///
     /// # Errors
     ///
@@ -1239,8 +1243,9 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     /// - [`ErrorKind::AmbiguousCellCounts`] at `/reserved-memory`'s begin token when it declares
-    ///   no count and the tree's [`CellCounts`] mode refuses to choose one: under the default
-    ///   [`CellCounts::Strict`], when the root does not declare 2 and 1.
+    ///   no count and the tree's [`MissingCellCounts`] mode refuses to choose one: under the default
+    ///   [`MissingCellCounts::Strict`], when the root does not declare an `#address-cells` of 2, or
+    ///   declares a `#size-cells` other than 1.
     ///
     /// # Examples
     ///
@@ -1264,7 +1269,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn reserved_memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
-        let mut counts = OpenCounts::new(self.cell_counts);
+        let mut counts = OpenCounts::new(self.missing_cell_counts);
         // Whether the depth-2 node now open is `/reserved-memory`. A child of the root only, as
         // `memory_regions` reads `/memory`: one nested under another node is not the reservation
         // list, and its children would be decoded with the root's cell counts rather than their

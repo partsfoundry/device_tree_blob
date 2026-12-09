@@ -147,7 +147,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// Walk to `node` and record what its ancestors declare. The node must lie below the root.
     fn lineage(&self, node: &Node<'_>) -> Result<Lineage<'a>, Error> {
         let mut lineage = Lineage {
-            counts: OpenCounts::new(self.cell_counts),
+            counts: OpenCounts::new(self.missing_cell_counts),
             ranges: [None; DEPTH_SLOTS],
         };
         let mut tokens = self.tokens();
@@ -231,8 +231,8 @@ impl<'a> DeviceTreeBlob<'a> {
 
 impl Node<'_> {
     /// The node's own `reg`, decoded with its parent's `#address-cells` and `#size-cells` (what the
-    /// tree's [`CellCounts`](crate::CellCounts) says when the parent declares none), written into `out` as regions of the bus
-    /// the node sits on. Returns how many it wrote: zero for the root, or a node with no `reg`.
+    /// tree's [`MissingCellCounts`](crate::MissingCellCounts) says when the parent declares none),
+    /// written into `out` as regions of the bus the node sits on. Returns how many it wrote: zero for the root, or a node with no `reg`.
     ///
     /// A zero-length pair is skipped, as every lookup of the crate skips one.
     ///

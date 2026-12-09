@@ -474,7 +474,9 @@ impl<'a> Node<'a> {
     ///   is missing or outside 1 to [`MAXIMUM_CELLS`], the parent's `#address-cells` is outside
     ///   1 to [`MAXIMUM_CELLS`], or the value is empty or not a whole number of entries. A
     ///   bridge's own count that is not one cell long counts as missing.
-    /// - [`ErrorKind::AmbiguousCellCounts`] at a silent parent the mode refuses, or at the root.
+    /// - [`ErrorKind::AmbiguousCellCounts`] at a silent parent the mode refuses.
+    /// - [`ErrorKind::Untranslatable`] at the root, which sits on no bus, so no parent's count
+    ///   describes its addresses.
     /// - Each item: [`ErrorKind::BadValue`] at the entry for a first cell whose bits 28 to 26 are
     ///   not zero, or a value wider than 64 bits; [`ErrorKind::RegionOverflow`] at the entry for a
     ///   window whose end does not fit in 64 bits, on either side.
@@ -528,9 +530,13 @@ impl<'a> Node<'a> {
 
 impl DeviceTreeBlob<'_> {
     /// The `#address-cells` that applies to `node`'s own addresses: its parent's, or, when the
-    /// parent declares none, what the tree's [`CellCounts`](crate::CellCounts) reads.
+    /// parent declares none, what the tree's [`MissingCellCounts`](crate::MissingCellCounts) reads.
     fn parent_bus_address_cells(&self, node: &Node<'_>) -> Result<u32, Error> {
-        let mut counts = OpenCounts::new(self.cell_counts);
+        // The root sits on no bus, so no count describes its addresses, in any mode.
+        if node.depth == 1 {
+            return Err(Error::new(ErrorKind::Untranslatable, node.contents_at));
+        }
+        let mut counts = OpenCounts::new(self.missing_cell_counts);
         let mut tokens = self.tokens();
         while let Some((depth, token)) = tokens.step()? {
             match token {
@@ -545,8 +551,7 @@ impl DeviceTreeBlob<'_> {
                 Token::EndNode => {}
             }
         }
-        // Only the root ends the walk here: its contents start after its name, past the token
-        // `tree.root()` records. It sits on no bus, so no count describes its addresses.
-        Err(Error::new(ErrorKind::AmbiguousCellCounts, node.contents_at))
+        // A node of this tree is found above; a node of another tree reads as the root does.
+        Err(Error::new(ErrorKind::Untranslatable, node.contents_at))
     }
 }
