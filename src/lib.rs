@@ -781,10 +781,11 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// A match on **any** zero-byte-separated entry counts, as the binding intends: a node that says
     /// `"starfive,jh7110-rtc\0arm,pl031"` claims the real-time clock register layout. The empty piece after the
-    /// final zero byte is not an entry, so an empty `compatible` matches nothing. The property may follow
-    /// `reg` in the same node, so each open node's `reg` is remembered on a per-depth stack and
-    /// decoded when the matched node closes; a matched parent is still answered after its
-    /// children close. Returns zero regions for a match with no `reg`. Each region is a
+    /// final zero byte is not an entry, so an empty `compatible` matches nothing. The first match
+    /// below the root in document order is the answer, as for
+    /// [`find_compatible`](Self::find_compatible) and libfdt's `fdt_node_offset_by_compatible`:
+    /// a matching node comes before its matching descendants. Returns zero regions for a match
+    /// with no `reg`. Each region is a
     /// [`BusRegion`], an address on the bus the node sits on with no `ranges` applied; to make it
     /// physical, take the node from [`find_compatible`](Self::find_compatible) and call
     /// [`Node::register_regions`] and [`Node::translate_to_root`] on it.
@@ -819,65 +820,22 @@ impl<'a> DeviceTreeBlob<'a> {
         compatible: &[u8],
         out: &mut [BusRegion],
     ) -> Result<usize, Error> {
-        let mut bus_address_cells = [2u32; DEPTH_SLOTS];
-        let mut bus_size_cells = [1u32; DEPTH_SLOTS];
-        // Per open node: its `reg` value and where it starts, with the parent's cell counts it
-        // decodes with, and whether its `compatible` named the device being looked for.
-        let mut register_values = [None::<(&'a [u8], u32, u32)>; DEPTH_SLOTS];
-        let mut matched = [false; DEPTH_SLOTS];
-        let mut tokens = self.tokens();
-
-        while let Some((depth, token)) = tokens.step()? {
-            match token {
-                Token::BeginNode { .. } => {
-                    bus_address_cells[depth] = 2;
-                    bus_size_cells[depth] = 1;
-                    register_values[depth] = None;
-                    matched[depth] = false;
-                }
-                Token::EndNode => {
-                    // Depth 1 is the root, which has no `compatible` worth matching and whose `reg`
-                    // would have no parent to decode against.
-                    if depth >= 2 && matched[depth] {
-                        return match register_values[depth] {
-                            Some((value, address, size)) => {
-                                decode_regions(value, self.offset_of(value), address, size, out)
-                            }
-                            // Compatible but no `reg`: the device exists and has no register block
-                            // to name. Zero regions, not an error.
-                            None => Ok(0),
-                        };
-                    }
-                }
-                Token::Property { name, value } => {
-                    declare_cells(
-                        name,
-                        value,
-                        &mut bus_address_cells[depth],
-                        &mut bus_size_cells[depth],
-                    );
-                    if depth >= 2 && name.is(b"reg") {
-                        register_values[depth] = Some((
-                            value,
-                            bus_address_cells[depth - 1],
-                            bus_size_cells[depth - 1],
-                        ));
-                    }
-                    if name.is(b"compatible") {
-                        matched[depth] = lists_entry(value, compatible);
-                    }
-                }
-            }
+        // The root is skipped: its `reg` has no parent bus to be read on.
+        match self
+            .compatible_nodes(compatible)
+            .find(|node| node.depth >= 2)
+        {
+            Some(node) => node.register_regions(out),
+            None => Ok(0),
         }
-        Ok(0)
     }
 
     /// The raw bytes of property `name` on the first node whose `compatible` property lists the
     /// entry `compatible`, searched at any depth. `Ok(None)` when no such node exists, or the node has no
     /// such property.
     ///
-    /// The property twin of [`node_register_regions_compatible`](Self::node_register_regions_compatible), deciding when the
-    /// matched node closes for the same reason. It exists because labels differ between machines:
+    /// It decides when the matched node closes, since `compatible` may follow the property, so it
+    /// answers the first match to close. It exists because labels differ between machines:
     /// the platform-level interrupt controller (PLIC) is `plic@c000000` on QEMU `virt` and `interrupt-controller@c000000` on the JH7110.
     ///
     /// # Errors

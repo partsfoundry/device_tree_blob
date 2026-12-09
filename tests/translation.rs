@@ -507,8 +507,13 @@ fn a_node_is_found_by_any_entry_of_its_compatible_list() {
     );
     assert_eq!(
         out[0],
-        BusRegion::new(BusAddress::new(0x200), 0x20),
-        "the register walker answers the first match to close, the child (a BUGS entry)"
+        BusRegion::new(BusAddress::new(0x100), 0x10),
+        "the register walker answers in document order, the parent, as find_compatible does"
+    );
+    assert_eq!(
+        tree.node_property_compatible(b"example,dev", b"reg"),
+        Ok(Some(&[0, 0, 0x02, 0, 0, 0, 0, 0x20][..])),
+        "the property reads still answer the first match to close, the child (a BUGS entry)"
     );
 }
 
