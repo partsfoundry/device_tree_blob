@@ -88,7 +88,7 @@ A few behaviors a stranger may not expect:
   |---|---|---|
   | `SpecificationDefaults`: the specification, libfdt's `fdt_address_cells`, the `fdt` crate | 2 and 1 | 2 and 1 |
   | FreeBSD | 2 and 1 for `reg` (`fdt_addrsize_cells`); the nearest declaring ancestor's address count for the parent width of `ranges` (`fdt_parent_addr_cells`, `simplebus_fill_ranges`) | 2 and 1 for `reg`; 2 for the parent width in `fdt_parent_addr_cells`, a failure in `simplebus_fill_ranges` |
-  | `Inherited`: Linux's `of_n_addr_cells` | the nearest declaring ancestor's | 1 and 1; 2 and 1 on SPARC |
+  | `Inherited`: Linux's `of_n_addr_cells` | the nearest declaring ancestor's | 1 and 1; 2 and 1 on Scalable Processor Architecture (SPARC) |
   | OpenBSD | the nearest declaring ancestor's | 1 and 1 in `fdt_get_cells`; `EINVAL` in `OF_translate` |
   | NetBSD | 2 and 0, never inherited (`fdtbus_get_addr_cells`, `fdtbus_get_size_cells`) | 2 and 0 |
   | `Strict`, the default | 2 and 1, when the nearest declaring ancestor agrees | 1 for a size count, which the specification and Linux agree on; an address count is refused |
@@ -96,9 +96,9 @@ A few behaviors a stranger may not expect:
   Under `Strict` a lookup that would need a disputed or undeclared address count fails with
   `ErrorKind::AmbiguousCellCounts` at the silent node, and a lookup elsewhere in the tree still
   answers. A tree whose root declares 2 and 1 reads the same in every mode wherever only the
-  root declares. The memory nodes take the root's counts, so a root that declares none gives
-  them 2 and 1 under `SpecificationDefaults` and 1 and 1 under `Inherited`, and `Strict`
-  refuses it; a root that declares only `#address-cells` of 2 reads the same in every mode.
+  root declares. The memory nodes take the root's counts. A root that declares none gives them
+  2 and 1 under `SpecificationDefaults` and 1 and 1 under `Inherited`, and `Strict` refuses it.
+  A root that declares only an `#address-cells` of 2 reads the same in every mode.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the

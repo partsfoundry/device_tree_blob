@@ -18,7 +18,7 @@ sentence beside it.
   `#address-cells` or `#size-cells`, chosen through the new `ReadOptions` and
   `DeviceTreeBlob::from_bytes_with_options`; `from_bytes` reads `MissingCellCounts::Strict`
   (ruled 2026-12-09). The specification (section 2.3.5, which says the properties "shall be
-  explicitly defined"), libfdt and the `fdt` crate give a silent node's children 2 and 1; Linux
+  explicitly defined"), libfdt and the `fdt` crate give a silent node's children 2 and 1. Linux
   and OpenBSD give them the nearest declaring ancestor's counts, and Linux 1 and 1 when none
   declares one. `Strict` reads 2 and 1 only where the nearest declaring ancestor agrees, and a
   size count of 1 where no node on the path declares one, which the specification and Linux agree
