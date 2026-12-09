@@ -1,11 +1,11 @@
 //! The node handle and the walks over nodes, children and properties.
 
-use crate::{DeviceTreeBlob, Token, Tokens};
+use crate::{DeviceTreeBlob, Token, Tokens, lists_entry};
 
 /// One node of the tree: a handle to where it lies in the blob, which reads nothing until asked.
 ///
-/// [`DeviceTreeBlob::root`], [`DeviceTreeBlob::nodes`], [`DeviceTreeBlob::find_node`] and
-/// [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
+/// [`DeviceTreeBlob::root`], [`DeviceTreeBlob::nodes`], [`DeviceTreeBlob::find_node`],
+/// [`DeviceTreeBlob::find_compatible`] and [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
 /// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so none of its methods
 /// fails.
 #[derive(Clone, Copy)]
@@ -16,6 +16,67 @@ pub struct Node<'a> {
     pub(crate) contents_at: usize,
     /// The node's own depth: 1 for the root.
     pub(crate) depth: usize,
+}
+
+impl<'a> DeviceTreeBlob<'a> {
+    /// The first node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists
+    /// the entry `compatible`; `None` when no node does.
+    ///
+    /// A match on any zero-byte-separated entry counts, and the empty piece after the final zero
+    /// byte is not an entry. Pass the entry without a trailing zero byte: `b"ns16550a"`, not
+    /// `b"ns16550a\0"`. The root is searched too, as libfdt's
+    /// `fdt_node_offset_by_compatible` and Linux's `of_find_compatible_node` search it. The node it
+    /// returns reads its own registers with [`Node::register_regions`] and translates them with
+    /// [`Node::translate_to_root`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+    /// assert_eq!(serial.name(), b"serial@10000000");
+    /// assert!(tree.find_compatible(b"ns16550").is_none());
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "fdt_node_offset_by_compatible")]
+    #[doc(alias = "of_find_compatible_node")]
+    #[doc(alias = "fdt_find_compatible")]
+    pub fn find_compatible(&self, compatible: &[u8]) -> Option<Node<'a>> {
+        self.compatible_nodes(compatible).next()
+    }
+
+    /// Every node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists the
+    /// entry `compatible`, matched as [`find_compatible`](Self::find_compatible) matches one, root
+    /// included. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
+    ///
+    /// # Examples
+    ///
+    /// QEMU's riscv64 `virt` machine has eight `virtio,mmio` transports:
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// assert_eq!(tree.compatible_nodes(b"virtio,mmio").count(), 8);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "for_each_compatible_node")]
+    pub fn compatible_nodes<'c>(&self, compatible: &'c [u8]) -> CompatibleNodes<'a, 'c> {
+        CompatibleNodes {
+            nodes: self.nodes(),
+            compatible,
+        }
+    }
 }
 
 impl core::fmt::Debug for Node<'_> {
@@ -309,3 +370,27 @@ impl<'a> Iterator for Properties<'a> {
 }
 
 impl core::iter::FusedIterator for Properties<'_> {}
+
+/// The nodes whose `compatible` property lists one entry, in document order;
+/// [`DeviceTreeBlob::compatible_nodes`].
+#[must_use = "iterators are lazy and do nothing unless consumed"]
+#[derive(Clone, Debug)]
+pub struct CompatibleNodes<'a, 'c> {
+    nodes: Nodes<'a>,
+    /// The entry asked for, without a trailing zero byte.
+    compatible: &'c [u8],
+}
+
+impl<'a> Iterator for CompatibleNodes<'a, '_> {
+    type Item = Node<'a>;
+
+    fn next(&mut self) -> Option<Node<'a>> {
+        let compatible = self.compatible;
+        self.nodes.find(|node| {
+            node.property(b"compatible")
+                .is_some_and(|value| lists_entry(value, compatible))
+        })
+    }
+}
+
+impl core::iter::FusedIterator for CompatibleNodes<'_, '_> {}

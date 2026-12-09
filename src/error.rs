@@ -63,6 +63,8 @@ impl Error {
     /// - A value of the wrong shape: the value. A `reg` pair that wraps the address space, or
     ///   holds a cell value wider than 64 bits, reports the pair, and a `ranges` entry of a
     ///   Peripheral Component Interconnect (PCI) host bridge reports the entry.
+    /// - A bus address with no translation: the ancestor with no `ranges`, or the `ranges` value
+    ///   with no window that holds the region.
     /// - A full output slice: the reservation entry, `reg` pair or node that found no room.
     ///
     /// # Examples
@@ -173,6 +175,24 @@ pub enum ErrorKind {
     /// end by the start of the structure block overlaps it.
     #[doc(alias = "FDT_ERR_BADLAYOUT")]
     BadLayout,
+    /// A bus address cannot be translated to the root's address space: a node between it and the
+    /// root has no `ranges`, a translation barrier, or its `ranges` has no window that holds the
+    /// whole region, or its child or parent addresses are wider than two cells, as a PCI bus's
+    /// are; or the node is the root, which sits on no bus.
+    /// [`Node::translate_to_root`] reports it.
+    Untranslatable,
+    /// A node declares no `#address-cells` or no `#size-cells`, and the two readings of that in
+    /// use disagree on what its children's addresses or sizes take, so its children's `reg` or
+    /// `ranges` cannot be read with confidence. Reported at the node's begin token, only by a tree
+    /// read with [`CellCounts::Strict`](crate::CellCounts::Strict), the default.
+    ///
+    /// The Devicetree Specification (section 2.3.5) gives the node the defaults 2 and 1, as
+    /// FreeBSD, libfdt and the `fdt` crate read it. Linux and OpenBSD take the nearest declaring
+    /// ancestor's count, and Linux falls back to 1 and 1 when none declares one. The strict mode
+    /// reads a default only when the nearest declaring ancestor says the same, and refuses one when
+    /// no node on the path declares the count at all, the root's children included. A PCI bridge
+    /// that is the root is refused with it in every mode: the root sits on no bus.
+    AmbiguousCellCounts,
 }
 
 impl core::fmt::Display for ErrorKind {
@@ -206,6 +226,12 @@ impl core::fmt::Display for ErrorKind {
                 formatter.write_str("region wraps the 64-bit address space")
             }
             ErrorKind::BadLayout => formatter.write_str("device tree blocks misplaced"),
+            ErrorKind::Untranslatable => {
+                formatter.write_str("bus address has no translation to the root")
+            }
+            ErrorKind::AmbiguousCellCounts => {
+                formatter.write_str("cell counts differ between the specification and inheritance")
+            }
         }
     }
 }
@@ -250,6 +276,8 @@ mod tests {
             },
             ErrorKind::RegionOverflow,
             ErrorKind::BadLayout,
+            ErrorKind::Untranslatable,
+            ErrorKind::AmbiguousCellCounts,
         ];
         let shown: Vec<String> = all.iter().map(|kind| kind.to_string()).collect();
         for (index, text) in shown.iter().enumerate() {
@@ -270,6 +298,7 @@ mod tests {
         assert_eq!(shown[5], "output slice too small");
         assert_eq!(shown[6], "device tree structure is not one tree");
         assert_eq!(shown[10], "device tree blocks misplaced");
+        assert_eq!(shown[11], "bus address has no translation to the root");
         assert_eq!(
             shown[8],
             "device tree claims 3145728 bytes, above the ceiling"

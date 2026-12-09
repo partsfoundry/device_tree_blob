@@ -3,6 +3,60 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.5
+
+- Breaking: a register lookup hands out a `BusRegion` in place of a `Region`. A node's `reg` is an
+  address on the bus the node sits on, and a `Region` let it pass silently as a processor physical
+  address behind a bus that translates. A `BusRegion` holds its start as a `BusAddress`, which a
+  caller translates or takes out with `BusAddress::untranslated`. To move:
+  - `node_register_regions` writes into `&mut [BusRegion]`. Where no bus above the node
+    translates, `region.start().untranslated()` is the old number. Otherwise find the node and
+    call `Node::translate_to_root`.
+  - `PciRange::parent_bus_address` and `PciRange::parent_bus_address_of` return a `BusAddress`.
+    Translate it with `Node::translate_to_root` on the bridge, or take it out with `untranslated`.
+- Breaking: the new `CellCounts` mode says how to read a node that declares no `#address-cells`
+  or `#size-cells`, chosen with the new `DeviceTreeBlob::from_bytes_with`; `from_bytes` reads
+  `CellCounts::Strict` (ruled 2026-12-09). The specification (section 2.3.5), FreeBSD, libfdt and
+  the `fdt` crate give a silent node's children 2 and 1; Linux and OpenBSD give them the nearest
+  declaring ancestor's counts, and Linux 1 and 1 when none declares one. `Strict` reads 2 and 1
+  only where the nearest declaring ancestor agrees. Otherwise, or where no node on the path
+  declares a count, the root's children included, it refuses the lookup with the new
+  `ErrorKind::AmbiguousCellCounts` at the silent node. `CellCounts::Inherit` reads as Linux does,
+  and `CellCounts::Specification` as libfdt does. The crate used to inherit. Every register
+  lookup, `Node::translate_to_root`, `Node::pci_host_bridge_ranges`, `memory_regions` and
+  `reserved_memory_regions` follow the mode; `memory_regions` under a silent root no longer
+  reads 2 and 1 in every mode, and `reserved_memory_regions` no longer starts from 2
+  and 2. `pci_host_bridge_ranges` refuses a root that calls itself a Peripheral Component
+  Interconnect (PCI) bridge with `AmbiguousCellCounts` in every mode.
+- Breaking: `node_register_regions_compatible` is gone. Call
+  `tree.find_compatible(entry).map_or(Ok(0), |node| node.register_regions(&mut out))`, then
+  `Node::translate_to_root` on the same node for a physical address. One difference: the old
+  function skipped a matching root, while `find_compatible` returns it, and the root's
+  `register_regions` is zero regions.
+- Breaking: `node_property_compatible` and `parent_property_compatible` answer the first match
+  below the root in document order, as `find_compatible` and libfdt's
+  `fdt_node_offset_by_compatible` do. They used to answer the first match to close, so a matching
+  descendant came before its matching parent. They skip the root; `find_compatible` and
+  `compatible_nodes` search it too.
+- New: `BusAddress`, `BusRegion`, `Node::register_regions` (a node's own `reg`, read with its
+  parent's cells) and `Node::translate_to_root`. Translation follows every `ranges` up to the root
+  and refuses a bus with no `ranges`, or a region no single window holds, with the new
+  `ErrorKind::Untranslatable`. It also refuses the root, which sits on no bus, and a `ranges`
+  whose child or parent addresses are wider than 2 cells, such as a PCI bus's. A window or region that ends at exactly 2^64 is a `RegionOverflow`, and a zero-size
+  region at a window's one-past-end address is not inside that window.
+- New: `DeviceTreeBlob::find_compatible` and `DeviceTreeBlob::compatible_nodes` find a node by an
+  entry of its `compatible` list, so a caller can read and translate that node's own registers.
+  `compatible_nodes` returns a `CompatibleNodes` iterator, as `nodes` returns `Nodes`.
+- `BusAddress` formats with `{:x}` and `{:X}`. `Region::new` is `#[must_use]` and `Region::end`
+  is a `const fn`, as `BusRegion`'s are.
+- The names of this release, ratified 2026-12-09: `BusAddress`, `BusAddress::untranslated`
+  (not `get`, since the value is not yet a root-space address), `BusRegion`,
+  `Node::register_regions`, `Node::translate_to_root`, `ErrorKind::Untranslatable`,
+  `find_compatible`, `compatible_nodes` and `CompatibleNodes`, with
+  `node_register_regions_compatible` removed.
+- `Region` keeps its meaning, an address range in the root's address space: the memory lookups and
+  `initial_ramdisk` still return it.
+
 ## 0.1.0-pre.4
 
 - `from_bytes` checks the header as strictly as libfdt's `fdt_check_header` and dtoolkit 0.5.0

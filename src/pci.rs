@@ -15,7 +15,9 @@
 //! (`sys/dev/fdt`) and FreeBSD's `ofw_pcib_fill_ranges` (`sys/dev/ofw/ofw_pcib.c`) do, and refuses
 //! a value that is not a whole number of entries, as the OpenBSD drivers do.
 
-use crate::{DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Token, cells};
+use crate::{
+    BusAddress, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, OpenCounts, Token, cells,
+};
 
 // The fields of `phys.hi`, as the binding places them.
 const NON_RELOCATABLE_BIT: u32 = 1 << 31;
@@ -251,10 +253,10 @@ impl core::fmt::Debug for PciBusAddressHighCell {
 /// One entry of a PCI host bridge's `ranges`: a window of PCI addresses and where it lies on the
 /// bridge's parent bus.
 ///
-/// The parent bus address is the address as the bridge's parent sees it. The crate does not apply
-/// the parent's own `ranges`, so where the parent translates addresses the caller translates this
-/// one too; where the parent is the processor's own bus, as on QEMU's `virt` machines and the
-/// JH7110, it is the processor's physical address.
+/// The parent bus address is a [`BusAddress`] on the bus the bridge sits on, the same address space
+/// as the bridge's own `reg`. [`Node::translate_to_root`] on the bridge takes it to the root's
+/// address space through every `ranges` above the bridge; where the bridge's parent is the root, as
+/// on QEMU's `virt` machines and the JH7110, it comes back unchanged.
 ///
 /// The fields are private and read through accessors, so a later check on a decoded value or a
 /// change of representation breaks no caller. [`Node::pci_host_bridge_ranges`] builds them; there
@@ -265,7 +267,7 @@ impl core::fmt::Debug for PciBusAddressHighCell {
 pub struct PciRange {
     pci_bus_address_high_cell: PciBusAddressHighCell,
     pci_bus_address: u64,
-    parent_bus_address: u64,
+    parent_bus_address: BusAddress,
     size_bytes: u64,
 }
 
@@ -289,7 +291,7 @@ impl PciRange {
     #[doc(alias = "phys_base")]
     #[doc(alias = "host")]
     #[doc(alias = "cpu_address")]
-    pub const fn parent_bus_address(&self) -> u64 {
+    pub const fn parent_bus_address(&self) -> BusAddress {
         self.parent_bus_address
     }
 
@@ -309,7 +311,7 @@ impl PciRange {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, PciAddressSpace};
+    /// use device_tree_blob::{BusAddress, DeviceTreeBlob, PciAddressSpace};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
@@ -324,19 +326,22 @@ impl PciRange {
     ///         range.pci_bus_address_high_cell().space() == PciAddressSpace::Io
     ///     }))
     ///     .expect("QEMU maps an input and output window");
-    /// assert_eq!(input_output.parent_bus_address_of(0x3f8), Some(0x0300_03f8));
+    /// assert_eq!(input_output.parent_bus_address_of(0x3f8), Some(BusAddress::new(0x0300_03f8)));
     /// assert_eq!(input_output.parent_bus_address_of(0x1_0000), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[must_use]
     #[doc(alias = "cpu_address")]
     #[doc(alias = "host")]
-    pub const fn parent_bus_address_of(&self, pci_bus_address: u64) -> Option<u64> {
+    pub const fn parent_bus_address_of(&self, pci_bus_address: u64) -> Option<BusAddress> {
         let offset = match pci_bus_address.checked_sub(self.pci_bus_address) {
             Some(offset) if offset < self.size_bytes => offset,
             _ => return None,
         };
-        self.parent_bus_address.checked_add(offset)
+        match self.parent_bus_address.untranslated().checked_add(offset) {
+            Some(address) => Some(BusAddress::new(address)),
+            None => None,
+        }
     }
 }
 
@@ -409,7 +414,7 @@ impl<'a> PciRanges<'a> {
         Ok(PciRange {
             pci_bus_address_high_cell: PciBusAddressHighCell(high),
             pci_bus_address,
-            parent_bus_address,
+            parent_bus_address: BusAddress::new(parent_bus_address),
             size_bytes,
         })
     }
@@ -453,18 +458,14 @@ impl PciRanges<'_> {
 }
 
 impl<'a> Node<'a> {
-    /// The entries of this node's `ranges`, read as a PCI host bridge's; `Ok(None)` when the node
-    /// has no `ranges`.
+    /// The entries of this node's `ranges`, read as a PCI host bridge's; `Ok(None)` without one.
     ///
     /// The node must say `device_type = "pci"`; a `simple-bus` with a `ranges` is not a bridge.
     /// An empty `ranges;` is refused: it means an identity mapping, which a PCI child address of
-    /// three cells cannot have, and OpenBSD's `pciecam` driver fails to attach on it.
-    ///
-    /// The bridge must declare its own `#address-cells`, which must be 3, and its own
-    /// `#size-cells`, because nothing above it describes its children's PCI addresses. The parent
-    /// bus address takes the cells the bridge's parent declares, read as for every `reg` in this
-    /// crate: from the nearest ancestor that declares them, or 2 when none does. Each entry's first
-    /// cell keeps every bit, in a [`PciBusAddressHighCell`].
+    /// three cells cannot have, and OpenBSD's `pciecam` driver fails to attach on it. The bridge
+    /// must declare its own `#address-cells`, which must be 3, and its own `#size-cells`, because
+    /// nothing above it describes its children's PCI addresses; a parent bus address takes the count
+    /// its own `reg` does. Each entry's first cell keeps every bit, in a [`PciBusAddressHighCell`].
     ///
     /// # Errors
     ///
@@ -473,6 +474,7 @@ impl<'a> Node<'a> {
     ///   is missing or outside 1 to [`MAXIMUM_CELLS`], the parent's `#address-cells` is outside
     ///   1 to [`MAXIMUM_CELLS`], or the value is empty or not a whole number of entries. A
     ///   bridge's own count that is not one cell long counts as missing.
+    /// - [`ErrorKind::AmbiguousCellCounts`] at a silent parent the mode refuses, or at the root.
     /// - Each item: [`ErrorKind::BadValue`] at the entry for a first cell whose bits 28 to 26 are
     ///   not zero, or a value wider than 64 bits; [`ErrorKind::RegionOverflow`] at the entry for a
     ///   window whose end does not fit in 64 bits, on either side.
@@ -480,7 +482,7 @@ impl<'a> Node<'a> {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, PciAddressSpace};
+    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, PciAddressSpace, Region};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
@@ -490,7 +492,10 @@ impl<'a> Node<'a> {
     /// let bridge = tree.find_node(b"/soc/pci").expect("a host bridge");
     /// let window = bridge.pci_host_bridge_ranges()?.expect("a `ranges`").nth(1).unwrap()?;
     /// assert_eq!(window.pci_bus_address_high_cell().space(), PciAddressSpace::Memory32Bit);
-    /// assert_eq!(window.parent_bus_address(), 0x4000_0000);
+    /// assert_eq!(window.parent_bus_address(), BusAddress::new(0x4000_0000));
+    /// // The window is on the bridge's bus; translate it to the root's address space.
+    /// let on_bus = BusRegion::new(window.parent_bus_address(), window.size_bytes());
+    /// assert_eq!(bridge.translate_to_root(on_bus)?, Region::new(0x4000_0000, 0x4000_0000));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "ranges")]
@@ -522,33 +527,26 @@ impl<'a> Node<'a> {
 }
 
 impl DeviceTreeBlob<'_> {
-    /// The `#address-cells` that applies to `node`'s own addresses: its parent's, or the nearest
-    /// ancestor's that declares one, or 2 when none does.
+    /// The `#address-cells` that applies to `node`'s own addresses: its parent's, or, when the
+    /// parent declares none, what the tree's [`CellCounts`](crate::CellCounts) reads.
     fn parent_bus_address_cells(&self, node: &Node<'_>) -> Result<u32, Error> {
-        // The count declared by the node open at each depth, as `node_register_regions` keeps it.
-        let mut bus_address_cells = [2u32; DEPTH_SLOTS];
-        let mut bus_size_cells = [1u32; DEPTH_SLOTS];
+        let mut counts = OpenCounts::new(self.cell_counts);
         let mut tokens = self.tokens();
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { .. } => {
                     // Where a node's contents start names it: no two nodes share one.
                     if tokens.at == node.contents_at {
-                        return Ok(bus_address_cells[depth - 1]);
+                        return counts.bus_address_cells(depth - 1);
                     }
-                    bus_address_cells[depth] = bus_address_cells[depth - 1];
+                    counts.begin(depth, tokens.token_at);
                 }
-                Token::Property { name, value } => crate::declare_cells(
-                    name,
-                    value,
-                    &mut bus_address_cells[depth],
-                    &mut bus_size_cells[depth],
-                ),
+                Token::Property { name, value } => counts.property(depth, name, value),
                 Token::EndNode => {}
             }
         }
         // Only the root ends the walk here: its contents start after its name, past the token
-        // `tree.root()` records. Its addresses take the default the slot above it holds.
-        Ok(bus_address_cells[0])
+        // `tree.root()` records. It sits on no bus, so no count describes its addresses.
+        Err(Error::new(ErrorKind::AmbiguousCellCounts, node.contents_at))
     }
 }

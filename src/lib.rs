@@ -16,7 +16,7 @@
 //! fixture holds it:
 //!
 //! ```
-//! use device_tree_blob::{DeviceTreeBlob, Region};
+//! use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Region};
 //!
 //! let blob = include_bytes!(concat!(
 //!     env!("CARGO_MANIFEST_DIR"),
@@ -28,24 +28,23 @@
 //! let banks = tree.memory_regions(&mut ram)?;
 //! assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
 //!
-//! // A device found by what it is, whatever this machine calls its node.
-//! let mut uart = [Region::default(); 1];
-//! let found = tree.node_register_regions_compatible(b"ns16550a", &mut uart)?;
-//! assert_eq!(&uart[..found], [Region::new(0x1000_0000, 0x100)]);
-//!
-//! // Any node by its path, and any of its properties.
-//! let chosen = tree.find_node(b"/chosen").expect("QEMU writes /chosen");
-//! assert_eq!(chosen.property(b"stdout-path"), Some(&b"/soc/serial@10000000\0"[..]));
+//! // A device found by what it is, whatever this machine calls its node. Its `reg` is an address
+//! // on the bus it sits on, translated to a physical one through every `ranges` above it.
+//! let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+//! let mut uart = [BusRegion::default(); 1];
+//! let found = serial.register_regions(&mut uart)?;
+//! assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
+//! assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
 //! # Ok::<(), device_tree_blob::Error>(())
 //! ```
 
 #![no_std]
 
-/// A contiguous span of memory: an address and a length in bytes.
+/// A contiguous span of the root's address space, the processor's physical one: an address and a
+/// length in bytes.
 ///
-/// From the memory and reservation lookups the address is physical. From a register lookup it is
-/// the address as the node's parent bus sees it: `ranges` is not applied, so behind a bus that
-/// translates addresses the caller translates it.
+/// The memory and reservation lookups, [`DeviceTreeBlob::initial_ramdisk`] and
+/// [`Node::translate_to_root`] hand these out. A register lookup hands out a [`BusRegion`].
 ///
 /// Ordered by `start`, then by `size_bytes`, so a sorted memory map lists its regions by address.
 ///
@@ -75,6 +74,7 @@ impl Region {
     /// let mut out = [Region::default(); 8];
     /// out[0] = uart;
     /// ```
+    #[must_use]
     pub const fn new(start: u64, size_bytes: u64) -> Self {
         Region { start, size_bytes }
     }
@@ -105,13 +105,19 @@ impl Region {
     /// assert_eq!(Region::new(0x1000, 0x100).end(), 0x1100);
     /// assert_eq!(Region::new(u64::MAX, 2).end(), u64::MAX);
     /// ```
-    pub fn end(&self) -> u64 {
+    pub const fn end(&self) -> u64 {
         self.start.saturating_add(self.size_bytes)
     }
 }
 
+mod bus_address;
+mod cell_counts;
 mod error;
 
+use bus_address::FromPair;
+pub use bus_address::{BusAddress, BusRegion};
+pub use cell_counts::CellCounts;
+use cell_counts::OpenCounts;
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
 
@@ -199,6 +205,8 @@ pub struct DeviceTreeBlob<'a> {
     /// finds it in its walk.
     root_name: &'a [u8],
     root_at: usize,
+    /// How a node that declares no cell counts gives its children theirs.
+    cell_counts: CellCounts,
 }
 
 impl core::fmt::Debug for DeviceTreeBlob<'_> {
@@ -214,6 +222,7 @@ impl core::fmt::Debug for DeviceTreeBlob<'_> {
             .field("strings_offset", &self.strings_offset)
             .field("strings_size", &self.strings.len())
             .field("reservations_offset", &self.reservations_offset)
+            .field("cell_counts", &self.cell_counts)
             .finish()
     }
 }
@@ -326,7 +335,34 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, Error> {
+        Self::from_bytes_with(bytes, CellCounts::Strict)
+    }
+
+    /// Check and borrow a device tree blob, as [`from_bytes`](Self::from_bytes) does, reading a
+    /// node that declares no `#address-cells` or `#size-cells` as `cell_counts` says. The table on
+    /// [`CellCounts`] shows which systems read a tree which way.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`from_bytes`](Self::from_bytes); the mode is used only by later lookups.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{CellCounts, DeviceTreeBlob};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// // Read silent nodes as Linux does.
+    /// let tree = DeviceTreeBlob::from_bytes_with(blob, CellCounts::Inherit)?;
+    /// assert_eq!(tree.total_size_bytes(), blob.len());
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn from_bytes_with(bytes: &'a [u8], cell_counts: CellCounts) -> Result<Self, Error> {
         let mut tree = Self::from_header(bytes)?;
+        tree.cell_counts = cell_counts;
         tree.check_reservations()?;
         (tree.root_name, tree.root_at) = tree.check_structure()?;
         Ok(tree)
@@ -416,6 +452,7 @@ impl<'a> DeviceTreeBlob<'a> {
             structure: &bytes[..structure_end],
             root_name: &[],
             root_at: structure_start,
+            cell_counts: CellCounts::Strict,
         })
     }
 
@@ -579,8 +616,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// A memory node is a child of the root that is named `memory` or `memory@<address>`, or that
     /// says `device_type = "memory"`, and that the firmware has not disabled: a `status` other than
-    /// `"okay"` (or the older `"ok"`) leaves the node out. Its `reg` is
-    /// decoded with the root's cell widths. Linux's `linux,usable-memory`, which a kexec loader
+    /// `"okay"` (or the older `"ok"`) leaves the node out. Its `reg` is decoded with the root's
+    /// cell counts; where the root declares none, [`CellCounts`] says how to read it. Linux's `linux,usable-memory`, which a kexec loader
     /// writes to narrow a bank, is not read.
     ///
     /// Returns how many regions it wrote; refuses a full `out` with [`ErrorKind::BufferTooSmall`] and a
@@ -610,13 +647,13 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
+    /// - [`ErrorKind::AmbiguousCellCounts`] at the root's begin token when the root declares no
+    ///   counts and the mode is [`CellCounts::Strict`].
     pub fn memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
         // `reg` is a list of (address, size) pairs, but how many 32-bit cells each of those takes
         // is not fixed. It is declared by #address-cells and #size-cells on the PARENT node, which
-        // for a memory node is the root. The specification's defaults are 2 and 1. Nearly every
-        // 64-bit machine says 2 and 2, but they are read rather than assumed.
-        let mut bus_address_cells = 2u32;
-        let mut bus_size_cells = 1u32;
+        // for a memory node is the root; where the root declares none, the mode decides.
+        let mut counts = OpenCounts::new(self.cell_counts);
 
         let mut found = 0;
         // What the depth-2 node now open has said so far. `device_type` and `status` may follow
@@ -631,6 +668,7 @@ impl<'a> DeviceTreeBlob<'a> {
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { name } => {
+                    counts.begin(depth, tokens.token_at);
                     if depth == 2 {
                         named_memory = names_node(b"memory", name);
                         typed_memory = false;
@@ -645,6 +683,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         && let Some(value) = register_value
                     {
                         let value_at = self.offset_of(value);
+                        let (bus_address_cells, bus_size_cells) = counts.for_children_of(1)?;
                         let remaining = out
                             .get_mut(found..)
                             .ok_or(Error::new(ErrorKind::BufferTooSmall, value_at))?;
@@ -658,11 +697,9 @@ impl<'a> DeviceTreeBlob<'a> {
                     }
                 }
                 Token::Property { name, value } => {
-                    // The root's cell counts. A node's properties precede its children, so by the
-                    // time a memory node closes these are the root's.
-                    if depth == 1 {
-                        declare_cells(name, value, &mut bus_address_cells, &mut bus_size_cells);
-                    }
+                    // A node's properties precede its children, so by the time a memory node
+                    // closes the root's counts are known.
+                    counts.property(depth, name, value);
                     if depth == 2 {
                         if name.is(b"reg") {
                             register_value = Some(value);
@@ -686,55 +723,52 @@ impl<'a> DeviceTreeBlob<'a> {
     /// Specification's section 2.2.1 lets a node be named and as libfdt's `fdt_subnode_offset`
     /// matches one. An empty `node` names no node.
     ///
-    /// Decodes with the `#address-cells`/`#size-cells` of the node's **parent**, carried down a
-    /// per-depth stack, so a device nested under `/soc` reads as well as one under the root. A generic interrupt controller (GIC)
-    /// decodes to two regions, distributor first, as its binding orders them. Matching a name
-    /// rather than `compatible` is a simplification; [`node_register_regions_compatible`](Self::node_register_regions_compatible)
-    /// is the correct lookup. The first match is the answer: one with no `reg` yields zero regions, and
-    /// a later match's `reg` is never read in its place.
+    /// Decodes with the node's **parent**'s `#address-cells` and `#size-cells`, or as the tree's
+    /// [`CellCounts`] says where it declares none, so a device under `/soc` reads as well as one
+    /// under the root. Each region is a [`BusRegion`], on the node's bus; to translate it, take the
+    /// node from [`find_compatible`](Self::find_compatible) and use [`Node::register_regions`] and
+    /// [`Node::translate_to_root`]. A generic interrupt controller (GIC) decodes to two regions,
+    /// distributor first, as its binding orders them. The first match is the answer: one with no
+    /// `reg` yields zero regions, never a later match's `reg`.
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
-    /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
-    ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
-    ///
+    /// - [`ErrorKind::BadValue`] for a `reg` not a whole number of pairs, cell counts above
+    ///   [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
+    /// - [`ErrorKind::AmbiguousCellCounts`] at the parent's begin token when [`CellCounts`] refuses.
     ///
     /// # Examples
     ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
-    ///
     /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, Region};
+    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut uart = [Region::default(); 1];
+    /// let mut uart = [BusRegion::default(); 1];
     /// let found = tree.node_register_regions(b"serial", &mut uart)?;
-    /// assert_eq!(&uart[..found], [Region::new(0x1000_0000, 0x100)]);
+    /// assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "reg")]
-    pub fn node_register_regions(&self, node: &[u8], out: &mut [Region]) -> Result<usize, Error> {
-        // The cell counts declared by the node open at each depth, applying to its children. Depth
-        // 0 is the slot above the root; the root is depth 1. The specification's defaults are 2
-        // and 1.
-        let mut bus_address_cells = [2u32; DEPTH_SLOTS];
-        let mut bus_size_cells = [1u32; DEPTH_SLOTS];
+    pub fn node_register_regions(
+        &self,
+        node: &[u8],
+        out: &mut [BusRegion],
+    ) -> Result<usize, Error> {
+        let mut counts = OpenCounts::new(self.cell_counts);
         let mut target_at: Option<usize> = None;
         let mut tokens = self.tokens();
 
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { name } => {
-                    // A node inherits its parent's cell counts until it declares its own (its
-                    // properties come before its children).
-                    bus_address_cells[depth] = bus_address_cells[depth - 1];
-                    bus_size_cells[depth] = bus_size_cells[depth - 1];
+                    // A node's properties, its counts among them, come before its children.
+                    counts.begin(depth, tokens.token_at);
                     if depth >= 2 && target_at.is_none() && names_node(node, name) {
                         target_at = Some(depth);
                     }
@@ -743,25 +777,20 @@ impl<'a> DeviceTreeBlob<'a> {
                     if target_at == Some(depth) {
                         // The whole node has been walked. Had it a `reg`, the property arm would
                         // have answered, so it has none. The first match is the answer, as for
-                        // `node_property` and `node_register_regions_compatible`: zero regions, and a later
-                        // node's `reg` is not a substitute.
+                        // `node_property`: zero regions, and a later node's `reg` is not a substitute.
                         return Ok(0);
                     }
                 }
                 Token::Property { name, value } => {
-                    declare_cells(
-                        name,
-                        value,
-                        &mut bus_address_cells[depth],
-                        &mut bus_size_cells[depth],
-                    );
+                    counts.property(depth, name, value);
                     if target_at == Some(depth) && name.is(b"reg") {
                         // A node's own `reg` uses its parent's cells, one level up.
+                        let (bus_address_cells, size_cells) = counts.for_children_of(depth - 1)?;
                         return decode_regions(
                             value,
                             self.offset_of(value),
-                            bus_address_cells[depth - 1],
-                            bus_size_cells[depth - 1],
+                            bus_address_cells,
+                            size_cells,
                             out,
                         );
                     }
@@ -771,105 +800,12 @@ impl<'a> DeviceTreeBlob<'a> {
         Ok(0)
     }
 
-    /// The register regions (`reg`, the Devicetree Specification's abbreviation for the
-    /// property) of the first node whose `compatible` property lists the entry `compatible`, searched at any depth.
-    ///
-    /// A match on **any** zero-byte-separated entry counts, as the binding intends: a node that says
-    /// `"starfive,jh7110-rtc\0arm,pl031"` claims the real-time clock register layout. The empty piece after the
-    /// final zero byte is not an entry, so an empty `compatible` matches nothing. The property may follow
-    /// `reg` in the same node, so each open node's `reg` is remembered on a per-depth stack and
-    /// decoded when the matched node closes; a matched parent is still answered after its
-    /// children close. Returns zero regions for a match with no `reg`.
-    ///
-    /// # Examples
-    ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
-    ///
-    /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, Region};
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut rtc = [Region::default(); 1];
-    /// let found = tree.node_register_regions_compatible(b"google,goldfish-rtc", &mut rtc)?;
-    /// assert_eq!(&rtc[..found], [Region::new(0x10_1000, 0x1000)]);
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
-    /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
-    /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
-    ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
-    #[doc(alias = "reg")]
-    pub fn node_register_regions_compatible(
-        &self,
-        compatible: &[u8],
-        out: &mut [Region],
-    ) -> Result<usize, Error> {
-        let mut bus_address_cells = [2u32; DEPTH_SLOTS];
-        let mut bus_size_cells = [1u32; DEPTH_SLOTS];
-        // Per open node: its `reg` value and where it starts, with the parent's cell counts it
-        // decodes with, and whether its `compatible` named the device being looked for.
-        let mut register_values = [None::<(&'a [u8], u32, u32)>; DEPTH_SLOTS];
-        let mut matched = [false; DEPTH_SLOTS];
-        let mut tokens = self.tokens();
-
-        while let Some((depth, token)) = tokens.step()? {
-            match token {
-                Token::BeginNode { .. } => {
-                    bus_address_cells[depth] = bus_address_cells[depth - 1];
-                    bus_size_cells[depth] = bus_size_cells[depth - 1];
-                    register_values[depth] = None;
-                    matched[depth] = false;
-                }
-                Token::EndNode => {
-                    // Depth 1 is the root, which has no `compatible` worth matching and whose `reg`
-                    // would have no parent to decode against.
-                    if depth >= 2 && matched[depth] {
-                        return match register_values[depth] {
-                            Some((value, address, size)) => {
-                                decode_regions(value, self.offset_of(value), address, size, out)
-                            }
-                            // Compatible but no `reg`: the device exists and has no register block
-                            // to name. Zero regions, not an error.
-                            None => Ok(0),
-                        };
-                    }
-                }
-                Token::Property { name, value } => {
-                    declare_cells(
-                        name,
-                        value,
-                        &mut bus_address_cells[depth],
-                        &mut bus_size_cells[depth],
-                    );
-                    if depth >= 2 && name.is(b"reg") {
-                        register_values[depth] = Some((
-                            value,
-                            bus_address_cells[depth - 1],
-                            bus_size_cells[depth - 1],
-                        ));
-                    }
-                    if name.is(b"compatible") {
-                        matched[depth] = lists_entry(value, compatible);
-                    }
-                }
-            }
-        }
-        Ok(0)
-    }
-
     /// The raw bytes of property `name` on the first node whose `compatible` property lists the
     /// entry `compatible`, searched at any depth. `Ok(None)` when no such node exists, or the node has no
-    /// such property.
+    /// such property. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
     ///
-    /// The property twin of [`node_register_regions_compatible`](Self::node_register_regions_compatible), deciding when the
-    /// matched node closes for the same reason. It exists because labels differ between machines:
+    /// The first match below the root in document order is the answer, as for
+    /// [`find_compatible`](Self::find_compatible). It exists because labels differ between machines:
     /// the platform-level interrupt controller (PLIC) is `plic@c000000` on QEMU `virt` and `interrupt-controller@c000000` on the JH7110.
     ///
     /// # Errors
@@ -904,12 +840,12 @@ impl<'a> DeviceTreeBlob<'a> {
 
     /// The raw bytes of property `name` on the **parent** of the first node whose `compatible`
     /// property lists the entry `compatible`. `Ok(None)` when no such node exists, or its parent
-    /// has no such property.
+    /// has no such property. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
     ///
     /// For a device described as a child of its bus, such as a power management chip under one of seven identical
     /// `snps,designware-i2c` controllers on the JH7110, whose `clocks` and `resets` sit on
-    /// the bus. The parent's slot is filled when the child closes, because a node's properties
-    /// precede its first subnode.
+    /// the bus. The matched node is the first below the root in document order, as for
+    /// [`find_compatible`](Self::find_compatible).
     ///
     /// # Errors
     ///
@@ -955,15 +891,19 @@ impl<'a> DeviceTreeBlob<'a> {
         let mut matched = [false; DEPTH_SLOTS];
         let mut tokens = self.tokens();
 
+        // A node's properties are complete at its first child or at its end, whichever comes
+        // first, so a match is answered there: in document order, a node before its descendants.
+        // Depth 1 is the root, which is skipped; `up <= 1` keeps the answer at the root or below.
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { .. } => {
+                    if depth >= 3 && matched[depth - 1] {
+                        return Ok(found[depth - 1 - up]);
+                    }
                     found[depth] = None;
                     matched[depth] = false;
                 }
                 Token::EndNode => {
-                    // Depth 1 is the root, which carries no `compatible` worth matching here.
-                    // `depth >= 2` and `up <= 1` keep the answer at the root or below it.
                     if depth >= 2 && matched[depth] {
                         return Ok(found[depth - up]);
                     }
@@ -1131,8 +1071,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// How a property that refers to another node is followed, such as `interrupt-parent` to the
     /// controller's `#interrupt-cells`. Both `phandle` and the legacy `linux,phandle` are honored,
-    /// because old dtc wrote the latter. As in [`node_property_compatible`](Self::node_property_compatible),
-    /// the answer is taken when the matching node closes.
+    /// because old dtc wrote the latter. The answer is taken when the matching node closes, since
+    /// its `phandle` may follow the property.
     ///
     /// # Errors
     ///
@@ -1289,7 +1229,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// The other place firmware names memory the OS must not touch, beside the block
     /// [`memory_reservations`](Self::memory_reservations) reads; on RISC-V, `OpenSBI` reserves its physical-memory-protection-guarded
     /// region here, and missing it faults the first write into it. Each depth-3 child's `reg` is
-    /// decoded with `/reserved-memory`'s own cell counts, which default to the root's.
+    /// decoded with `/reserved-memory`'s own cell counts; where it declares none, the tree's
+    /// [`CellCounts`] says what applies, as for every `reg`.
     ///
     /// # Errors
     ///
@@ -1297,7 +1238,9 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
-    ///
+    /// - [`ErrorKind::AmbiguousCellCounts`] at `/reserved-memory`'s begin token when it declares
+    ///   no count and the tree's [`CellCounts`] mode refuses to choose one: under the default
+    ///   [`CellCounts::Strict`], when the root does not declare 2 and 1.
     ///
     /// # Examples
     ///
@@ -1321,8 +1264,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn reserved_memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
-        let mut bus_address_cells = 2u32;
-        let mut bus_size_cells = 2u32;
+        let mut counts = OpenCounts::new(self.cell_counts);
         // Whether the depth-2 node now open is `/reserved-memory`. A child of the root only, as
         // `memory_regions` reads `/memory`: one nested under another node is not the reservation
         // list, and its children would be decoded with the root's cell counts rather than their
@@ -1334,6 +1276,7 @@ impl<'a> DeviceTreeBlob<'a> {
         while let Some((depth, token)) = tokens.step()? {
             match token {
                 Token::BeginNode { name } => {
+                    counts.begin(depth, tokens.token_at);
                     if depth == 2 && name == b"reserved-memory" {
                         in_reserved_memory = true;
                     }
@@ -1345,12 +1288,10 @@ impl<'a> DeviceTreeBlob<'a> {
                     }
                 }
                 Token::Property { name, value } => {
-                    // The root's cell counts are the defaults for the reserved-memory children,
-                    // and the node may declare its own.
-                    if depth == 1 || (depth == 2 && in_reserved_memory) {
-                        declare_cells(name, value, &mut bus_address_cells, &mut bus_size_cells);
-                    }
+                    counts.property(depth, name, value);
                     if depth == 3 && in_reserved_memory && name.is(b"reg") {
+                        // `/reserved-memory`'s own counts, or the defaults where the root agrees.
+                        let (bus_address_cells, bus_size_cells) = counts.for_children_of(2)?;
                         let value_at = self.offset_of(value);
                         let remaining = out
                             .get_mut(found..)
@@ -1675,7 +1616,7 @@ impl<'a> DeviceTreeBlob<'a> {
 
 mod node;
 
-pub use node::{Children, Node, Nodes, Properties, Property};
+pub use node::{Children, CompatibleNodes, Node, Nodes, Properties, Property};
 
 mod pci;
 
@@ -1801,25 +1742,6 @@ impl<'a> Tokens<'a> {
     }
 }
 
-/// Record a `#address-cells` or `#size-cells` declaration into the counts the node declares for
-/// its children. A declaration that is not exactly one cell is ignored, so the inherited width
-/// stands: a shorter value read as a cell would take the padding and the next token as the count.
-fn declare_cells(
-    name: PropertyName<'_>,
-    value: &[u8],
-    bus_address_cells: &mut u32,
-    bus_size_cells: &mut u32,
-) {
-    let Ok(cell) = <[u8; 4]>::try_from(value) else {
-        return;
-    };
-    if name.is(b"#address-cells") {
-        *bus_address_cells = u32::from_be_bytes(cell);
-    } else if name.is(b"#size-cells") {
-        *bus_size_cells = u32::from_be_bytes(cell);
-    }
-}
-
 /// Whether `wanted` names the node called `node_name`: the same name, or, when `wanted` carries no
 /// unit address, the same name followed by `@` and one. libfdt's `fdt_nodename_eq_` is the same
 /// rule. An empty `wanted` names nothing.
@@ -1864,12 +1786,12 @@ fn integer(value: &[u8], value_at: usize) -> Result<u64, Error> {
 /// A pair is refused at its own offset: [`ErrorKind::BadValue`] for a cell value wider than 64
 /// bits, [`ErrorKind::RegionOverflow`] for one that wraps, and [`ErrorKind::BufferTooSmall`] for
 /// one that finds `out` full.
-fn decode_regions(
+fn decode_regions<R: FromPair>(
     value: &[u8],
     value_at: usize,
     bus_address_cells: u32,
     bus_size_cells: u32,
-    out: &mut [Region],
+    out: &mut [R],
 ) -> Result<usize, Error> {
     if bus_address_cells > MAXIMUM_CELLS || bus_size_cells > MAXIMUM_CELLS {
         return Err(Error::new(ErrorKind::BadValue, value_at));
@@ -1906,10 +1828,7 @@ fn decode_regions(
         }
 
         *out.get_mut(n)
-            .ok_or(Error::new(ErrorKind::BufferTooSmall, pair_at))? = Region {
-            start,
-            size_bytes: size,
-        };
+            .ok_or(Error::new(ErrorKind::BufferTooSmall, pair_at))? = R::from_pair(start, size);
         n += 1;
     }
 
