@@ -2,7 +2,7 @@
 """Report the stack frame of each function a small-stack caller reaches, and fail past a bound.
 
 Builds `stack-check/`, a staticlib that wraps the crate's lookups with the crate's code inlined
-into each wrapper as a kernel's link-time optimisation inlines it, for each bare-metal target with
+into each wrapper as a kernel's link-time optimization inlines it, for each bare-metal target with
 `-Z emit-stack-sizes`, and reads every function's frame out of the object with `llvm-readobj`.
 Needs a nightly toolchain with the `llvm-tools` component and each target installed.
 

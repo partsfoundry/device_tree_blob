@@ -1,6 +1,6 @@
 //! One out-of-line wrapper for each public function whose stack frame `stack-check/frames`
 //! bounds. Each is compiled with the crate's code inlined into it, so its frame is what a caller
-//! in a kernel with link-time optimisation pays.
+//! in a kernel with link-time optimization pays.
 
 #![no_std]
 
