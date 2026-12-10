@@ -6,8 +6,9 @@ use crate::{DeviceTreeBlob, Token, Tokens, lists_entry};
 ///
 /// [`DeviceTreeBlob::root`], [`DeviceTreeBlob::nodes`], [`DeviceTreeBlob::find_node`],
 /// [`DeviceTreeBlob::find_compatible`] and [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
-/// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so none of its methods
-/// fails.
+/// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so no walk from it meets a
+/// malformed token. A method that returns a `Result` fails only on the shape of a value it reads or
+/// on a full output slice.
 #[derive(Clone, Copy)]
 pub struct Node<'a> {
     pub(crate) tree: DeviceTreeBlob<'a>,
