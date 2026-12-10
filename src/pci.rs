@@ -15,9 +15,8 @@
 //! (`sys/dev/fdt`) and FreeBSD's `ofw_pcib_fill_ranges` (`sys/dev/ofw/ofw_pcib.c`) do, and refuses
 //! a value that is not a whole number of entries, as the OpenBSD drivers do.
 
-use crate::{
-    BusAddress, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, OpenCounts, Token, cells,
-};
+use crate::ancestry::Ancestry;
+use crate::{BusAddress, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, cells};
 
 // The fields of `phys.hi`, as the binding places them.
 const NON_RELOCATABLE_BIT: u32 = 1 << 31;
@@ -534,22 +533,12 @@ impl DeviceTreeBlob<'_> {
         if node.depth == 1 {
             return Err(Error::new(ErrorKind::Untranslatable, node.contents_at));
         }
-        let mut counts = OpenCounts::new(self.missing_cell_counts);
-        let mut tokens = self.tokens();
-        while let Some((depth, token)) = tokens.step()? {
-            match token {
-                Token::BeginNode { .. } => {
-                    // Where a node's contents start names it: no two nodes share one.
-                    if tokens.at == node.contents_at {
-                        return counts.bus_address_cells(depth - 1);
-                    }
-                    counts.begin(depth, tokens.token_at);
-                }
-                Token::Property { name, value } => counts.property(depth, name, value),
-                Token::EndNode => {}
-            }
-        }
         // A node of this tree is found above; a node of another tree reads as the root does.
-        Err(Error::new(ErrorKind::Untranslatable, node.contents_at))
+        let mut ancestry = Ancestry::new(self);
+        if ancestry.walk_to(node)? {
+            ancestry.bus_address_cells(node.depth - 1)
+        } else {
+            Err(Error::new(ErrorKind::Untranslatable, node.contents_at))
+        }
     }
 }
