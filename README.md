@@ -260,9 +260,10 @@ weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from
 - The walkers are not proved.
 - `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
   stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
-  counts in arrays of one slot per depth. Every other lookup stays under 1 KiB
-  (`stack-check/frames` checks it; run it from the repository root, and its header lists the nightly
-  toolchain with `llvm-tools`, and the two bare-metal targets, that it needs), and these three fit a 4 KiB stack with little to spare.
+  counts in arrays of one slot per depth. These three fit a 4 KiB stack with little to spare. Every
+  other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
+  root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
+  that it needs.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
