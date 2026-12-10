@@ -78,7 +78,10 @@ impl<'t, 'a> Ancestry<'t, 'a> {
         if tokens.step().is_err() {
             return declared;
         }
-        while let Ok(Some((_, Token::Property { name, value }))) = tokens.step() {
+        // The first token that is not a property of this node ends them.
+        while let Ok(Some((found, Token::Property { name, value }))) = tokens.step()
+            && found == depth
+        {
             // A count that is not one cell long is not a declaration.
             let cell = <[u8; 4]>::try_from(value).map(u32::from_be_bytes).ok();
             if name.is(b"#address-cells") {
