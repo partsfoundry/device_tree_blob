@@ -3,6 +3,16 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.7
+
+- `Node::translate_to_root`, `Node::register_regions` and `Node::pci_host_bridge_ranges` no longer
+  keep per-depth arrays of what each ancestor declares. In a `no_std` build for aarch64 and riscv64
+  their stack frames fall from 8,864, 6,112 and 2,416 bytes to 624, 560 and 544, so a kernel thread
+  with a 4 KiB stack can call them. The answers and the refusals, with their offsets, stay the
+  same, and no public item changes. `stack-check/frames` measures every frame and fails above
+  1 KiB. `node_register_regions`, `memory_regions` and `reserved_memory_regions` stay near 2,500
+  bytes, and the README's BUGS lists them.
+
 ## 0.1.0-pre.6
 
 - Breaking: `ReadOptions::missing_cell_counts_mode`, the getter, is gone. `ReadOptions` has setters

@@ -17,8 +17,10 @@ const _: () = assert!(MAXIMUM_TOTAL_SIZE_BYTES <= u32::MAX as usize);
 /// What one open node declares itself; the last valid declaration of a property wins.
 #[derive(Default)]
 struct Declared<'a> {
-    address_cells: Option<u32>,
-    size_cells: Option<u32>,
+    bus_address_cells: Option<u32>,
+    /// (`bus_size_cells`, the Devicetree Specification's `#size-cells`) The size count.
+    #[doc(alias = "size cell count")]
+    bus_size_cells: Option<u32>,
     ranges: Option<&'a [u8]>,
 }
 
@@ -80,9 +82,9 @@ impl<'t, 'a> Ancestry<'t, 'a> {
             // A count that is not one cell long is not a declaration.
             let cell = <[u8; 4]>::try_from(value).map(u32::from_be_bytes).ok();
             if name.is(b"#address-cells") {
-                declared.address_cells = cell.or(declared.address_cells);
+                declared.bus_address_cells = cell.or(declared.bus_address_cells);
             } else if name.is(b"#size-cells") {
-                declared.size_cells = cell.or(declared.size_cells);
+                declared.bus_size_cells = cell.or(declared.bus_size_cells);
             } else if name.is(b"ranges") {
                 declared.ranges = Some(value);
             }
@@ -104,7 +106,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
     /// its nearest declaring ancestor does not say the default or none declares one.
     pub(crate) fn bus_address_cells(&self, depth: usize) -> Result<u32, Error> {
         self.count(depth, SPECIFICATION_DEFAULTS.0, |declared| {
-            declared.address_cells
+            declared.bus_address_cells
         })
     }
 
@@ -112,7 +114,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
     /// [`bus_address_cells`](Self::bus_address_cells) reads the other count.
     pub(crate) fn size_cells(&self, depth: usize) -> Result<u32, Error> {
         self.count(depth, SPECIFICATION_DEFAULTS.1, |declared| {
-            declared.size_cells
+            declared.bus_size_cells
         })
     }
 

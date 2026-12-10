@@ -255,6 +255,10 @@ weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
 - The walkers are not proved.
+- `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
+  stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
+  counts in arrays of one slot per depth. Every other lookup stays under 1 KiB
+  (`stack-check/frames` checks it), and these three fit a 4 KiB stack with little to spare.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
