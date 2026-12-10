@@ -22,5 +22,3 @@ jobs:
       # Bare-metal targets the crate builds for, space-separated; empty for a host-only crate.
       # thumbv7em-none-eabi is the 32-bit one: a build there catches a `usize` assumed to be 64 bits.
       targets: aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none thumbv7em-none-eabi
-      # The soak publishes nothing, so the manifest carries publish = false on purpose.
-      allow-unpublished: true
