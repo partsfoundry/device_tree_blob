@@ -17,6 +17,14 @@ specification's order or overlap.
 
 ## EXAMPLES
 
+Add the crate to a project:
+
+```sh
+cargo add device_tree_blob
+```
+
+Then:
+
 ```rust
 use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Error, Region};
 
@@ -229,17 +237,15 @@ where it was cut. The failing run prints `VERIFICATION:- FAILED` and `cargo kani
 
 ## Using it
 
-The project has not published this crate to crates.io, and publishing is on hold. Its releases are
-pre-release tags of this repository (`v0.1.0-pre.1` and later; the tags list on GitHub names the
-newest). Depend on it by git, pinned to a tag and never to a branch:
+Add it with `cargo add device_tree_blob`, or name it in `Cargo.toml`:
 
 ```toml
 [dependencies]
-device_tree_blob = { git = "https://github.com/partsfoundry/device_tree_blob", tag = "v0.1.0-pre.7" }
+device_tree_blob = "0.1"
 ```
 
-`CHANGELOG.md` says what each tag changed. A tag before 0.1.0 may break the interface, and its
-changelog entry says how to move.
+`CHANGELOG.md` says what each release changed, and a release that breaks the interface says how
+to move.
 
 ## Fuzzing
 
