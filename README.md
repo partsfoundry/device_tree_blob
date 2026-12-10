@@ -203,7 +203,9 @@ Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 sec
 takes about 90 seconds, and each of the other eleven takes under 15.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
-`register_tool`, and `Found the following unsupported constructs`. Kani describes some of the checks it
+`register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
+lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
+purpose, and a harness that finishes still ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
 is the last line, `Complete - 14 successfully verified harnesses, 0 failures, 14 total.`
 To run one harness, give its full path:
@@ -222,7 +224,8 @@ cargo kani --harness verification::be32_is_total --exact
 patch -R -p1 --no-backup-if-mismatch < falsifications/verification.be32_is_total.patch
 ```
 
-The failing run prints `VERIFICATION:- FAILED` and `cargo kani` exits 1.
+`patch` may print `Hunk #1 succeeded at 166 (offset 20 lines)`: the patch applied, a few lines from
+where it was cut. The failing run prints `VERIFICATION:- FAILED` and `cargo kani` exits 1.
 
 ## Using it
 
@@ -232,7 +235,7 @@ newest). Depend on it by git, pinned to a tag and never to a branch:
 
 ```toml
 [dependencies]
-device_tree_blob = { git = "https://github.com/partsfoundry/device_tree_blob", tag = "v0.1.0-pre.4" }
+device_tree_blob = { git = "https://github.com/partsfoundry/device_tree_blob", tag = "v0.1.0-pre.7" }
 ```
 
 `CHANGELOG.md` says what each tag changed. A tag before 0.1.0 may break the interface, and its
@@ -257,8 +260,10 @@ weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from
 - The walkers are not proved.
 - `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
   stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
-  counts in arrays of one slot per depth. Every other lookup stays under 1 KiB
-  (`stack-check/frames` checks it), and these three fit a 4 KiB stack with little to spare.
+  counts in arrays of one slot per depth. These three fit a 4 KiB stack with little to spare. Every
+  other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
+  root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
+  that it needs.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a

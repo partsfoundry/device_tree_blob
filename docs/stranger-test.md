@@ -18,16 +18,13 @@ What a run is:
    not against the stranger.
 4. Record the date on the line below.
 
-Last run: 2026-12-01
+Last run: 2026-12-10
 
-Result of that run: the stranger passed 91 tests and 31 doctests, built the crate for the three
-bare-metal targets and at Rust 1.88, proved all eleven Kani harnesses in about 15 minutes at 7.8
-GiB of peak memory, turned nine harnesses red with their falsification patches and reverted them,
-ran the tests on a 32-bit target and the fuzz target for 30 seconds, and made about 140 checks of
-its own against the documentation, without reading any source file. Kani, the toolchains, the
-targets and cargo-fuzz were already present, so the run did not show whether an install from the
-README works. It found one wrong answer from the crate: `from_bytes` refused a tree with no properties. It
-found twelve gaps in the README, the rustdoc and `fuzz/README.md`, among them proof figures from
-an older run and a wrong sentence about cell widths. The change that recorded the run fixed the
-refusal and all twelve gaps. The full record is in
-[the run appendix](stranger-test-run-2026-12-01.md).
+Result of that run: the stranger passed 148 tests and 54 doctests, built the crate for the four
+bare-metal targets, at Rust 1.88 and on a 32-bit target, proved all fourteen Kani harnesses in 17
+minutes, turned all fourteen red with their falsification patches and reverted them, ran the fuzz
+target for 30 seconds, ran `stack-check/frames`, and wrote two programs against the README and the
+rustdoc alone. It read no source file of the crate. It found five gaps in the README and the
+rustdoc and one suggestion that needs code. The change that recorded the run fixed the five and
+filed the sixth as [issue 35](https://github.com/partsfoundry/device_tree_blob/issues/35). The full
+record is in [the run appendix](stranger-test-run-2026-12-10.md).
