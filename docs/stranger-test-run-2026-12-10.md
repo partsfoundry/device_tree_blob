@@ -32,11 +32,11 @@ say as a result.
 | Fuzzing | `cargo +nightly fuzz run device_tree_blob_walk` for 30 seconds: 21,132 runs, no crash |
 | Stack frames | `stack-check/frames` passed on both targets; the three whole-tree lookups showed 2,448 to 2,496 bytes and the three small-stack lookups 544 to 624 |
 | The README example | compiled as a `main` in a scratch crate with a git dependency on the tag, with the fixture copied beside it, and its assertions held |
-| Its own programs | two programs: a dump of the riscv64 `virt` tree, a too-small output slice, five truncations, a bad magic number, the three `MissingCellCounts` modes on an aarch64 tree, a buffer longer than the blob, the constants, `/chosen`, name lookups and a PCI host bridge's windows; every answer matched the documentation |
+| Its own programs | two programs: a dump of the riscv64 `virt` tree, a too-small output slice, five truncations, a bad magic number, the three `MissingCellCounts` modes on an aarch64 tree, a buffer longer than the blob, the constants, `/chosen`, name lookups and a Peripheral Component Interconnect (PCI) host bridge's windows; every answer matched the documentation |
 | Files read beyond README and rustdoc | `CHANGELOG.md`, `Cargo.toml`, `fuzz/README.md`, `stack-check/frames` and `stack-check/known-large` (the first lines, once the README named `stack-check/frames`), and listings of the tree and of `tests/fixtures/` |
 | Installed by the stranger | nothing: Kani 0.68.0, cargo-fuzz, the nightly toolchains, 1.88 and every target were already present, so the run did not test the install path |
 
-The fixture's `ns16550a` UART, the `virtio,mmio` count of 8, the `ReadOptions` setter and the error
+The fixture's `ns16550a` universal asynchronous receiver-transmitter (UART), the `virtio,mmio` count of 8, the `ReadOptions` setter and the error
 offsets all came out as the rustdoc says.
 
 ## Questions, from its write-up
