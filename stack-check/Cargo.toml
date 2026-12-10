@@ -1,0 +1,28 @@
+[package]
+name = "stack-check"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Builds the crate the way a small-stack kernel does, so the stack frames of its functions can be measured"
+
+# A staticlib of one public wrapper per function whose frame the check bounds, compiled with the
+# crate's callees inlined as a kernel's link-time optimization inlines them. `stack-check/frames`
+# builds it for a bare-metal target and reads the frames out of the object.
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+device_tree_blob = { path = ".." }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+panic = "abort"
+
+[workspace]
+members = ["."]

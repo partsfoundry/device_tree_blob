@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Report the stack frame of each function a small-stack caller reaches, and fail past a bound.
+
+Builds `stack-check/`, a staticlib that wraps the crate's lookups with the crate's code inlined
+into each wrapper as a kernel's link-time optimization inlines it, for each bare-metal target with
+`-Z emit-stack-sizes`, and reads every function's frame out of the object with `llvm-readobj`.
+Needs a nightly toolchain with the `llvm-tools` component and each target installed.
+
+A frame over `--bound` bytes (1024 by default) fails, unless `stack-check/known-large` lists the
+function with a higher bound and the reason. The wrappers named in REQUIRED must be present, so a
+renamed wrapper cannot pass by vanishing.
+
+    stack-check/frames [--toolchain nightly-YYYY-MM-DD] [--bound 1024] [target ...]
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+# A dated nightly: -Z emit-stack-sizes is unstable, so the check moves to a newer one on purpose.
+TOOLCHAIN = "nightly-2026-12-09"
+DEFAULT_TARGETS = ["aarch64-unknown-none-softfloat", "riscv64imac-unknown-none-elf"]
+REQUIRED = ["frame_translate_to_root", "frame_register_regions", "frame_pci_host_bridge_ranges"]
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def run(command, **kwargs):
+    return subprocess.run(command, check=True, text=True, capture_output=True, **kwargs).stdout
+
+
+def known_large():
+    """The functions allowed past the bound: name, bound, reason, one a line."""
+    allowed = {}
+    with open(os.path.join(ROOT, "stack-check", "known-large")) as handle:
+        for line in handle:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                name, bound, reason = line.split(None, 2)
+                allowed[name] = (int(bound), reason)
+    return allowed
+
+
+def frames(toolchain, target):
+    """Every function's frame in bytes, by name, for one target."""
+    env = dict(os.environ, RUSTFLAGS="-Z emit-stack-sizes")
+    manifest = os.path.join(ROOT, "stack-check", "Cargo.toml")
+    subprocess.run(
+        ["cargo", f"+{toolchain}", "build", "--release", "--quiet", "--target", target,
+         "--manifest-path", manifest],
+        check=True, env=env)
+    sysroot = run(["rustc", f"+{toolchain}", "--print", "sysroot"]).strip()
+    host = re.search(r"host: (\S+)", run(["rustc", f"+{toolchain}", "-vV"])).group(1)
+    readobj = os.path.join(sysroot, "lib", "rustlib", host, "bin", "llvm-readobj")
+    archive = os.path.join(ROOT, "stack-check", "target", target, "release", "libstack_check.a")
+    found, name = {}, None
+    for line in run([readobj, "--stack-sizes", archive]).splitlines():
+        match = re.search(r"Functions: \[(.*)\]", line)
+        if match:
+            name = match.group(1)
+        match = re.search(r"Size: (0x[0-9A-Fa-f]+)", line)
+        if match and name:
+            found[name] = max(found.get(name, 0), int(match.group(1), 16))
+    return found
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--toolchain", default=TOOLCHAIN)
+    parser.add_argument("--bound", type=int, default=1024, help="the largest frame, in bytes")
+    parser.add_argument("targets", nargs="*", default=DEFAULT_TARGETS)
+    args = parser.parse_args()
+    allowed = known_large()
+    failed = False
+    for target in args.targets:
+        found = frames(args.toolchain, target)
+        print(f"{target}: bound {args.bound} bytes")
+        for name in REQUIRED:
+            if name not in found:
+                print(f"  MISSING {name}")
+                failed = True
+        for name, size in sorted(found.items(), key=lambda item: -item[1]):
+            if size < 128:
+                continue
+            bound, why = allowed.get(name, (args.bound, ""))
+            over = size > bound
+            failed |= over
+            note = f"  (known: {why})" if name in allowed else ""
+            print(f"  {'FAIL' if over else 'ok  '} {size:6} {name[:90]}{note}")
+        stale = [name for name in allowed if name not in found]
+        for name in stale:
+            print(f"  STALE known-large entry {name}: no such function")
+            failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

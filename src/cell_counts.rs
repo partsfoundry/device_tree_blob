@@ -52,7 +52,7 @@ pub enum MissingCellCounts {
 }
 
 /// The specification's `#address-cells` and `#size-cells` for a node that declares neither.
-const SPECIFICATION_DEFAULTS: (u32, u32) = (2, 1);
+pub(crate) const SPECIFICATION_DEFAULTS: (u32, u32) = (2, 1);
 /// Linux's count, address and size alike, when no node on the path declares one.
 const INHERITED_FALLBACK_CELLS: u32 = 1;
 
@@ -87,20 +87,30 @@ impl Count {
     /// The count the node at `depth` gives its children under `mode`; `None` when `mode` refuses
     /// to choose.
     fn for_children_of(&self, depth: usize, default: u32, mode: MissingCellCounts) -> Option<u32> {
-        let nearest = self.nearest[depth];
-        if self.declared[depth] {
-            return nearest;
-        }
-        match mode {
-            MissingCellCounts::Strict => match nearest {
-                Some(count) => (count == default).then_some(count),
-                // No node on the path declares: the specification's default and Linux's
-                // fallback must agree for the count to be read.
-                None => (default == INHERITED_FALLBACK_CELLS).then_some(default),
-            },
-            MissingCellCounts::Inherited => Some(nearest.unwrap_or(INHERITED_FALLBACK_CELLS)),
-            MissingCellCounts::SpecificationDefaults => Some(default),
-        }
+        children_count(self.declared[depth], self.nearest[depth], default, mode)
+    }
+}
+
+/// The count a node gives its children under `mode`, given whether it declares one itself and the
+/// count of the nearest node at or above it that does; `None` when `mode` refuses to choose.
+pub(crate) fn children_count(
+    declared: bool,
+    nearest: Option<u32>,
+    default: u32,
+    mode: MissingCellCounts,
+) -> Option<u32> {
+    if declared {
+        return nearest;
+    }
+    match mode {
+        MissingCellCounts::Strict => match nearest {
+            Some(count) => (count == default).then_some(count),
+            // No node on the path declares: the specification's default and Linux's
+            // fallback must agree for the count to be read.
+            None => (default == INHERITED_FALLBACK_CELLS).then_some(default),
+        },
+        MissingCellCounts::Inherited => Some(nearest.unwrap_or(INHERITED_FALLBACK_CELLS)),
+        MissingCellCounts::SpecificationDefaults => Some(default),
     }
 }
 
@@ -130,11 +140,6 @@ impl OpenCounts {
         self.bus_address_cells.begin(depth);
         self.bus_size_cells.begin(depth);
         self.begin_at[depth] = token_at;
-    }
-
-    /// Where the node open at `depth` begins.
-    pub(crate) fn begin_at(&self, depth: usize) -> usize {
-        self.begin_at[depth]
     }
 
     /// The node open at `depth` has property `name`. A count that is not one cell long is not a

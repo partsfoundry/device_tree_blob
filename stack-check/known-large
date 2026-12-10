@@ -1,0 +1,5 @@
+# Functions allowed a frame over the bound of stack-check/frames: name, the largest frame in
+# bytes, then the reason. An entry for a function that no longer exists fails the script.
+frame_node_register_regions 2560 walks the whole tree with OpenCounts' per-depth arrays; see the README's BUGS
+frame_memory_regions 2560 walks the whole tree with OpenCounts' per-depth arrays; see the README's BUGS
+frame_reserved_memory_regions 2560 walks the whole tree with OpenCounts' per-depth arrays; see the README's BUGS
