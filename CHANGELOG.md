@@ -10,7 +10,7 @@ sentence beside it.
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,
   `parent_property_compatible`, `node_properties`, `node_register_regions`,
   `pointer_handle_property` and `Node::property`. Calls that pass bytes, a byte literal or a
-  `&[u8]` compile unchanged; a call that relied on deref coercion from a type with no
+  `&[u8]` compile unchanged. A call that relied on deref coercion from a type with no
   `AsRef<[u8]>` impl, or that names one of these functions as a function pointer, needs
   `.as_ref()` or `&x[..]`.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
