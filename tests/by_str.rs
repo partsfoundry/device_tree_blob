@@ -3,9 +3,9 @@
 //!
 //! The fixtures are trees from QEMU's riscv64 and aarch64 `virt` machines and a real JH7110 board.
 //! Each test walks a fixture, builds every node's path and reads every node's property names out
-//! of the blob, then asks each lookup both ways. The forms agree because each lookup takes
-//! `impl AsRef<[u8]>` and compares the same bytes; these tests pin that, so a later change to one
-//! form alone turns up here.
+//! of the blob, then asks each lookup for a `&str` and for its bytes. The forms agree because
+//! each lookup takes `impl AsRef<[u8]>` and compares the same bytes; these tests pin that, so a
+//! later change to one form alone turns up here.
 
 use device_tree_blob::{BusRegion, DeviceTreeBlob, Node, Region};
 use std::collections::BTreeSet;
