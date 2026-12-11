@@ -1650,6 +1650,10 @@ mod pci;
 
 pub use pci::{PciAddressSpace, PciBusAddressHighCell, PciRange, PciRanges};
 
+mod interrupt;
+
+pub use interrupt::{InterruptMap, InterruptMapEntry};
+
 /// One slot per depth a walk can reach, and one for depth 0 above the root, so a per-depth stack
 /// indexed by a depth [`Tokens`] hands out is never out of bounds.
 const DEPTH_SLOTS: usize = MAXIMUM_DEPTH + 1;

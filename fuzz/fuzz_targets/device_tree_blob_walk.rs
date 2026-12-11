@@ -11,7 +11,8 @@
 #![no_main]
 
 use device_tree_blob::{
-    BusRegion, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, ReadOptions, Region,
+    BusRegion, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, MissingCellCounts, ReadOptions,
+    Region,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -158,6 +159,44 @@ fuzz_target!(|data: &[u8]| {
                         error.kind(),
                         ErrorKind::BadValue | ErrorKind::RegionOverflow
                     ));
+                    assert!(error.offset() < data.len());
+                    refused = Some(error);
+                }
+            }
+        }
+    }
+
+    // Every node read as an interrupt nexus. The walk ends after its last entry or first refusal,
+    // each refusal is `BadValue` inside the blob, and a lookup of an entry's own child pair runs
+    // the mask and parent walk over the same entries.
+    for node in dtb.nodes() {
+        let Ok(Some(mut map)) = node.interrupt_map() else {
+            continue;
+        };
+        let mut refused: Option<Error> = None;
+        let mut address = [0u32; MAXIMUM_CELLS as usize];
+        let mut specifier = [0u32; MAXIMUM_CELLS as usize];
+        loop {
+            let (lower, upper) = map.size_hint();
+            assert!(lower <= 1 && upper.is_none_or(|upper| lower <= upper));
+            let Some(entry) = map.next() else {
+                assert_eq!(map.size_hint(), (0, Some(0)));
+                break;
+            };
+            assert!(refused.is_none(), "the walk went on after a refusal");
+            match entry {
+                Ok(entry) => {
+                    let found = entry.child_unit_address();
+                    address[..found.len()].copy_from_slice(found);
+                    let found = entry.child_specifier();
+                    specifier[..found.len()].copy_from_slice(found);
+                    let _ = node.interrupt_map_lookup(
+                        &address[..entry.child_unit_address().len()],
+                        &specifier[..entry.child_specifier().len()],
+                    );
+                }
+                Err(error) => {
+                    assert_eq!(error.kind(), ErrorKind::BadValue);
                     assert!(error.offset() < data.len());
                     refused = Some(error);
                 }

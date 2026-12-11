@@ -303,3 +303,86 @@ fn pci_ranges_refuse_a_short_or_misaligned_value() {
         }
     }
 }
+
+/// Falsification: replayable
+/// `falsifications/verification.interrupt_map_entries_stay_inside_their_value.patch`
+/// **An `interrupt-map` entry splits only inside its value, and its width is bounded.** For any
+/// four cell counts and any value of up to 68 bytes, the widths are valid exactly when every
+/// address count is at most `MAXIMUM_CELLS` and both interrupt counts lie in 1 to
+/// `MAXIMUM_CELLS`; each half consumes exactly its counts' cells or refuses `BadValue` at the
+/// entry, and a whole entry never runs past the value.
+#[kani::proof]
+#[kani::unwind(12)]
+fn interrupt_map_entries_stay_inside_their_value() {
+    let child_unit_cells: u32 = kani::any();
+    let child_interrupt_cells: u32 = kani::any();
+    let parent_unit_cells: u32 = kani::any();
+    let parent_interrupt_cells: u32 = kani::any();
+    let bytes: [u8; 68] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value = &bytes[..length];
+
+    let widths = interrupt::EntryWidths::new(
+        child_unit_cells,
+        child_interrupt_cells,
+        parent_unit_cells,
+        parent_interrupt_cells,
+    );
+
+    match widths {
+        Some(widths) => {
+            assert!(child_unit_cells <= MAXIMUM_CELLS);
+            assert!(child_interrupt_cells >= 1 && child_interrupt_cells <= MAXIMUM_CELLS);
+            assert!(parent_unit_cells <= MAXIMUM_CELLS);
+            assert!(parent_interrupt_cells >= 1 && parent_interrupt_cells <= MAXIMUM_CELLS);
+            assert!(widths.bytes() <= (4 + 4 + 1 + 4 + 4) * 4);
+            assert_eq!(widths.bytes() % 4, 0);
+
+            match interrupt::split_prefix(value, 0, child_unit_cells, child_interrupt_cells) {
+                Ok((prefix, prefix_bytes)) => {
+                    let prefix_cells =
+                        child_unit_cells as usize + child_interrupt_cells as usize + 1;
+                    assert_eq!(prefix_bytes, prefix_cells * 4);
+                    assert!(prefix_bytes <= length);
+                    assert_eq!(prefix.child_unit_cells, child_unit_cells as usize);
+                    assert_eq!(prefix.child_specifier_cells, child_interrupt_cells as usize);
+                    match interrupt::split_parent(
+                        &value[prefix_bytes..],
+                        0,
+                        parent_unit_cells,
+                        parent_interrupt_cells,
+                    ) {
+                        Ok((parent, parent_bytes)) => {
+                            let parent_cells =
+                                parent_unit_cells as usize + parent_interrupt_cells as usize;
+                            assert_eq!(parent_bytes, parent_cells * 4);
+                            assert_eq!(prefix_bytes + parent_bytes, widths.bytes());
+                            assert!(widths.bytes() <= length);
+                            assert_eq!(parent.unit_cells, parent_unit_cells as usize);
+                            assert_eq!(parent.specifier_cells, parent_interrupt_cells as usize);
+                        }
+                        Err(error) => {
+                            assert_eq!(error, Error::new(ErrorKind::BadValue, 0));
+                            assert!(length < widths.bytes());
+                        }
+                    }
+                }
+                Err(error) => {
+                    assert_eq!(error, Error::new(ErrorKind::BadValue, 0));
+                    let prefix_cells =
+                        child_unit_cells as usize + child_interrupt_cells as usize + 1;
+                    assert!(length < prefix_cells * 4);
+                }
+            }
+        }
+        None => assert!(
+            child_unit_cells > MAXIMUM_CELLS
+                || child_interrupt_cells == 0
+                || child_interrupt_cells > MAXIMUM_CELLS
+                || parent_unit_cells > MAXIMUM_CELLS
+                || parent_interrupt_cells == 0
+                || parent_interrupt_cells > MAXIMUM_CELLS
+        ),
+    }
+}

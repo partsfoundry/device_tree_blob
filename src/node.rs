@@ -259,6 +259,13 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The node's own one-cell property `name`; `None` when it has none or the value is not one
+    /// cell long.
+    pub(crate) fn own_cells(&self, name: &[u8]) -> Option<u32> {
+        let cell = <[u8; 4]>::try_from(self.property_bytes(name)?).ok()?;
+        Some(u32::from_be_bytes(cell))
+    }
+
     /// Whether the node's `phandle`, or its legacy `linux,phandle`, is `pointer_handle`.
     fn carries_pointer_handle(&self, pointer_handle: u32) -> bool {
         [b"phandle".as_slice(), b"linux,phandle"]
