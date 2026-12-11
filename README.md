@@ -252,11 +252,12 @@ to move.
 ## Fuzzing
 
 The repository holds one fuzz target, `fuzz/fuzz_targets/device_tree_blob_walk.rs`, which feeds
-arbitrary bytes through `from_bytes` and every lookup. It needs a nightly toolchain and
-cargo-fuzz; `fuzz/README.md` gives the commands to build and run it. The shared workflows run
-weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from_pointer` is
-`unsafe`, so the weekly run does not fuzz this crate, although the target never calls
-`from_pointer`.
+arbitrary bytes through `from_bytes` and every lookup. `.github/workflows/fuzz.yml` runs it for five
+minutes every Tuesday at 06:45 UTC and on dispatch, and a crash, hang, out-of-memory or leak turns
+the run red. Its crash inputs are public. The crate's one `unsafe` item, `from_pointer`, is an
+`unsafe fn` that only `unsafe` code can call, and the target holds no `unsafe`. So every path the
+target runs is safe code, and a crash is a panic or a hang. To run it by hand you need a nightly
+toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
 
 ## BUGS
 
