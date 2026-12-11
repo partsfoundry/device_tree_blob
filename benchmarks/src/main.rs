@@ -327,17 +327,17 @@ const BUSES: u32 = 64;
 const DEVICES_PER_BUS: u32 = 128;
 const LAST_BUS: u32 = BUSES - 1;
 const LAST_DEVICE: u32 = DEVICES_PER_BUS - 1;
-const LAST_ADDRESS: u32 = LAST_BUS * DEVICES_PER_BUS + LAST_DEVICE;
-const LAST_HANDLE: u32 = LAST_ADDRESS + 1;
+const LAST_DEVICE_NUMBER: u32 = LAST_BUS * DEVICES_PER_BUS + LAST_DEVICE;
+const LAST_HANDLE: u32 = LAST_DEVICE_NUMBER + 1;
 const FIRST_PATH: &str = "/bus@0/device@0";
 const FIRST_HANDLE: u32 = 1;
 
 fn last_path() -> String {
-    format!("/bus@{LAST_BUS:x}/device@{LAST_ADDRESS:x}")
+    format!("/bus@{LAST_BUS:x}/device@{LAST_DEVICE_NUMBER:x}")
 }
 
 fn last_node_name() -> String {
-    format!("device@{LAST_ADDRESS:x}")
+    format!("device@{LAST_DEVICE_NUMBER:x}")
 }
 
 /// A whole flattened device tree of 8,257 nodes, built here so no large binary lives in the
@@ -359,11 +359,11 @@ fn large_tree() -> Vec<u8> {
         builder.property("ranges", &[]);
         builder.property("reg", &cells(&[0, bus, 0x10_0000]));
         for device in 0..DEVICES_PER_BUS {
-            let address = bus * DEVICES_PER_BUS + device;
-            builder.begin_node(&format!("device@{address:x}"));
+            let number = bus * DEVICES_PER_BUS + device;
+            builder.begin_node(&format!("device@{number:x}"));
             builder.property("compatible", b"large,device\0");
-            builder.property("reg", &cells(&[0, address, 0x100]));
-            builder.property("phandle", &cells(&[address + 1]));
+            builder.property("reg", &cells(&[0, number, 0x100]));
+            builder.property("phandle", &cells(&[number + 1]));
             builder.property("status", b"okay\0");
             builder.end_node();
         }
