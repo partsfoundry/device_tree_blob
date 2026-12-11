@@ -6,9 +6,9 @@
 //! is untrusted input: every offset is checked, every walk is bounded, and a malformed blob is an
 //! [`Error`] rather than a panic. The crate is pure logic with no target code, so its tests run on
 //! the host against trees dumped from QEMU's `virt` machines and against hand-built hostile blobs.
-//!
 //! The format is the flattened one that chapter 5 of the Devicetree Specification (release 0.4)
-//! defines, and the one libfdt reads.
+//! defines, and the one libfdt reads. A lookup's node name, path or `compatible` entry takes
+//! `impl AsRef<[u8]>`, so `tree.find_compatible("ns16550a")` and `b"ns16550a"` answer alike.
 //!
 //! # Examples
 //!
@@ -37,10 +37,6 @@
 //! assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
 //! # Ok::<(), device_tree_blob::Error>(())
 //! ```
-//!
-//! A lookup's node name, path or `compatible` entry takes `impl AsRef<[u8]>`, so a caller holding
-//! a `&str` passes it directly, and `tree.find_compatible("ns16550a")` equals
-//! `tree.find_compatible(b"ns16550a")`.
 
 #![no_std]
 
