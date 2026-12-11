@@ -225,7 +225,7 @@ impl Node<'_> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
+    /// let serial = tree.find_node("/soc/serial").expect("QEMU's UART");
     /// let mut uart = [BusRegion::default(); 1];
     /// let found = serial.register_regions(&mut uart)?;
     /// assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
@@ -238,7 +238,7 @@ impl Node<'_> {
         if self.depth < 2 {
             return Ok(0);
         }
-        let Some(value) = self.property(b"reg") else {
+        let Some(value) = self.property_bytes(b"reg") else {
             return Ok(0);
         };
         let mut ancestry = Ancestry::new(&self.tree);
@@ -287,7 +287,7 @@ impl Node<'_> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+    /// let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
     /// let mut uart = [BusRegion::default(); 1];
     /// serial.register_regions(&mut uart)?;
     /// assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));

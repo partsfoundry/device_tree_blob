@@ -317,7 +317,7 @@ impl PciRange {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let bridge = tree.find_node(b"/soc/pci").expect("QEMU's PCI host bridge");
+    /// let bridge = tree.find_node("/soc/pci").expect("QEMU's PCI host bridge");
     /// let input_output = bridge
     ///     .pci_host_bridge_ranges()?
     ///     .expect("the bridge has `ranges`")
@@ -488,7 +488,7 @@ impl<'a> Node<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let bridge = tree.find_node(b"/soc/pci").expect("a host bridge");
+    /// let bridge = tree.find_node("/soc/pci").expect("a host bridge");
     /// let window = bridge.pci_host_bridge_ranges()?.expect("a `ranges`").nth(1).unwrap()?;
     /// assert_eq!(window.pci_bus_address_high_cell().space(), PciAddressSpace::Memory32Bit);
     /// assert_eq!(window.parent_bus_address(), BusAddress::new(0x4000_0000));
@@ -501,12 +501,12 @@ impl<'a> Node<'a> {
     #[doc(alias = "of_pci_range_parser")]
     #[doc(alias = "ofw_pci_range")]
     pub fn pci_host_bridge_ranges(&self) -> Result<Option<PciRanges<'a>>, Error> {
-        let Some(value) = self.property(b"ranges") else {
+        let Some(value) = self.property_bytes(b"ranges") else {
             return Ok(None);
         };
         let value_at = self.tree.offset_of(value);
         let refused = Error::new(ErrorKind::BadValue, value_at);
-        if self.property(b"device_type") != Some(PCI_DEVICE_TYPE) {
+        if self.property_bytes(b"device_type") != Some(PCI_DEVICE_TYPE) {
             return Err(refused);
         }
         if self.own_cells(b"#address-cells") != Some(PCI_BUS_ADDRESS_CELLS) {
@@ -520,7 +520,7 @@ impl<'a> Node<'a> {
     /// The node's own one-cell property `name`; `None` when it has none or the value is not one
     /// cell long.
     fn own_cells(&self, name: &[u8]) -> Option<u32> {
-        let cell = <[u8; 4]>::try_from(self.property(name)?).ok()?;
+        let cell = <[u8; 4]>::try_from(self.property_bytes(name)?).ok()?;
         Some(u32::from_be_bytes(cell))
     }
 }
