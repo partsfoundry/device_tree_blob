@@ -667,7 +667,7 @@ fn an_empty_map_has_no_entries_and_matches_nothing() {
 }
 
 #[test]
-fn the_mask_must_be_the_childs_width() {
+fn the_mask_must_match_the_child_width() {
     let parents = [Parent {
         name: b"intc",
         handle: 5,

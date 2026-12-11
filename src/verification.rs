@@ -333,9 +333,9 @@ fn interrupt_map_entries_stay_inside_their_value() {
     match widths {
         Some(widths) => {
             assert!(child_unit_cells <= MAXIMUM_CELLS);
-            assert!(child_interrupt_cells >= 1 && child_interrupt_cells <= MAXIMUM_CELLS);
+            assert!((1..=MAXIMUM_CELLS).contains(&child_interrupt_cells));
             assert!(parent_unit_cells <= MAXIMUM_CELLS);
-            assert!(parent_interrupt_cells >= 1 && parent_interrupt_cells <= MAXIMUM_CELLS);
+            assert!((1..=MAXIMUM_CELLS).contains(&parent_interrupt_cells));
             assert!(widths.bytes() <= (4 + 4 + 1 + 4 + 4) * 4);
             assert_eq!(widths.bytes() % 4, 0);
 

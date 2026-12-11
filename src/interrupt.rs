@@ -102,15 +102,15 @@ impl<'a> InterruptMapEntry<'a> {
     fn matches(&self, child_unit: &[u32], specifier: &[u32], mask: &[u32]) -> bool {
         let found_unit = self.child_unit_address();
         let found_specifier = self.child_specifier();
-        for (index, (found, wanted)) in found_unit.iter().zip(child_unit).enumerate() {
-            if found & mask[index] != wanted & mask[index] {
+        // The child unit is the first `A` cells of the mask; the specifier follows it.
+        let (unit_mask, specifier_mask) = mask.split_at(found_unit.len());
+        for ((found, wanted), mask) in found_unit.iter().zip(child_unit).zip(unit_mask) {
+            if found & mask != wanted & mask {
                 return false;
             }
         }
-        // The child unit is the first `A` cells of the mask; the specifier follows it.
-        let offset = found_unit.len();
-        for (index, (found, wanted)) in found_specifier.iter().zip(specifier).enumerate() {
-            if found & mask[offset + index] != wanted & mask[offset + index] {
+        for ((found, wanted), mask) in found_specifier.iter().zip(specifier).zip(specifier_mask) {
+            if found & mask != wanted & mask {
                 return false;
             }
         }
@@ -363,7 +363,7 @@ pub(crate) struct ParentCells {
 }
 
 /// Split one entry's child half and parent handle from `rest`, or refuse at `entry_at` when the
-/// value ends first or a count is outside its range.
+/// value ends first. `InterruptMap::new` has checked both counts.
 pub(crate) fn split_prefix(
     rest: &[u8],
     entry_at: usize,
@@ -371,9 +371,6 @@ pub(crate) fn split_prefix(
     child_interrupt_cells: u32,
 ) -> Result<(Prefix, usize), Error> {
     let refused = Error::new(ErrorKind::BadValue, entry_at);
-    if !valid_unit_cells(child_unit_cells) || !valid_interrupt_cells(child_interrupt_cells) {
-        return Err(refused);
-    }
     let unit_cells = child_unit_cells as usize;
     let specifier_cells = child_interrupt_cells as usize;
     // At most 3 + 1 + 1 cells, so neither the sum nor the product can overflow.
@@ -395,8 +392,8 @@ pub(crate) fn split_prefix(
     ))
 }
 
-/// Split one entry's parent half from `rest`, or refuse at `entry_at` when the value ends first
-/// or a count is outside its range.
+/// Split one entry's parent half from `rest`, or refuse at `entry_at` when the value ends first.
+/// `EntryWidths::new` has checked both counts.
 pub(crate) fn split_parent(
     rest: &[u8],
     entry_at: usize,
@@ -404,9 +401,6 @@ pub(crate) fn split_parent(
     parent_interrupt_cells: u32,
 ) -> Result<(ParentCells, usize), Error> {
     let refused = Error::new(ErrorKind::BadValue, entry_at);
-    if !valid_unit_cells(parent_unit_cells) || !valid_interrupt_cells(parent_interrupt_cells) {
-        return Err(refused);
-    }
     let unit_cells = parent_unit_cells as usize;
     let specifier_cells = parent_interrupt_cells as usize;
     let bytes = (unit_cells + specifier_cells) * 4;
