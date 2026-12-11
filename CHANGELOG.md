@@ -16,6 +16,8 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- The README and the crate documentation state the scope: writing, editing, overlays and an owned
+  tree are out of scope, and `dtoolkit` and `vm-fdt` cover them.
 
 ## 0.1.0
 

@@ -162,6 +162,15 @@ A few behaviors a stranger may not expect:
 - A tree nested deeper than `MAXIMUM_DEPTH` (64) is refused with `ErrorKind::TooDeep`, and a
   `reg` under more than `MAXIMUM_CELLS` (4) cells is `ErrorKind::BadValue`.
 
+## What it does not do
+
+The crate reads a blob and never writes one: writing, editing, overlays and an owned tree are out
+of scope. `dtoolkit` edits a blob in place without an allocator, and offers an owned tree and
+overlays behind its `write` and `overlay` features. `vm-fdt` writes a new blob with an allocator.
+A caller with no allocator that must add or resize a property, such as `/chosen`'s
+`linux,initrd-start`, writes the new blob into its own buffer and reads the result back with this
+crate.
+
 ## What the proofs cover
 
 Kani harnesses in `src/verification.rs` prove the leaf readers and the token step:
