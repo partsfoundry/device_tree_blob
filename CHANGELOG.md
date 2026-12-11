@@ -5,6 +5,14 @@ sentence beside it.
 
 ## Unreleased
 
+- `DeviceTreeBlob::cpus` walks `/cpus` and yields each CPU node. `Cpu::hardware_ids` reads its
+  `reg` as one or more hardware identifiers (IDs) under `/cpus`'s `#address-cells`.
+  `Cpu::status` and `Cpu::enable_method` read how the firmware marks and starts a core.
+  `Cpu::timebase_frequency` and `Cpu::clock_frequency` read the node's own value, or `/cpus`'s
+  where the node declares none.
+  `tests/cpus.rs` pins the four-core QEMU aarch64 fixture, the QEMU riscv64 fixture and the
+  `VisionFive` 2 board fixture, the disabled core among them, and hand-built trees for the frequency
+  fallback and the cell-count modes.
 - Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
   so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,

@@ -48,13 +48,19 @@ fn main() -> Result<(), Error> {
 
     // Translated through every `ranges` above it, it is a processor physical address.
     assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+
+    // Every CPU node, with the hardware ID that names it to the firmware and the clock that
+    // times it. On RISC-V the ID is the hart ID.
+    let cpu = tree.cpus().next().expect("QEMU writes /cpus");
+    assert_eq!(cpu.hardware_ids()?.next(), Some(0));
+    assert_eq!(cpu.timebase_frequency()?, Some(10_000_000));
     Ok(())
 }
 ```
 
 `include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`find_compatible` and `Node::translate_to_root`.
+`find_compatible`, `Node::translate_to_root` and `cpus`.
 
 ## What it reads
 
@@ -67,6 +73,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
+| The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency`, `Cpu::clock_frequency` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 
@@ -148,6 +155,13 @@ A few behaviors a stranger may not expect:
   `#address-cells` is not 3, a first cell with a reserved bit set, a value wider than 64 bits and a
   window that wraps. Linux's `of_pci_range_parser_one` (`drivers/of/address.c`) instead merges
   adjacent windows of one kind and leaves out a partial entry at the end; this crate does neither.
+- `cpus` yields every `cpu` or `cpu@<unit address>` child of `/cpus`, and not the `cpu-map`
+  node beside them. It yields a core marked `status = "disabled"` too, so a caller sees every
+  core the firmware describes and picks the ones to start.
+- A CPU node's `reg` is its hardware ID, as many 32-bit cells as `/cpus` gives an address. The
+  tree's `MissingCellCounts` mode decides that count where `/cpus` declares none, as it decides
+  every other. A CPU node's `timebase-frequency` or `clock-frequency` wins over `/cpus`'s, and
+  `/cpus`'s applies where the node declares none.
 - `initial_ramdisk` returns `Ok(None)` when either property is missing, or when the end is not
   above the start; only a property of the wrong length is an error. `boot_arguments` returns the
   value up to its first zero byte.

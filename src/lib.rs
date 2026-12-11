@@ -1672,6 +1672,10 @@ impl<'a> DeviceTreeBlob<'a> {
     }
 }
 
+mod cpus;
+
+pub use cpus::{Cpu, CpuIds, Cpus, EnableMethods};
+
 mod node;
 
 pub use node::{Children, CompatibleNodes, Node, Nodes, Properties, Property};
