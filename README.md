@@ -256,10 +256,10 @@ cargo run --release --manifest-path benchmarks/Cargo.toml
 
 The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes. The target is each
 fixture's serial port, and on the large tree both the first device and the last, so a lookup that
-stops at the node shows its cost beside one that walks the whole tree. Nanoseconds per call, the
-fastest of seven samples, on an x86_64 Linux host with an Intel Xeon Platinum 8160 at 2.10
-gigahertz (GHz) and 80 hardware threads (one per core), built with rustc 1.100.1 in release mode
-with fat link-time optimization and one code-generation unit:
+stops at the node shows its cost beside one that walks the whole tree. The numbers are nanoseconds
+per call, the fastest of seven samples. They were taken on an x86_64 Linux host with an Intel Xeon
+Platinum 8160 at 2.10 gigahertz (GHz) and 80 hardware threads (one per core). The build was rustc
+1.100.1 in release mode, with fat link-time optimization and one code-generation unit.
 
 | Fixture | `from_bytes` | `find_node` | `node_property` | `Node::property` | `pointer_handle_property` | `node_register_regions` | `Node::register_regions` |
 |---|---:|---:|---:|---:|---:|---:|---:|
