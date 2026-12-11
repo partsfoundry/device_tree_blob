@@ -1,0 +1,22 @@
+Falsifies `device_tree_blob::verification::interrupt_specifiers_stay_inside_their_value`.
+
+The defect: `next_specifier` counts one byte per cell where a cell is four bytes. A count of n then
+accepts n bytes as a whole specifier and reads no cell beyond the values those bytes hold, so a
+value shorter than its count's cells but at least the count's bytes is taken as a specifier of zero
+cells rather than refused. The count's bytes are what this crate gets wrong, not the endianness, so
+a tree with a short value is silently read instead of asked for more bytes.
+
+Expected to fail: the harness's `assert_eq!(consumed, cell_count as usize * 4)` on the `Ok` arm,
+for any count in 1 to `MAXIMUM_CELLS` and a value at least the count's bytes long.
+
+--- a/src/interrupt.rs
++++ b/src/interrupt.rs
+@@ -204,7 +204,7 @@
+     if !(1..=MAXIMUM_CELLS).contains(&cell_count) {
+         return Err(refused);
+     }
+-    let bytes = cell_count as usize * 4;
++    let bytes = cell_count as usize;
+     let Some(value) = rest.get(..bytes) else {
+         return Err(refused);
+     };

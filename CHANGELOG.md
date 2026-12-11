@@ -5,6 +5,16 @@ sentence beside it.
 
 ## Unreleased
 
+- `Node::interrupts` yields a node's `interrupts` or `interrupts-extended` one specifier at a
+  time, each with the controller node it belongs to and the cells that controller's
+  `#interrupt-cells` gives it. `interrupts-extended` wins when both are present and pairs each
+  entry's handle with its own controller's width; a plain `interrupts` follows the node's own
+  `interrupt-parent` or the nearest ancestor's. A value that is not a whole number of
+  specifiers, a missing or out-of-range `#interrupt-cells`, and an `interrupt-parent` that is
+  not one cell or names no node are `ErrorKind::BadValue` at the value that refuses.
+  `tests/interrupts.rs` pins the QEMU platform-level interrupt controller (PLIC) and generic
+  interrupt controller (GIC) trees and the VisionFive 2 tree, and the harness
+  `interrupt_specifiers_stay_inside_their_value` proves the split.
 - `DeviceTreeBlob::node_by_pointer_handle` returns the node whose `phandle`, or legacy
   `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. A driver that
   follows `clocks = <&crg 15>` reads the provider node itself, then as many of its properties as

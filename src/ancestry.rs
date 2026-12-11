@@ -22,6 +22,7 @@ struct Declared<'a> {
     #[doc(alias = "size cell count")]
     bus_size_cells: Option<u32>,
     ranges: Option<&'a [u8]>,
+    interrupt_parent: Option<&'a [u8]>,
 }
 
 /// The nodes open above one node, from the root down: where each begins. It is filled in place,
@@ -90,6 +91,8 @@ impl<'t, 'a> Ancestry<'t, 'a> {
                 declared.bus_size_cells = cell.or(declared.bus_size_cells);
             } else if name.is(b"ranges") {
                 declared.ranges = Some(value);
+            } else if name.is(b"interrupt-parent") {
+                declared.interrupt_parent = Some(value);
             }
         }
         declared
@@ -98,6 +101,14 @@ impl<'t, 'a> Ancestry<'t, 'a> {
     /// The `ranges` value of the node open at `depth`, when it has one.
     pub(crate) fn ranges(&self, depth: usize) -> Option<&'a [u8]> {
         self.declared_by(depth).ranges
+    }
+
+    /// The `interrupt-parent` value the nearest ancestor above the node open at `depth` declares,
+    /// when one does; the node's own is not read here.
+    pub(crate) fn inherited_interrupt_parent(&self, depth: usize) -> Option<&'a [u8]> {
+        (1..depth)
+            .rev()
+            .find_map(|above| self.declared_by(above).interrupt_parent)
     }
 
     /// The `#address-cells` the node open at `depth` gives its children, under the tree's mode.

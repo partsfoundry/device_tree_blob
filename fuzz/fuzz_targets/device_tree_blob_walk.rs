@@ -60,6 +60,40 @@ fuzz_target!(|data: &[u8]| {
     let _ = dtb.pointer_handle_property(1, b"#interrupt-cells");
     let _ = dtb.node_by_pointer_handle(0);
     let _ = dtb.node_by_pointer_handle(u32::MAX);
+
+    // Every node's interrupts, from `interrupts` or `interrupts-extended`. The walk ends after its
+    // last specifier or first refusal, the hint holds before each item, each refusal is `BadValue`
+    // inside the blob, and every accepted specifier is as wide as its controller declares.
+    for node in dtb.nodes() {
+        let Ok(Some(mut found)) = node.interrupts() else {
+            continue;
+        };
+        let mut refused: Option<Error> = None;
+        loop {
+            let (lower, upper) = found.size_hint();
+            assert!(lower <= 1 && upper.is_none_or(|upper| lower <= upper));
+            let Some(interrupt) = found.next() else {
+                assert_eq!(found.size_hint(), (0, Some(0)));
+                break;
+            };
+            assert!(refused.is_none(), "the walk went on after a refusal");
+            match interrupt {
+                Ok(interrupt) => {
+                    let declared = interrupt
+                        .controller()
+                        .property(b"#interrupt-cells")
+                        .and_then(|value| <[u8; 4]>::try_from(value).ok())
+                        .map(u32::from_be_bytes);
+                    assert_eq!(declared, Some(interrupt.specifier().len() as u32));
+                }
+                Err(error) => {
+                    assert_eq!(error.kind(), ErrorKind::BadValue);
+                    assert!(error.offset() < data.len());
+                    refused = Some(error);
+                }
+            }
+        }
+    }
     for compat in [
         &b""[..],
         b"arm,pl031",

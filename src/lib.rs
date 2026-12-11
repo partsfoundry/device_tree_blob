@@ -1646,6 +1646,10 @@ mod node;
 
 pub use node::{Children, CompatibleNodes, Node, Nodes, Properties, Property};
 
+mod interrupt;
+
+pub use interrupt::{Interrupt, Interrupts};
+
 mod pci;
 
 pub use pci::{PciAddressSpace, PciBusAddressHighCell, PciRange, PciRanges};

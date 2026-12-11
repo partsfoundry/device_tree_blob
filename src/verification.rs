@@ -303,3 +303,39 @@ fn pci_ranges_refuse_a_short_or_misaligned_value() {
         }
     }
 }
+
+/// Falsification: replayable
+/// `falsifications/verification.interrupt_specifiers_stay_inside_their_value.patch`
+/// **An interrupt specifier splits only inside its value, and its width is the count's cells.**
+/// For any cell count and any value of up to four cells, `next_specifier` accepts exactly when
+/// the count lies in 1 to `MAXIMUM_CELLS` and the value holds that many cells; an accepted
+/// specifier takes exactly its count's bytes, lies inside the value, and decodes each cell
+/// big-endian.
+#[kani::proof]
+#[kani::unwind(6)]
+fn interrupt_specifiers_stay_inside_their_value() {
+    let cell_count: u32 = kani::any();
+    let bytes: [u8; 16] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value = &bytes[..length];
+    let valid = (1..=MAXIMUM_CELLS).contains(&cell_count);
+
+    match interrupt::next_specifier(value, 0, cell_count) {
+        Ok((specifier, consumed)) => {
+            assert!(valid);
+            assert_eq!(consumed, cell_count as usize * 4);
+            assert!(consumed <= length);
+            for (index, cell) in specifier[..cell_count as usize].iter().enumerate() {
+                let at = index * 4;
+                let expected =
+                    u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+                assert_eq!(*cell, expected);
+            }
+        }
+        Err(error) => {
+            assert_eq!(error, Error::new(ErrorKind::BadValue, 0));
+            assert!(!valid || length < cell_count as usize * 4);
+        }
+    }
+}
