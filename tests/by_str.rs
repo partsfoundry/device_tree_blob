@@ -7,7 +7,7 @@
 //! each lookup takes `impl AsRef<[u8]>` and compares the same bytes; these tests pin that, so a
 //! later change to one form alone turns up here.
 
-use device_tree_blob::{BusRegion, DeviceTreeBlob, Node, Region};
+use device_tree_blob::{BusRegion, CompatibleNodes, DeviceTreeBlob, Node, Region};
 use std::collections::BTreeSet;
 
 const FIXTURES: [&[u8]; 3] = [
@@ -251,6 +251,265 @@ fn pointer_handle_lookups_answer_a_str_as_their_bytes() {
             }
         }
     }
+}
+
+/// Assert that a lookup answered `expected` for each argument form tried.
+fn answers<T: PartialEq + core::fmt::Debug>(label: &str, expected: T, tried: [T; 4]) {
+    for answer in tried {
+        assert_eq!(answer, expected, "{label}");
+    }
+}
+
+// The owned forms are the point of these tests: `impl AsRef<[u8]>` accepts them, and clippy
+// would otherwise ask for the borrow the lookup can already take.
+#[allow(clippy::unnecessary_to_owned)]
+#[test]
+fn every_form_of_a_path_answers_alike() {
+    let tree = DeviceTreeBlob::from_bytes(FIXTURES[0]).unwrap();
+    let path = "/soc/serial@10000000";
+    let property = "compatible";
+
+    answers(
+        "find_node",
+        tree.find_node(path).map(|node| node.name()),
+        [
+            tree.find_node(path.as_bytes()).map(|node| node.name()),
+            tree.find_node(b"/soc/serial@10000000")
+                .map(|node| node.name()),
+            tree.find_node(String::from(path)).map(|node| node.name()),
+            tree.find_node(path.as_bytes().to_vec())
+                .map(|node| node.name()),
+        ],
+    );
+
+    let serial = tree.find_node(path).unwrap();
+    answers(
+        "Node::property",
+        serial.property(property),
+        [
+            serial.property(property.as_bytes()),
+            serial.property(b"compatible"),
+            serial.property(String::from(property)),
+            serial.property(property.as_bytes().to_vec()),
+        ],
+    );
+}
+
+#[allow(clippy::unnecessary_to_owned)]
+#[test]
+fn every_form_of_a_compatible_answers_alike() {
+    let tree = DeviceTreeBlob::from_bytes(FIXTURES[0]).unwrap();
+    let compatible = "ns16550a";
+
+    answers(
+        "find_compatible",
+        tree.find_compatible(compatible).map(|node| node.name()),
+        [
+            tree.find_compatible(compatible.as_bytes())
+                .map(|node| node.name()),
+            tree.find_compatible(b"ns16550a").map(|node| node.name()),
+            tree.find_compatible(String::from(compatible))
+                .map(|node| node.name()),
+            tree.find_compatible(compatible.as_bytes().to_vec())
+                .map(|node| node.name()),
+        ],
+    );
+
+    let names: Vec<&[u8]> = tree
+        .compatible_nodes(compatible)
+        .map(|node| node.name())
+        .collect();
+    answers(
+        "compatible_nodes",
+        names.clone(),
+        [
+            tree.compatible_nodes(compatible.as_bytes())
+                .map(|node| node.name())
+                .collect(),
+            tree.compatible_nodes(b"ns16550a")
+                .map(|node| node.name())
+                .collect(),
+            tree.compatible_nodes(String::from(compatible))
+                .map(|node| node.name())
+                .collect(),
+            tree.compatible_nodes(compatible.as_bytes().to_vec())
+                .map(|node| node.name())
+                .collect(),
+        ],
+    );
+
+    // The iterator holds the owned entry, and a clone of it walks on by itself.
+    let matches: CompatibleNodes<'_, String> = tree.compatible_nodes(String::from(compatible));
+    assert_eq!(
+        matches.clone().map(|node| node.name()).collect::<Vec<_>>(),
+        names
+    );
+}
+
+#[allow(clippy::unnecessary_to_owned)]
+#[test]
+fn every_form_of_a_property_lookup_answers_alike() {
+    let tree = DeviceTreeBlob::from_bytes(FIXTURES[0]).unwrap();
+    let node = "serial";
+    let property = "compatible";
+
+    answers(
+        "node_property",
+        tree.node_property(node, property).unwrap(),
+        [
+            tree.node_property(node.as_bytes(), property.as_bytes())
+                .unwrap(),
+            tree.node_property(b"serial", b"compatible").unwrap(),
+            tree.node_property(String::from(node), String::from(property))
+                .unwrap(),
+            tree.node_property(node.as_bytes().to_vec(), property.as_bytes().to_vec())
+                .unwrap(),
+        ],
+    );
+
+    answers(
+        "node_property_inherited",
+        tree.node_property_inherited("cpu", "timebase-frequency")
+            .unwrap(),
+        [
+            tree.node_property_inherited(b"cpu", b"timebase-frequency".as_slice())
+                .unwrap(),
+            tree.node_property_inherited(b"cpu", b"timebase-frequency")
+                .unwrap(),
+            tree.node_property_inherited(String::from("cpu"), String::from("timebase-frequency"))
+                .unwrap(),
+            tree.node_property_inherited(b"cpu".to_vec(), b"timebase-frequency".to_vec())
+                .unwrap(),
+        ],
+    );
+
+    answers(
+        "node_property_compatible",
+        tree.node_property_compatible("riscv,plic0", "riscv,ndev")
+            .unwrap(),
+        [
+            tree.node_property_compatible("riscv,plic0".as_bytes(), "riscv,ndev".as_bytes())
+                .unwrap(),
+            tree.node_property_compatible(b"riscv,plic0", b"riscv,ndev")
+                .unwrap(),
+            tree.node_property_compatible(String::from("riscv,plic0"), String::from("riscv,ndev"))
+                .unwrap(),
+            tree.node_property_compatible(b"riscv,plic0".to_vec(), b"riscv,ndev".to_vec())
+                .unwrap(),
+        ],
+    );
+
+    answers(
+        "parent_property_compatible",
+        tree.parent_property_compatible("ns16550a", "#address-cells")
+            .unwrap(),
+        [
+            tree.parent_property_compatible("ns16550a".as_bytes(), "#address-cells".as_bytes())
+                .unwrap(),
+            tree.parent_property_compatible(b"ns16550a", b"#address-cells")
+                .unwrap(),
+            tree.parent_property_compatible(
+                String::from("ns16550a"),
+                String::from("#address-cells"),
+            )
+            .unwrap(),
+            tree.parent_property_compatible(b"ns16550a".to_vec(), b"#address-cells".to_vec())
+                .unwrap(),
+        ],
+    );
+}
+
+#[allow(clippy::unnecessary_to_owned)]
+#[test]
+fn every_form_of_a_register_lookup_answers_alike() {
+    let tree = DeviceTreeBlob::from_bytes(FIXTURES[0]).unwrap();
+
+    let mut by_str = [None; 8];
+    let mut by_slice = [None; 8];
+    let mut by_literal = [None; 8];
+    let mut by_string = [None; 8];
+    let mut by_vec = [None; 8];
+    let count = tree
+        .node_properties("cpu", "riscv,isa-base", &mut by_str)
+        .unwrap();
+    assert_eq!(
+        tree.node_properties("cpu".as_bytes(), "riscv,isa-base".as_bytes(), &mut by_slice),
+        Ok(count)
+    );
+    assert_eq!(
+        tree.node_properties(b"cpu", b"riscv,isa-base", &mut by_literal),
+        Ok(count)
+    );
+    assert_eq!(
+        tree.node_properties(
+            String::from("cpu"),
+            String::from("riscv,isa-base"),
+            &mut by_string
+        ),
+        Ok(count)
+    );
+    assert_eq!(
+        tree.node_properties(b"cpu".to_vec(), b"riscv,isa-base".to_vec(), &mut by_vec),
+        Ok(count)
+    );
+    answers(
+        "node_properties values",
+        by_str,
+        [by_slice, by_literal, by_string, by_vec],
+    );
+
+    let mut by_str = [BusRegion::default(); 8];
+    let mut by_slice = [BusRegion::default(); 8];
+    let mut by_literal = [BusRegion::default(); 8];
+    let mut by_string = [BusRegion::default(); 8];
+    let mut by_vec = [BusRegion::default(); 8];
+    let count = tree.node_register_regions("serial", &mut by_str).unwrap();
+    assert_eq!(
+        tree.node_register_regions("serial".as_bytes(), &mut by_slice),
+        Ok(count)
+    );
+    assert_eq!(
+        tree.node_register_regions(b"serial", &mut by_literal),
+        Ok(count)
+    );
+    assert_eq!(
+        tree.node_register_regions(String::from("serial"), &mut by_string),
+        Ok(count)
+    );
+    assert_eq!(
+        tree.node_register_regions("serial".as_bytes().to_vec(), &mut by_vec),
+        Ok(count)
+    );
+    answers(
+        "node_register_regions values",
+        by_str,
+        [by_slice, by_literal, by_string, by_vec],
+    );
+}
+
+#[allow(clippy::unnecessary_to_owned)]
+#[test]
+fn every_form_of_a_pointer_handle_answers_alike() {
+    let tree = DeviceTreeBlob::from_bytes(FIXTURES[0]).unwrap();
+    let parent = tree
+        .node_property("serial", "interrupt-parent")
+        .unwrap()
+        .unwrap();
+    let handle = u32::from_be_bytes(parent.try_into().unwrap());
+
+    answers(
+        "pointer_handle_property",
+        tree.pointer_handle_property(handle, "riscv,ndev").unwrap(),
+        [
+            tree.pointer_handle_property(handle, "riscv,ndev".as_bytes())
+                .unwrap(),
+            tree.pointer_handle_property(handle, b"riscv,ndev").unwrap(),
+            tree.pointer_handle_property(handle, String::from("riscv,ndev"))
+                .unwrap(),
+            tree.pointer_handle_property(handle, "riscv,ndev".as_bytes().to_vec())
+                .unwrap(),
+        ],
+    );
 }
 
 /// The four equivalence tests above read the same three blobs; this pins that each fixture parses
