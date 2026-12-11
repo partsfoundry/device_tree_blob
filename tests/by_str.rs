@@ -329,17 +329,17 @@ fn every_form_of_a_compatible_answers_alike() {
             tree.compatible_nodes(b"ns16550a")
                 .map(|node| node.name())
                 .collect(),
-            tree.compatible_nodes(String::from(compatible))
+            tree.compatible_nodes(&String::from(compatible))
                 .map(|node| node.name())
                 .collect(),
-            tree.compatible_nodes(compatible.as_bytes().to_vec())
+            tree.compatible_nodes(&compatible.as_bytes().to_vec())
                 .map(|node| node.name())
                 .collect(),
         ],
     );
 
-    // The iterator holds the owned entry, and a clone of it walks on by itself.
-    let matches: CompatibleNodes<'_, String> = tree.compatible_nodes(String::from(compatible));
+    // The iterator borrows the entry, and a clone of it walks on by itself.
+    let matches: CompatibleNodes<'_, '_> = tree.compatible_nodes(compatible);
     assert_eq!(
         matches.clone().map(|node| node.name()).collect::<Vec<_>>(),
         names

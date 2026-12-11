@@ -5,17 +5,13 @@ sentence beside it.
 
 ## Unreleased
 
-- Breaking: every lookup that takes a node name, a path or a `compatible` entry takes
-  `impl AsRef<[u8]>`, so a `&str` reads as well as a `&[u8]`. That covers `find_node`,
-  `find_compatible`, `compatible_nodes`, `node_property`, `node_property_inherited`,
-  `node_property_compatible`, `parent_property_compatible`, `node_properties`,
-  `node_register_regions`, `pointer_handle_property` and `Node::property`. A call passing `b"..."`
-  or a `&[u8]` compiles unchanged; a caller that names one of these functions as a function
-  pointer must now give its type. `tests/by_str.rs` checks each form against the other over all
-  three fixtures, for every node, property name and `compatible` entry they hold.
-- Breaking: `compatible_nodes` is generic in its entry and holds it as given, so `CompatibleNodes`
-  takes the caller's own type (`&str`, `&[u8]` or `String`) in place of its second lifetime
-  parameter. The iterator borrows a `&str` or a `&[u8]`, and moves a `String` in.
+- Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
+  so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
+  `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,
+  `parent_property_compatible`, `node_properties`, `node_register_regions`,
+  `pointer_handle_property` and `Node::property`. Existing calls compile unchanged.
+  `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
+  property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
 
 ## 0.1.0

@@ -55,10 +55,7 @@ impl<'a> DeviceTreeBlob<'a> {
 
     /// Every node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists the
     /// entry `compatible`, matched as [`find_compatible`](Self::find_compatible) matches one, root
-    /// included. Pass the entry without a trailing zero byte: `"ns16550a"`, not `"ns16550a\0"`.
-    ///
-    /// The iterator holds `compatible`: it borrows a `&str` or a `&[u8]`, and moves a `String` in.
-    ///
+    /// included. Pass the entry without a trailing zero byte: `"ns16550a"`, not `"ns16550a\0"`.    ///
     /// # Examples
     ///
     /// QEMU's riscv64 `virt` machine has eight `virtio,mmio` transports:
@@ -75,10 +72,13 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "for_each_compatible_node")]
-    pub fn compatible_nodes<C: AsRef<[u8]>>(&self, compatible: C) -> CompatibleNodes<'a, C> {
+    pub fn compatible_nodes<'c>(
+        &self,
+        compatible: &'c (impl AsRef<[u8]> + ?Sized),
+    ) -> CompatibleNodes<'a, 'c> {
         CompatibleNodes {
             nodes: self.nodes(),
-            compatible,
+            compatible: compatible.as_ref(),
         }
     }
 }
@@ -382,22 +382,19 @@ impl core::iter::FusedIterator for Properties<'_> {}
 
 /// The nodes whose `compatible` property lists one entry, in document order;
 /// [`DeviceTreeBlob::compatible_nodes`].
-///
-/// The second parameter is the caller's own entry: the iterator borrows a `&str` or a `&[u8]`,
-/// and moves a `String` in.
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
-pub struct CompatibleNodes<'a, C> {
+pub struct CompatibleNodes<'a, 'c> {
     nodes: Nodes<'a>,
     /// The entry asked for, without a trailing zero byte.
-    compatible: C,
+    compatible: &'c [u8],
 }
 
-impl<'a, C: AsRef<[u8]>> Iterator for CompatibleNodes<'a, C> {
+impl<'a> Iterator for CompatibleNodes<'a, '_> {
     type Item = Node<'a>;
 
     fn next(&mut self) -> Option<Node<'a>> {
-        let compatible = self.compatible.as_ref();
+        let compatible = self.compatible;
         self.nodes.find(|node| {
             node.property_bytes(b"compatible")
                 .is_some_and(|value| lists_entry(value, compatible))
@@ -405,4 +402,4 @@ impl<'a, C: AsRef<[u8]>> Iterator for CompatibleNodes<'a, C> {
     }
 }
 
-impl<C: AsRef<[u8]>> core::iter::FusedIterator for CompatibleNodes<'_, C> {}
+impl core::iter::FusedIterator for CompatibleNodes<'_, '_> {}
