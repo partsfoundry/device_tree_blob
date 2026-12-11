@@ -1,5 +1,7 @@
 # device_tree_blob
 
+[![crates.io](https://img.shields.io/crates/v/device_tree_blob.svg)](https://crates.io/crates/device_tree_blob)
+[![docs.rs](https://img.shields.io/docsrs/device_tree_blob)](https://docs.rs/device_tree_blob)
 [![check](https://github.com/partsfoundry/device_tree_blob/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/device_tree_blob/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/device_tree_blob/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/device_tree_blob/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/device_tree_blob#license)
@@ -17,6 +19,14 @@ specification's order or overlap.
 
 ## EXAMPLES
 
+Add the crate to a project:
+
+```sh
+cargo add device_tree_blob
+```
+
+Then:
+
 ```rust
 use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Error, Region};
 
@@ -31,7 +41,7 @@ fn main() -> Result<(), Error> {
     assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
 
     // A device found by what it is. Its `reg` is an address on the bus it sits on.
-    let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+    let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
     let mut uart = [BusRegion::default(); 1];
     let found = serial.register_regions(&mut uart)?;
     assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
@@ -62,6 +72,10 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
 `DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
+
+A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
+`&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
+answer alike, and so do `find_compatible("ns16550a")` and `find_compatible(b"ns16550a")`.
 
 A few behaviors a stranger may not expect:
 
@@ -139,7 +153,7 @@ A few behaviors a stranger may not expect:
   value up to its first zero byte.
 - A `status` value counts as `okay` only with its terminating zero byte, so `memory_regions`
   leaves out a memory node whose `status` is `okay` without one.
-- A lookup by name takes the whole name or the name before its unit address: `b"serial"` names
+- A lookup by name takes the whole name or the name before its unit address: `"serial"` names
   `serial@10000000` and never `serial-bus`. It stops at the first match.
   `find_compatible` is the strict form.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
@@ -203,7 +217,9 @@ Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 sec
 takes about 90 seconds, and each of the other eleven takes under 15.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
-`register_tool`, and `Found the following unsupported constructs`. Kani describes some of the checks it
+`register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
+lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
+purpose, and a harness that finishes still ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
 is the last line, `Complete - 14 successfully verified harnesses, 0 failures, 14 total.`
 To run one harness, give its full path:
@@ -222,30 +238,30 @@ cargo kani --harness verification::be32_is_total --exact
 patch -R -p1 --no-backup-if-mismatch < falsifications/verification.be32_is_total.patch
 ```
 
-The failing run prints `VERIFICATION:- FAILED` and `cargo kani` exits 1.
+`patch` may print `Hunk #1 succeeded at 166 (offset 20 lines)`: the patch applied, a few lines from
+where it was cut. The failing run prints `VERIFICATION:- FAILED` and `cargo kani` exits 1.
 
 ## Using it
 
-The project has not published this crate to crates.io, and publishing is on hold. Its releases are
-pre-release tags of this repository (`v0.1.0-pre.1` and later; the tags list on GitHub names the
-newest). Depend on it by git, pinned to a tag and never to a branch:
+Add it with `cargo add device_tree_blob`, or name it in `Cargo.toml`:
 
 ```toml
 [dependencies]
-device_tree_blob = { git = "https://github.com/partsfoundry/device_tree_blob", tag = "v0.1.0-pre.4" }
+device_tree_blob = "0.1"
 ```
 
-`CHANGELOG.md` says what each tag changed. A tag before 0.1.0 may break the interface, and its
-changelog entry says how to move.
+`CHANGELOG.md` says what each release changed, and a release that breaks the interface says how
+to move.
 
 ## Fuzzing
 
 The repository holds one fuzz target, `fuzz/fuzz_targets/device_tree_blob_walk.rs`, which feeds
-arbitrary bytes through `from_bytes` and every lookup. It needs a nightly toolchain and
-cargo-fuzz; `fuzz/README.md` gives the commands to build and run it. The shared workflows run
-weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from_pointer` is
-`unsafe`, so the weekly run does not fuzz this crate, although the target never calls
-`from_pointer`.
+arbitrary bytes through `from_bytes` and every lookup. `.github/workflows/fuzz.yml` runs it for five
+minutes every Tuesday at 06:45 UTC and on dispatch, and a crash, hang, out-of-memory or leak turns
+the run red. Its crash inputs are public. The crate's one `unsafe` item, `from_pointer`, is an
+`unsafe fn` that only `unsafe` code can call, and the target holds no `unsafe`. So every path the
+target runs is safe code, and a crash is a panic or a hang. To run it by hand you need a nightly
+toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
 
 ## BUGS
 
@@ -255,6 +271,12 @@ weekly fuzzing only for a crate with no `unsafe` code, and `DeviceTreeBlob::from
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
 - The walkers are not proved.
+- `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
+  stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
+  counts in arrays of one slot per depth. These three fit a 4 KiB stack with little to spare. Every
+  other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
+  root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
+  that it needs.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a

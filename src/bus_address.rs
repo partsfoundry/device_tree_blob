@@ -7,8 +7,8 @@
 //! deliberate [`BusAddress::untranslated`].
 
 use crate::{
-    DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, OpenCounts, Region, Token,
-    cells, decode_regions,
+    DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Region, ancestry::Ancestry, cells,
+    decode_regions,
 };
 
 /// An address on the bus a node sits on, as its `reg` gives it, before any `ranges` is applied.
@@ -31,9 +31,13 @@ use crate::{
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BusAddress(u64);
 
+/// Prints the address in hexadecimal, as the tree and the datasheet write it: `BusAddress(0x10000000)`.
 impl core::fmt::Debug for BusAddress {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "BusAddress(0x{:x})", self.0)
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_tuple("BusAddress")
+            .field(&format_args!("{:#x}", self.0))
+            .finish()
     }
 }
 
@@ -97,13 +101,14 @@ pub struct BusRegion {
     size_bytes: u64,
 }
 
+/// Prints the start and the length in hexadecimal, as the tree and the datasheet write them.
 impl core::fmt::Debug for BusRegion {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(
-            f,
-            "BusRegion {{ start: {:?}, size_bytes: 0x{:x} }}",
-            self.start, self.size_bytes
-        )
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("BusRegion")
+            .field("start", &self.start)
+            .field("size_bytes", &format_args!("{:#x}", self.size_bytes))
+            .finish()
     }
 }
 
@@ -151,51 +156,12 @@ impl BusRegion {
     }
 }
 
-/// What a walk to a node learned about the nodes above it, one slot per depth.
-struct Lineage<'a> {
-    /// The cell counts each open node gives its children, and where each begins.
-    counts: OpenCounts,
-    /// Each open node's `ranges` value, when it has one.
-    ranges: [Option<&'a [u8]>; DEPTH_SLOTS],
-}
-
 impl<'a> DeviceTreeBlob<'a> {
-    /// Walk to `node` and record what its ancestors declare. The node must lie below the root.
-    fn lineage(&self, node: &Node<'_>) -> Result<Lineage<'a>, Error> {
-        let mut lineage = Lineage {
-            counts: OpenCounts::new(self.missing_cell_counts),
-            ranges: [None; DEPTH_SLOTS],
-        };
-        let mut tokens = self.tokens();
-        while let Some((depth, token)) = tokens.step()? {
-            match token {
-                Token::BeginNode { .. } => {
-                    // Where a node's contents start names it: no two nodes share one.
-                    if tokens.at == node.contents_at {
-                        return Ok(lineage);
-                    }
-                    lineage.counts.begin(depth, tokens.token_at);
-                    lineage.ranges[depth] = None;
-                }
-                Token::Property { name, value } => {
-                    lineage.counts.property(depth, name, value);
-                    if name.is(b"ranges") {
-                        lineage.ranges[depth] = Some(value);
-                    }
-                }
-                Token::EndNode => {}
-            }
-        }
-        // `node` came from this tree, so the walk meets it; only the root, which callers rule out,
-        // is never met.
-        Err(Error::new(ErrorKind::BadStructure, node.contents_at))
-    }
-
     /// Map `start..end`, a span of the children of the node at `depth`, through that node's
     /// non-empty `ranges` value to its parent's address space.
     fn map_through(
         &self,
-        lineage: &Lineage<'_>,
+        ancestry: &Ancestry<'_, '_>,
         depth: usize,
         value: &[u8],
         start: u64,
@@ -203,8 +169,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ) -> Result<u64, Error> {
         let value_at = self.offset_of(value);
         let refused = Error::new(ErrorKind::BadValue, value_at);
-        let (child_cells, size_cells) = lineage.counts.for_children_of(depth)?;
-        let parent_cells = lineage.counts.bus_address_cells(depth - 1)?;
+        let (child_cells, size_cells) = ancestry.for_children_of(depth)?;
+        let parent_cells = ancestry.bus_address_cells(depth - 1)?;
         // An address above two cells carries more than an offset (a PCI bus's first cell holds
         // flags), and `cells` would read three cells with a zero top one as a plain address.
         if child_cells > 2 || parent_cells > 2 {
@@ -246,6 +212,16 @@ impl<'a> DeviceTreeBlob<'a> {
 }
 
 impl Node<'_> {
+    /// Fill `ancestry` with the nodes open above this one. `self` came from this tree, so the walk
+    /// meets it; only the root, which callers rule out, is never met.
+    fn walk_ancestry(&self, ancestry: &mut Ancestry<'_, '_>) -> Result<(), Error> {
+        if ancestry.walk_to(self)? {
+            Ok(())
+        } else {
+            Err(Error::new(ErrorKind::BadStructure, self.contents_at))
+        }
+    }
+
     /// The node's own `reg`, decoded with its parent's `#address-cells` and `#size-cells` (what the
     /// tree's [`MissingCellCounts`](crate::MissingCellCounts) says when the parent declares none),
     /// written into `out` as regions of the bus the node sits on. Returns how many it wrote: zero for the root, or a node with no `reg`.
@@ -270,7 +246,7 @@ impl Node<'_> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
+    /// let serial = tree.find_node("/soc/serial").expect("QEMU's UART");
     /// let mut uart = [BusRegion::default(); 1];
     /// let found = serial.register_regions(&mut uart)?;
     /// assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
@@ -283,11 +259,12 @@ impl Node<'_> {
         if self.depth < 2 {
             return Ok(0);
         }
-        let Some(value) = self.property(b"reg") else {
+        let Some(value) = self.property_bytes(b"reg") else {
             return Ok(0);
         };
-        let lineage = self.tree.lineage(self)?;
-        let (bus_address_cells, size_cells) = lineage.counts.for_children_of(self.depth - 1)?;
+        let mut ancestry = Ancestry::new(&self.tree);
+        self.walk_ancestry(&mut ancestry)?;
+        let (bus_address_cells, size_cells) = ancestry.for_children_of(self.depth - 1)?;
         decode_regions(
             value,
             self.tree.offset_of(value),
@@ -331,7 +308,7 @@ impl Node<'_> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+    /// let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
     /// let mut uart = [BusRegion::default(); 1];
     /// serial.register_regions(&mut uart)?;
     /// assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
@@ -354,19 +331,20 @@ impl Node<'_> {
         if self.depth == 2 {
             return Ok(Region::new(start, size_bytes));
         }
-        let lineage = self.tree.lineage(self)?;
+        let mut ancestry = Ancestry::new(&self.tree);
+        self.walk_ancestry(&mut ancestry)?;
         let mut start = start;
         let mut end = end;
         // The node's parent maps the node's bus; the root's children are already in its space.
         for depth in (2..self.depth).rev() {
-            let value = lineage.ranges[depth].ok_or(Error::new(
+            let value = ancestry.ranges(depth).ok_or(Error::new(
                 ErrorKind::Untranslatable,
-                lineage.counts.begin_at(depth),
+                ancestry.begin_at(depth),
             ))?;
             if value.is_empty() {
                 continue;
             }
-            let mapped = self.tree.map_through(&lineage, depth, value, start, end)?;
+            let mapped = self.tree.map_through(&ancestry, depth, value, start, end)?;
             // The window holds the whole span and its parent side fits in 64 bits.
             end = mapped + (end - start);
             start = mapped;

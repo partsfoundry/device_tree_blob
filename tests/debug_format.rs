@@ -1,31 +1,25 @@
-//! Tests for the custom Debug implementations of [`BusAddress`], [`Region`], and [`BusRegion`].
-//!
-//! These tests ensure that the Debug output for these structs displays numeric values
-//! in hexadecimal format as required by issue #35.
+//! The `Debug` output of a bus address and of a region, in hexadecimal.
 
 use device_tree_blob::{BusAddress, BusRegion, Region};
 
-/// Test that the Debug implementations format numeric values in hexadecimal.
+/// **A bus address prints in hexadecimal, as the tree and the datasheet write it.**
 #[test]
-fn test_debug_formats() {
-    // Test BusAddress debug format
-    let bus_address = BusAddress::new(0x1000_0000);
-    let debug_output = format!("{:?}", bus_address);
-    assert_eq!(debug_output, "BusAddress(0x10000000)");
+fn a_bus_address_prints_in_hexadecimal() {
+    let uart = BusAddress::new(0x1000_0000);
+    assert_eq!(format!("{uart:?}"), "BusAddress(0x10000000)");
+}
 
-    // Test Region debug format
-    let region = Region::new(0x1000_0000, 0x1000);
-    let debug_output = format!("{:?}", region);
+/// **A region prints its numbers in hexadecimal, and a bus region nests its bus address.**
+#[test]
+fn regions_print_their_numbers_in_hexadecimal() {
+    let ram = Region::new(0x1000_0000, 0x1000);
     assert_eq!(
-        debug_output,
+        format!("{ram:?}"),
         "Region { start: 0x10000000, size_bytes: 0x1000 }"
     );
-
-    // Test BusRegion debug format
-    let bus_region = BusRegion::new(BusAddress::new(0x9000000), 0x1000);
-    let debug_output = format!("{:?}", bus_region);
+    let uart = BusRegion::new(BusAddress::new(0x900_0000), 0x1000);
     assert_eq!(
-        debug_output,
+        format!("{uart:?}"),
         "BusRegion { start: BusAddress(0x9000000), size_bytes: 0x1000 }"
     );
 }

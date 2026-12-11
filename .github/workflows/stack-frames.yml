@@ -1,0 +1,34 @@
+name: stack-frames
+# Bounds the stack frame of the lookups a small-stack caller (a kernel thread, an embedded target)
+# makes: see stack-check/frames. The second step puts a per-depth array back and wants the first
+# step's check to fail on it, so a check that stopped measuring would not pass.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stack-frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TOOLCHAIN: nightly-2026-12-09
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install the toolchain, its LLVM tools and the bare-metal targets
+        run: |
+          rustup toolchain install "$TOOLCHAIN" --profile minimal --component llvm-tools \
+            --target aarch64-unknown-none-softfloat --target riscv64imac-unknown-none-elf
+      - name: Every frame is under the bound
+        run: stack-check/frames --toolchain "$TOOLCHAIN"
+      - name: The check fails when a per-depth array is put back
+        run: |
+          git apply stack-check/falsification.patch
+          if stack-check/frames --toolchain "$TOOLCHAIN"; then
+            echo "the falsification patch kept every frame under the bound: the check measures nothing" >&2
+            exit 1
+          fi
+          git checkout -- src

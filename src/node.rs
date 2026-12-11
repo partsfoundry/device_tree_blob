@@ -6,8 +6,9 @@ use crate::{DeviceTreeBlob, Token, Tokens, lists_entry};
 ///
 /// [`DeviceTreeBlob::root`], [`DeviceTreeBlob::nodes`], [`DeviceTreeBlob::find_node`],
 /// [`DeviceTreeBlob::find_compatible`] and [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
-/// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so none of its methods
-/// fails.
+/// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so no walk from it meets a
+/// malformed token. A method that returns a `Result` fails only on the shape of a value it reads or
+/// on a full output slice.
 #[derive(Clone, Copy)]
 pub struct Node<'a> {
     pub(crate) tree: DeviceTreeBlob<'a>,
@@ -23,8 +24,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// the entry `compatible`; `None` when no node does.
     ///
     /// A match on any zero-byte-separated entry counts, and the empty piece after the final zero
-    /// byte is not an entry. Pass the entry without a trailing zero byte: `b"ns16550a"`, not
-    /// `b"ns16550a\0"`. The root is searched too, as libfdt's
+    /// byte is not an entry. Pass the entry without a trailing zero byte: `"ns16550a"`, not
+    /// `"ns16550a\0"`. The root is searched too, as libfdt's
     /// `fdt_node_offset_by_compatible` and Linux's `of_find_compatible_node` search it. The node it
     /// returns reads its own registers with [`Node::register_regions`] and translates them with
     /// [`Node::translate_to_root`].
@@ -39,22 +40,22 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+    /// let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
     /// assert_eq!(serial.name(), b"serial@10000000");
-    /// assert!(tree.find_compatible(b"ns16550").is_none());
+    /// assert!(tree.find_compatible("ns16550").is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "fdt_node_offset_by_compatible")]
     #[doc(alias = "of_find_compatible_node")]
     #[doc(alias = "fdt_find_compatible")]
-    pub fn find_compatible(&self, compatible: &[u8]) -> Option<Node<'a>> {
+    pub fn find_compatible(&self, compatible: impl AsRef<[u8]>) -> Option<Node<'a>> {
+        let compatible = compatible.as_ref();
         self.compatible_nodes(compatible).next()
     }
 
     /// Every node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists the
     /// entry `compatible`, matched as [`find_compatible`](Self::find_compatible) matches one, root
-    /// included. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
-    ///
+    /// included. Pass the entry without a trailing zero byte: `"ns16550a"`, not `"ns16550a\0"`.    ///
     /// # Examples
     ///
     /// QEMU's riscv64 `virt` machine has eight `virtio,mmio` transports:
@@ -67,14 +68,17 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// assert_eq!(tree.compatible_nodes(b"virtio,mmio").count(), 8);
+    /// assert_eq!(tree.compatible_nodes("virtio,mmio").count(), 8);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "for_each_compatible_node")]
-    pub fn compatible_nodes<'c>(&self, compatible: &'c [u8]) -> CompatibleNodes<'a, 'c> {
+    pub fn compatible_nodes<'c>(
+        &self,
+        compatible: &'c (impl AsRef<[u8]> + ?Sized),
+    ) -> CompatibleNodes<'a, 'c> {
         CompatibleNodes {
             nodes: self.nodes(),
-            compatible,
+            compatible: compatible.as_ref(),
         }
     }
 }
@@ -102,7 +106,7 @@ impl<'a> Node<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
+    /// let serial = tree.find_node("/soc/serial").expect("QEMU's UART");
     /// assert_eq!(serial.name(), b"serial@10000000");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
@@ -123,12 +127,17 @@ impl<'a> Node<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let chosen = tree.find_node(b"/chosen").expect("QEMU writes /chosen");
-    /// assert!(chosen.property(b"stdout-path").is_some());
-    /// assert_eq!(chosen.property(b"no-such-property"), None);
+    /// let chosen = tree.find_node("/chosen").expect("QEMU writes /chosen");
+    /// assert!(chosen.property("stdout-path").is_some());
+    /// assert_eq!(chosen.property("no-such-property"), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn property(&self, name: &[u8]) -> Option<&'a [u8]> {
+    pub fn property(&self, name: impl AsRef<[u8]>) -> Option<&'a [u8]> {
+        self.property_bytes(name.as_ref())
+    }
+
+    /// The body of [`property`](Self::property), with `name` as bytes.
+    pub(crate) fn property_bytes(&self, name: &[u8]) -> Option<&'a [u8]> {
         let mut tokens = self.walk();
         while let Ok(Some((
             depth,
@@ -182,10 +191,10 @@ impl<'a> Node<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let cpus = tree.find_node(b"/cpus").expect("QEMU writes /cpus");
+    /// let cpus = tree.find_node("/cpus").expect("QEMU writes /cpus");
     /// let harts = cpus
     ///     .children()
-    ///     .filter(|child| child.property(b"device_type") == Some(b"cpu\0"))
+    ///     .filter(|child| child.property("device_type") == Some(b"cpu\0"))
     ///     .count();
     /// assert!(harts >= 1);
     /// # Ok::<(), device_tree_blob::Error>(())
@@ -230,7 +239,7 @@ impl<'a> Property<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
+    /// let serial = tree.find_node("/soc/serial").expect("QEMU's UART");
     /// let compatible = serial
     ///     .properties()
     ///     .find(|property| property.name() == b"compatible")
@@ -254,7 +263,7 @@ impl<'a> Property<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node(b"/soc/serial").expect("QEMU's UART");
+    /// let serial = tree.find_node("/soc/serial").expect("QEMU's UART");
     /// let compatible = serial
     ///     .properties()
     ///     .find(|property| property.name() == b"compatible")
@@ -387,7 +396,7 @@ impl<'a> Iterator for CompatibleNodes<'a, '_> {
     fn next(&mut self) -> Option<Node<'a>> {
         let compatible = self.compatible;
         self.nodes.find(|node| {
-            node.property(b"compatible")
+            node.property_bytes(b"compatible")
                 .is_some_and(|value| lists_entry(value, compatible))
         })
     }

@@ -1,6 +1,6 @@
 [package]
 name = "device_tree_blob"
-version = "0.1.0-pre.5"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 description = "A flattened device tree parser: bytes in, memory regions, register regions and property values out, with every offset checked"
@@ -10,7 +10,6 @@ readme = "README.md"
 keywords = ["no-std", "device-tree", "devicetree", "fdt", "parser"]
 categories = ["no-std", "no-std::no-alloc", "parser-implementations", "embedded"]
 documentation = "https://docs.rs/device_tree_blob"
-publish = false     # set to true only in the release that publishes
 # What the package holds: the source, the tests and the fixtures the doctests read, and the
 # documents a reader of the crate needs. The repository's hooks, workflows, lint configuration and
 # falsification patches stay out.
