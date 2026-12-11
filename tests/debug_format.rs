@@ -1,4 +1,4 @@
-//! Tests for the custom Debug implementations of BusAddress, Region, and BusRegion.
+//! Tests for the custom Debug implementations of [`BusAddress`], [`Region`], and [`BusRegion`].
 //!
 //! These tests ensure that the Debug output for these structs displays numeric values
 //! in hexadecimal format as required by issue #35.
