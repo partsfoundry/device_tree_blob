@@ -52,10 +52,16 @@
 /// [`size_bytes`](Self::size_bytes), so a later check on a decoded value, or a later field (the
 /// node a region came from, say), breaks no caller. Build one with [`Region::new`] or
 /// [`Region::default`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Region {
     start: u64,
     size_bytes: u64,
+}
+
+impl core::fmt::Debug for Region {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Region {{ start: 0x{:x}, size_bytes: 0x{:x} }}", self.start, self.size_bytes)
+    }
 }
 
 impl Region {
