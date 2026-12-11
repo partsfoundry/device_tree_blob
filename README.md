@@ -48,13 +48,17 @@ fn main() -> Result<(), Error> {
 
     // Translated through every `ranges` above it, it is a processor physical address.
     assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+
+    // A node named by an alias from `/aliases` (section 3.3), as `/chosen` may name its console.
+    assert_eq!(tree.alias_path("serial0")?, Some(&b"/soc/serial@10000000"[..]));
+    assert_eq!(tree.find_node("serial0").map(|node| node.name()), Some(serial.name()));
     Ok(())
 }
 ```
 
 `include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`find_compatible` and `Node::translate_to_root`.
+`find_compatible`, `alias_path` and `Node::translate_to_root`.
 
 ## What it reads
 
@@ -67,6 +71,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
+| The path an alias names, and the node it names | `alias_path`, `find_node` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 
@@ -156,6 +161,12 @@ A few behaviors a stranger may not expect:
 - A lookup by name takes the whole name or the name before its unit address: `"serial"` names
   `serial@10000000` and never `serial-bus`. It stops at the first match.
   `find_compatible` is the strict form.
+- A path that does not start with `/` begins with an alias name from `/aliases`, which section 3.3
+  tells a client program to use for a device path. So `find_node("serial0")` is the node
+  `/soc/serial@10000000` on a tree that aliases it there, and `"serial0/port"` continues below it.
+  `alias_path` hands out the path itself. It refuses a value that is not one path from the root,
+  ending in a zero byte, with `ErrorKind::BadValue` at the value, and `find_node` then finds no node
+  by that name.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
   length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB.

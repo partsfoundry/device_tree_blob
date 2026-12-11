@@ -5,6 +5,10 @@ sentence beside it.
 
 ## Unreleased
 
+- `alias_path` reads the path an alias in `/aliases` names, and `find_node` resolves a path whose
+  first component is an alias, as section 3.3 of the Devicetree Specification tells a client
+  program to. An alias value that is not one path from the root, ending in a zero byte, is
+  `ErrorKind::BadValue` at the value.
 - Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
   so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,

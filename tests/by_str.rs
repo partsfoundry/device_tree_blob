@@ -297,6 +297,35 @@ fn every_form_of_a_path_answers_alike() {
 
 #[allow(clippy::unnecessary_to_owned)]
 #[test]
+fn every_form_of_an_alias_answers_alike() {
+    let tree = DeviceTreeBlob::from_bytes(FIXTURES[0]).unwrap();
+    let alias = "serial0";
+
+    answers(
+        "alias_path",
+        tree.alias_path(alias).unwrap(),
+        [
+            tree.alias_path(alias.as_bytes()).unwrap(),
+            tree.alias_path(b"serial0").unwrap(),
+            tree.alias_path(String::from(alias)).unwrap(),
+            tree.alias_path(alias.as_bytes().to_vec()).unwrap(),
+        ],
+    );
+    answers(
+        "find_node by alias",
+        tree.find_node(alias).map(|node| node.name()),
+        [
+            tree.find_node(alias.as_bytes()).map(|node| node.name()),
+            tree.find_node(b"serial0").map(|node| node.name()),
+            tree.find_node(String::from(alias)).map(|node| node.name()),
+            tree.find_node(alias.as_bytes().to_vec())
+                .map(|node| node.name()),
+        ],
+    );
+}
+
+#[allow(clippy::unnecessary_to_owned)]
+#[test]
 fn every_form_of_a_compatible_answers_alike() {
     let tree = DeviceTreeBlob::from_bytes(FIXTURES[0]).unwrap();
     let compatible = "ns16550a";

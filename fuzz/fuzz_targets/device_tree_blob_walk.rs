@@ -91,6 +91,22 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
+    // The `/aliases` node: every alias it declares read as a path, and the path walked as a node
+    // lookup. A value an alias may not hold is a `BadValue` inside the blob, never a path.
+    if let Some(aliases) = dtb.find_node(b"/aliases") {
+        for property in aliases.properties() {
+            if let Ok(Some(path)) = dtb.alias_path(property.name()) {
+                assert!(path.starts_with(b"/"));
+                assert!(path.iter().all(|&byte| byte != 0));
+                // The path may name no node, if the firmware's alias is stale.
+                let _ = dtb.find_node(path);
+            }
+            let _ = dtb.find_node(property.name());
+        }
+    }
+    let _ = dtb.alias_path(b"a");
+    let _ = dtb.find_node(b"a");
+
     // Every node's own `reg`, translated through every `ranges` above it, under each way of
     // reading a node that declares no cell counts. A refusal is one of the four kinds a
     // translation reports, inside the blob, and a region that translates still ends within 64
