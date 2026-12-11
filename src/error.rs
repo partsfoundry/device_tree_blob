@@ -182,6 +182,9 @@ pub enum ErrorKind {
     /// and so does [`Node::pci_host_bridge_ranges`] for a bridge that is the root, which has no
     /// parent bus whose address count could read its `ranges`.
     Untranslatable,
+    /// A path or resolved alias named no node in the tree. Reported at the value of the property
+    /// that held the path (e.g., `/chosen/stdout-path`), or at the alias value in `/aliases`.
+    NotFound,
     /// A node declares no `#address-cells` or no `#size-cells`, and either the readings of that in
     /// use differ on what its children's addresses or sizes take, or no node on the path declares
     /// the count at all, so its children's `reg` or `ranges` cannot be read with confidence.
@@ -232,6 +235,7 @@ impl core::fmt::Display for ErrorKind {
             ErrorKind::Untranslatable => {
                 formatter.write_str("bus address has no translation to the root")
             }
+            ErrorKind::NotFound => formatter.write_str("path or alias names no node"),
             ErrorKind::AmbiguousCellCounts => formatter.write_str(
                 "cell counts undeclared: the readings differ, or no node on the path declares them",
             ),
@@ -280,6 +284,7 @@ mod tests {
             ErrorKind::RegionOverflow,
             ErrorKind::BadLayout,
             ErrorKind::Untranslatable,
+            ErrorKind::NotFound,
             ErrorKind::AmbiguousCellCounts,
         ];
         let shown: Vec<String> = all.iter().map(|kind| kind.to_string()).collect();

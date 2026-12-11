@@ -66,9 +66,10 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` |
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
-| The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
+| The `/chosen` node | `initial_ramdisk`, `boot_arguments`, `stdout_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
+| An alias from `/aliases` | `alias_path` |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
 `DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
@@ -76,6 +77,10 @@ Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe`
 A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
 `&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
 answer alike, and so do `find_compatible("ns16550a")` and `find_compatible(b"ns16550a")`.
+
+`find_node` resolves an alias when given a path without a leading `/`: `find_node("serial0")`
+looks up `serial0` in `/aliases` and descends from there, as section 3.3 of the specification
+allows. `alias_path` reads a single alias value directly.
 
 A few behaviors a stranger may not expect:
 

@@ -5,6 +5,18 @@ sentence beside it.
 
 ## Unreleased
 
+- `find_node` resolves an alias when given a path without a leading `/`: `find_node("serial0")`
+  looks up `serial0` in `/aliases` and descends from there. This covers the path form of
+  section 3.3 of the Devicetree Specification.
+- `alias_path` reads a single alias from `/aliases`, returning its absolute path without the
+  terminating zero byte. It refuses a value that is not one absolute path ending in a zero byte.
+- `stdout_path` finds the console node from `/chosen/stdout-path` (falling back to
+  `linux,stdout-path`), splitting the value at `:` into a path/alias and options. It returns
+  the node and the options (without the colon, but including the terminating zero byte if the
+  value had one). A value without a terminating zero byte, an empty path/alias, or a path/alias
+  that names no node is refused with `ErrorKind::BadValue` or `ErrorKind::NotFound`.
+  `tests/stdout_path.rs` covers the QEMU fixtures (plain paths), the VisionFive 2 fixture (alias
+  with options), and hand-built values with empty options and no terminator.
 - Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
   so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,
