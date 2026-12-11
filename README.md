@@ -1,5 +1,7 @@
 # device_tree_blob
 
+[![crates.io](https://img.shields.io/crates/v/device_tree_blob.svg)](https://crates.io/crates/device_tree_blob)
+[![docs.rs](https://img.shields.io/docsrs/device_tree_blob)](https://docs.rs/device_tree_blob)
 [![check](https://github.com/partsfoundry/device_tree_blob/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/device_tree_blob/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/device_tree_blob/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/device_tree_blob/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/device_tree_blob#license)
