@@ -16,6 +16,11 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- A benchmark crate under `benchmarks/`, outside the published package and with no dependency
+  beyond this crate, times `from_bytes`, `find_node`, `node_property`, `Node::property`,
+  `pointer_handle_property` and both register lookups on the three fixtures and on a generated
+  8,257-node tree. The README states the numbers and the machine class, and the docs say that a
+  `Node` in hand starts at its own properties instead of searching from the root.
 
 ## 0.1.0
 
