@@ -30,6 +30,9 @@ fuzz_target!(|data: &[u8]| {
     let _ = dtb.memory_reservations(&mut out);
     let _ = dtb.memory_regions(&mut out);
     let _ = dtb.reserved_memory_regions(&mut out);
+    let _ = dtb.iter_memory_reservations().count();
+    let _ = dtb.iter_memory_regions().count();
+    let _ = dtb.iter_reserved_memory_regions().count();
     let _ = dtb.initial_ramdisk();
 
     // The lookups that take a caller-supplied node name, with real names (`intc`/`plic`,
@@ -37,6 +40,7 @@ fuzz_target!(|data: &[u8]| {
     // cheapest, which takes the walk to the decode path.
     for node in [&b"a"[..], b"intc", b"plic", b"memory", b"virtio_mmio"] {
         let _ = dtb.node_register_regions(node, &mut bus);
+        let _ = dtb.iter_node_register_regions(node).count();
         let _ = dtb.node_property(node, b"reg");
         let _ = dtb.node_property(node, b"compatible");
         // The inherited variant keeps a per-depth value stack the blob's nesting indexes, which is
@@ -71,6 +75,7 @@ fuzz_target!(|data: &[u8]| {
     // one `property` finds, and `find_node` finds the root's children by their own names.
     let mut through_children = 1usize;
     for node in dtb.nodes() {
+        let _ = node.iter_register_regions().count();
         through_children += node.children().count();
         for property in node.properties() {
             assert!(node.property(property.name()).is_some());

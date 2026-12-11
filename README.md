@@ -40,6 +40,10 @@ fn main() -> Result<(), Error> {
     let banks = tree.memory_regions(&mut ram)?;
     assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
 
+    // The same regions one at a time, with no count to guess:
+    let banks: Vec<Region> = tree.iter_memory_regions().collect::<Result<_, Error>>()?;
+    assert_eq!(banks, [Region::new(0x8000_0000, 0x800_0000)]);
+
     // A device found by what it is. Its `reg` is an address on the bus it sits on.
     let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
     let mut uart = [BusRegion::default(); 1];
@@ -58,17 +62,17 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 
 ## What it reads
 
-| To read | Call |
-|---|---|
-| The memory banks | `memory_regions` |
-| The memory reservation block | `memory_reservations` |
-| The children of `/reserved-memory` | `reserved_memory_regions` |
-| The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` |
-| A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
-| One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
-| The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
-| Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
-| The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
+| To read | Call | As an iterator |
+|---|---|---|
+| The memory banks | `memory_regions` | `iter_memory_regions` |
+| The memory reservation block | `memory_reservations` | `iter_memory_reservations` |
+| The children of `/reserved-memory` | `reserved_memory_regions` | `iter_reserved_memory_regions` |
+| The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` | `iter_node_register_regions`, `Node::iter_register_regions` |
+| A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` | |
+| One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` | |
+| The `/chosen` node | `initial_ramdisk`, `boot_arguments` | |
+| Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` | |
+| The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` | |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
 `DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
@@ -88,6 +92,10 @@ A few behaviors a stranger may not expect:
   slice of values) and
   the count comes back, because the crate has no allocator. A slice too short is
   `ErrorKind::BufferTooSmall` for all six, never a silent truncation.
+- Each of the five region lookups also offers an iterator, `iter_memory_reservations` and its kin,
+  which needs no buffer and hands out one `Result<Region, Error>` (or `Result<BusRegion, Error>`)
+  per region. The slice forms call the iterators and answer the same regions and the same
+  refusals. A refusal ends both walks.
 - An `Error` carries the kind of fault, `Error::kind`, and the byte offset into the blob where the
   walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
   the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
@@ -214,7 +222,7 @@ Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fourteen
 about 16 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
 Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 seconds and
 `a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
-takes about 90 seconds, and each of the other eleven takes under 15.
+takes about 45 seconds, and each of the other eleven takes under 15.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
@@ -272,11 +280,11 @@ toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
   `i686-unknown-linux-musl` when run by hand.
 - The walkers are not proved.
 - `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
-  stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
-  counts in arrays of one slot per depth. These three fit a 4 KiB stack with little to spare. Every
-  other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
-  root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
-  that it needs.
+  stack frame of about 2,000 bytes in a `no_std` build, because they track each open node's cell
+  counts in arrays of one slot per depth. Their iterator forms hold the same arrays while the
+  caller walks them. They fit a 4 KiB stack with little to spare. Every other lookup stays under
+  1 KiB, and `stack-check/frames` checks it. Run it from the repository root; its header lists the
+  nightly toolchain with `llvm-tools` and the two bare-metal targets that it needs.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a

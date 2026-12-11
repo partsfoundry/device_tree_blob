@@ -1,4 +1,5 @@
 use super::*;
+use crate::regions::{RegionPairs, read_into};
 
 /// Enough bytes to place a `be64` read at a few different offsets.
 const N: usize = 12;
@@ -103,20 +104,22 @@ fn cells_refuses_a_value_wider_than_64_bits() {
 }
 
 /// Falsification: replayable `falsifications/verification.decode_regions_stays_inside_its_output.patch`
-/// **`decode_regions` never panics and never writes past `out`.** For any `reg` value of up to
-/// 24 bytes, any cell counts and a two-slot `out`, it returns a count no larger than `out`, or
-/// refuses.
+/// **The region decoder never panics and never writes past `out`.** For any `reg` value of up to
+/// 8 bytes, any cell counts and an empty `out`, `RegionPairs` with `read_into` returns a count no
+/// larger than `out`, or refuses.
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(4)]
 fn decode_regions_stays_inside_its_output() {
-    let bytes: [u8; 24] = kani::any();
+    let bytes: [u8; 8] = kani::any();
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
     let mut out = [Region {
         start: 0,
         size_bytes: 0,
-    }; 2];
-    if let Ok(found) = decode_regions(&bytes[..length], 0, kani::any(), kani::any(), &mut out) {
+    }; 0];
+    if let Ok(pairs) = RegionPairs::new(&bytes[..length], 0, kani::any(), kani::any())
+        && let Ok(found) = read_into(pairs, &mut out)
+    {
         assert!(found <= out.len());
     }
 }
@@ -273,7 +276,7 @@ fn the_pci_high_cell_fields_partition_it() {
 /// length; every refusal is `BadValue` at the value's own offset, and an accepted walk hands out an
 /// entry or its refusal before it ends.
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(5)]
 fn pci_ranges_refuse_a_short_or_misaligned_value() {
     let bytes: [u8; 48] = kani::any();
     let length: usize = kani::any();

@@ -115,6 +115,7 @@ mod bus_address;
 mod cell_counts;
 mod error;
 mod read_options;
+mod regions;
 
 use bus_address::FromPair;
 pub use bus_address::{BusAddress, BusRegion};
@@ -123,6 +124,10 @@ use cell_counts::OpenCounts;
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
 pub use read_options::ReadOptions;
+use regions::read_into;
+pub use regions::{
+    MemoryRegions, MemoryReservations, NodeRegisterRegions, RegisterRegions, ReservedMemoryRegions,
+};
 
 // Structure-block tokens.
 const FDT_BEGIN_NODE: u32 = 0x1;
@@ -604,17 +609,33 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn memory_reservations(&self, out: &mut [Region]) -> Result<usize, Error> {
-        let mut at = self.reservations_offset;
-        let mut n = 0;
+        read_into(self.iter_memory_reservations(), out)
+    }
 
-        // The list is terminated by an all-zero entry.
-        while let Some(region) = self.reservation(at)? {
-            *out.get_mut(n)
-                .ok_or(Error::new(ErrorKind::BufferTooSmall, at))? = region;
-            n += 1;
-            at += 16;
-        }
-        Ok(n)
+    /// The memory reservation block as an iterator, one region at a time;
+    /// [`memory_reservations`](Self::memory_reservations) fills an array instead.
+    ///
+    /// The list ends at its all-zero entry, which yields no region, so the caller needs no count in
+    /// advance. A caller that wants the first region only, or filters as it reads, pays for no
+    /// buffer at all.
+    ///
+    /// # Examples
+    ///
+    /// QEMU's riscv64 `virt` machine reserves nothing here:
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// assert_eq!(tree.iter_memory_reservations().count(), 0);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn iter_memory_reservations(&self) -> MemoryReservations<'a> {
+        MemoryReservations::new(*self)
     }
 
     /// Every memory node's `reg` property: the actual RAM, written into `out`.
@@ -655,69 +676,34 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - [`ErrorKind::AmbiguousCellCounts`] at the root's begin token when the root declares no
     ///   `#address-cells` and the mode is [`MissingCellCounts::Strict`].
     pub fn memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
-        // `reg` is a list of (address, size) pairs, but how many 32-bit cells each of those takes
-        // is not fixed. It is declared by #address-cells and #size-cells on the PARENT node, which
-        // for a memory node is the root; where the root declares none, the mode decides.
-        let mut counts = OpenCounts::new(self.missing_cell_counts);
+        read_into(self.iter_memory_regions(), out)
+    }
 
-        let mut found = 0;
-        // What the depth-2 node now open has said so far. `device_type` and `status` may follow
-        // `reg`, so the node is judged when it closes. Keyed on depth 2: a child of a memory node,
-        // which no real tree has, neither adds to nor clears its parent's answer.
-        let mut named_memory = false;
-        let mut typed_memory = false;
-        let mut available = true;
-        let mut register_value: Option<&[u8]> = None;
-        let mut tokens = self.tokens();
-
-        while let Some((depth, token)) = tokens.step()? {
-            match token {
-                Token::BeginNode { name } => {
-                    counts.begin(depth, tokens.token_at);
-                    if depth == 2 {
-                        named_memory = names_node(b"memory", name);
-                        typed_memory = false;
-                        available = true;
-                        register_value = None;
-                    }
-                }
-                Token::EndNode => {
-                    if depth == 2
-                        && (named_memory || typed_memory)
-                        && available
-                        && let Some(value) = register_value
-                    {
-                        let value_at = self.offset_of(value);
-                        let (bus_address_cells, bus_size_cells) = counts.for_children_of(1)?;
-                        let remaining = out
-                            .get_mut(found..)
-                            .ok_or(Error::new(ErrorKind::BufferTooSmall, value_at))?;
-                        found += decode_regions(
-                            value,
-                            value_at,
-                            bus_address_cells,
-                            bus_size_cells,
-                            remaining,
-                        )?;
-                    }
-                }
-                Token::Property { name, value } => {
-                    // A node's properties precede its children, so by the time a memory node
-                    // closes the root's counts are known.
-                    counts.property(depth, name, value);
-                    if depth == 2 {
-                        if name.is(b"reg") {
-                            register_value = Some(value);
-                        } else if name.is(b"device_type") {
-                            typed_memory = value == b"memory\0";
-                        } else if name.is(b"status") {
-                            available = value == b"okay\0" || value == b"ok\0";
-                        }
-                    }
-                }
-            }
-        }
-        Ok(found)
+    /// Every memory node's `reg` as an iterator, one region at a time;
+    /// [`memory_regions`](Self::memory_regions) fills an array instead.
+    ///
+    /// The walk is the one [`memory_regions`](Self::memory_regions) makes, and each item is a
+    /// region or the refusal of the value it came from. A refusal ends the walk.
+    ///
+    /// # Examples
+    ///
+    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
+    ///
+    /// ```
+    /// use device_tree_blob::{DeviceTreeBlob, Region};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let mut banks = tree.iter_memory_regions();
+    /// assert_eq!(banks.next(), Some(Ok(Region::new(0x8000_0000, 0x800_0000))));
+    /// assert_eq!(banks.next(), None);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn iter_memory_regions(&self) -> MemoryRegions<'a> {
+        MemoryRegions::new(self)
     }
 
     /// The register regions (`reg`, the Devicetree Specification's abbreviation for the
@@ -765,53 +751,36 @@ impl<'a> DeviceTreeBlob<'a> {
         node: impl AsRef<[u8]>,
         out: &mut [BusRegion],
     ) -> Result<usize, Error> {
-        self.node_register_regions_bytes(node.as_ref(), out)
+        read_into(self.iter_node_register_regions(&node), out)
     }
 
-    /// The body of [`node_register_regions`](Self::node_register_regions), with `node` as bytes.
-    fn node_register_regions_bytes(
+    /// The register regions of the first node that `node` names, as an iterator;
+    /// [`node_register_regions`](Self::node_register_regions) fills an array instead.
+    ///
+    /// `node` names a node as [`node_register_regions`](Self::node_register_regions) reads one, and
+    /// the same first match answers. Each item is a region on the node's bus, or the refusal of
+    /// the `reg` value it came from. A refusal ends the walk.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let mut uart = tree.iter_node_register_regions("serial");
+    /// assert_eq!(uart.next(), Some(Ok(BusRegion::new(BusAddress::new(0x1000_0000), 0x100))));
+    /// assert_eq!(uart.next(), None);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn iter_node_register_regions<'c>(
         &self,
-        node: &[u8],
-        out: &mut [BusRegion],
-    ) -> Result<usize, Error> {
-        let mut counts = OpenCounts::new(self.missing_cell_counts);
-        let mut target_at: Option<usize> = None;
-        let mut tokens = self.tokens();
-
-        while let Some((depth, token)) = tokens.step()? {
-            match token {
-                Token::BeginNode { name } => {
-                    // A node's properties, its counts among them, come before its children.
-                    counts.begin(depth, tokens.token_at);
-                    if depth >= 2 && target_at.is_none() && names_node(node, name) {
-                        target_at = Some(depth);
-                    }
-                }
-                Token::EndNode => {
-                    if target_at == Some(depth) {
-                        // The whole node has been walked. Had it a `reg`, the property arm would
-                        // have answered, so it has none. The first match is the answer, as for
-                        // `node_property`: zero regions, and a later node's `reg` is not a substitute.
-                        return Ok(0);
-                    }
-                }
-                Token::Property { name, value } => {
-                    counts.property(depth, name, value);
-                    if target_at == Some(depth) && name.is(b"reg") {
-                        // A node's own `reg` uses its parent's cells, one level up.
-                        let (bus_address_cells, size_cells) = counts.for_children_of(depth - 1)?;
-                        return decode_regions(
-                            value,
-                            self.offset_of(value),
-                            bus_address_cells,
-                            size_cells,
-                            out,
-                        );
-                    }
-                }
-            }
-        }
-        Ok(0)
+        node: &'c (impl AsRef<[u8]> + ?Sized),
+    ) -> NodeRegisterRegions<'a, 'c> {
+        NodeRegisterRegions::new(self, node.as_ref())
     }
 
     /// The raw bytes of property `name` on the first node whose `compatible` property lists the
@@ -1317,50 +1286,36 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn reserved_memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
-        let mut counts = OpenCounts::new(self.missing_cell_counts);
-        // Whether the depth-2 node now open is `/reserved-memory`. A child of the root only, as
-        // `memory_regions` reads `/memory`: one nested under another node is not the reservation
-        // list, and its children would be decoded with the root's cell counts rather than their
-        // own parent's.
-        let mut in_reserved_memory = false;
-        let mut found = 0;
-        let mut tokens = self.tokens();
+        read_into(self.iter_reserved_memory_regions(), out)
+    }
 
-        while let Some((depth, token)) = tokens.step()? {
-            match token {
-                Token::BeginNode { name } => {
-                    counts.begin(depth, tokens.token_at);
-                    if depth == 2 && name == b"reserved-memory" {
-                        in_reserved_memory = true;
-                    }
-                }
-                Token::EndNode => {
-                    if depth == 2 && in_reserved_memory {
-                        // Walked the whole /reserved-memory node; nothing more to find.
-                        return Ok(found);
-                    }
-                }
-                Token::Property { name, value } => {
-                    counts.property(depth, name, value);
-                    if depth == 3 && in_reserved_memory && name.is(b"reg") {
-                        // `/reserved-memory`'s own counts, or the defaults where the root agrees.
-                        let (bus_address_cells, bus_size_cells) = counts.for_children_of(2)?;
-                        let value_at = self.offset_of(value);
-                        let remaining = out
-                            .get_mut(found..)
-                            .ok_or(Error::new(ErrorKind::BufferTooSmall, value_at))?;
-                        found += decode_regions(
-                            value,
-                            value_at,
-                            bus_address_cells,
-                            bus_size_cells,
-                            remaining,
-                        )?;
-                    }
-                }
-            }
-        }
-        Ok(found)
+    /// The children of `/reserved-memory` as an iterator, one region at a time;
+    /// [`reserved_memory_regions`](Self::reserved_memory_regions) fills an array instead.
+    ///
+    /// The walk is the one [`reserved_memory_regions`](Self::reserved_memory_regions) makes, and
+    /// each item is a region or the refusal of the value it came from. A refusal ends the walk.
+    ///
+    /// # Examples
+    ///
+    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it, with the two regions
+    /// `OpenSBI` reserves:
+    ///
+    /// ```
+    /// use device_tree_blob::{DeviceTreeBlob, Region};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let mut kept = tree.iter_reserved_memory_regions();
+    /// assert_eq!(kept.next(), Some(Ok(Region::new(0x8000_0000, 0x4_0000))));
+    /// assert_eq!(kept.next(), Some(Ok(Region::new(0x8004_0000, 0x4_0000))));
+    /// assert_eq!(kept.next(), None);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn iter_reserved_memory_regions(&self) -> ReservedMemoryRegions<'a> {
+        ReservedMemoryRegions::new(self)
     }
 
     /// The initial ramdisk, if the bootloader placed one.
@@ -1834,63 +1789,6 @@ fn integer(value: &[u8], value_at: usize) -> Result<u64, Error> {
     } else {
         Err(Error::new(ErrorKind::BadValue, value_at))
     }
-}
-
-/// Decode a `reg` property: a packed list of (address, size) pairs, where each value is `cells`
-/// 32-bit big-endian words concatenated.
-///
-/// A cell count above [`MAXIMUM_CELLS`], or a `value` that is not a whole number of pairs, is
-/// [`ErrorKind::BadValue`] at `value_at`, where the value starts.
-/// A pair is refused at its own offset: [`ErrorKind::BadValue`] for a cell value wider than 64
-/// bits, [`ErrorKind::RegionOverflow`] for one that wraps, and [`ErrorKind::BufferTooSmall`] for
-/// one that finds `out` full.
-fn decode_regions<R: FromPair>(
-    value: &[u8],
-    value_at: usize,
-    bus_address_cells: u32,
-    bus_size_cells: u32,
-    out: &mut [R],
-) -> Result<usize, Error> {
-    if bus_address_cells > MAXIMUM_CELLS || bus_size_cells > MAXIMUM_CELLS {
-        return Err(Error::new(ErrorKind::BadValue, value_at));
-    }
-    // At most four cells each, so neither product nor the sum can overflow.
-    let start_size_bytes = bus_address_cells as usize * 4;
-    let pair_size_bytes = start_size_bytes + bus_size_cells as usize * 4;
-    if pair_size_bytes == 0 {
-        return Ok(0);
-    }
-    if !value.len().is_multiple_of(pair_size_bytes) {
-        return Err(Error::new(ErrorKind::BadValue, value_at));
-    }
-
-    let mut n = 0;
-    for (index, pair) in value.chunks_exact(pair_size_bytes).enumerate() {
-        // The value lies inside the blob, so no pair's offset wraps.
-        let pair_at = value_at + index * pair_size_bytes;
-        let (start, size) = pair.split_at(start_size_bytes);
-        let start = cells(start).at_offset(pair_at)?;
-        let size = cells(size).at_offset(pair_at)?;
-
-        // A zero-size region is legal and useless. Skip it rather than handing the allocator an
-        // empty range to reason about.
-        if size == 0 {
-            continue;
-        }
-
-        // A region that runs past the top of the address space is not a region. Refused rather
-        // than skipped, because a zero-size entry is a *legal* thing firmware writes and this is
-        // not: see `ErrorKind::RegionOverflow`.
-        if start.checked_add(size).is_none() {
-            return Err(Error::new(ErrorKind::RegionOverflow, pair_at));
-        }
-
-        *out.get_mut(n)
-            .ok_or(Error::new(ErrorKind::BufferTooSmall, pair_at))? = R::from_pair(start, size);
-        n += 1;
-    }
-
-    Ok(n)
 }
 
 /// Concatenate 32-bit big-endian cells into one u64. A nonzero cell above the low two is a value

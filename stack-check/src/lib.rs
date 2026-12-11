@@ -55,3 +55,36 @@ pub fn frame_reserved_memory_regions(
 ) -> Result<usize, Error> {
     tree.reserved_memory_regions(out)
 }
+
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub fn frame_iter_memory_reservations(tree: &DeviceTreeBlob<'_>) -> usize {
+    tree.iter_memory_reservations().count()
+}
+
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub fn frame_iter_memory_regions(tree: &DeviceTreeBlob<'_>) -> usize {
+    tree.iter_memory_regions().count()
+}
+
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub fn frame_iter_reserved_memory_regions(tree: &DeviceTreeBlob<'_>) -> usize {
+    tree.iter_reserved_memory_regions().count()
+}
+
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub fn frame_iter_node_register_regions(
+    tree: &DeviceTreeBlob<'_>,
+    name: &[u8],
+) -> usize {
+    tree.iter_node_register_regions(name).count()
+}
+
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub fn frame_iter_register_regions(node: &Node<'_>) -> usize {
+    node.iter_register_regions().count()
+}

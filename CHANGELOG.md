@@ -16,6 +16,14 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- New: each of the five region lookups has an iterator form beside its slice form:
+  `iter_memory_reservations`, `iter_memory_regions`, `iter_reserved_memory_regions`,
+  `iter_node_register_regions` and `Node::iter_register_regions`. Each hands out a `Region`, or a
+  `BusRegion` for a register lookup, or the `Error` that refused the value it came from. A caller
+  needs no output array, and a caller that wants one region reads one region. The slice forms call
+  the iterators, so the two forms answer the same regions and the same refusals, offsets included.
+  `tests/iterators.rs` holds the two to each other on every fixture, and pins each refusal by kind
+  and offset on hand-built trees. The `iter_` names are provisional.
 
 ## 0.1.0
 
