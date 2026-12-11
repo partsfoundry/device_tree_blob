@@ -5,6 +5,13 @@ sentence beside it.
 
 ## Unreleased
 
+- `DeviceTreeBlob::node_by_pointer_handle` returns the node whose `phandle`, or legacy
+  `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. A driver that
+  follows `clocks = <&crg 15>` reads the provider node itself, then as many of its properties as
+  it needs. `pointer_handle_property` is now that lookup then `Node::property`. Handle 0 and
+  0xffff_ffff name no node, which libfdt and the specification agree on. `tests/pointer_handle.rs`
+  covers the fixture's handles, an absent one, both legacy and invalid ones, and the two calls
+  agreeing.
 - Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
   so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,

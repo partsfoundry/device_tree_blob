@@ -5,7 +5,8 @@ use crate::{DeviceTreeBlob, Token, Tokens, lists_entry};
 /// One node of the tree: a handle to where it lies in the blob, which reads nothing until asked.
 ///
 /// [`DeviceTreeBlob::root`], [`DeviceTreeBlob::nodes`], [`DeviceTreeBlob::find_node`],
-/// [`DeviceTreeBlob::find_compatible`] and [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
+/// [`DeviceTreeBlob::find_compatible`], [`DeviceTreeBlob::node_by_pointer_handle`] and
+/// [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
 /// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so no walk from it meets a
 /// malformed token. A method that returns a `Result` fails only on the shape of a value it reads or
 /// on a full output slice.
@@ -20,6 +21,48 @@ pub struct Node<'a> {
 }
 
 impl<'a> DeviceTreeBlob<'a> {
+    /// The node whose pointer handle (`phandle`, the Devicetree Specification's numeric name for a
+    /// node, which other nodes use to refer to it) is `pointer_handle`; `None` when no node
+    /// carries it.
+    ///
+    /// A driver that follows `clocks = <&crg 15>` wants the provider node, not one property of it.
+    /// This returns the node in hand, so the caller reads every property and child from it in
+    /// place. [`pointer_handle_property`](Self::pointer_handle_property) is this lookup followed by
+    /// [`Node::property`](Node::property), for a caller that wants one property.
+    ///
+    /// The first node in the order of [`nodes`](Self::nodes) that carries the handle is the
+    /// answer, the root included. Both `phandle` and the legacy `linux,phandle` count, because old
+    /// dtc wrote the latter. Handle 0 and `0xffff_ffff` name no node, as libfdt's
+    /// `fdt_node_offset_by_phandle` and the specification treat them as invalid.
+    ///
+    /// # Examples
+    ///
+    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let plic = tree.node_by_pointer_handle(3).expect("the PLIC's handle");
+    /// assert_eq!(plic.name(), b"plic@c000000");
+    /// assert_eq!(plic.property("riscv,ndev"), Some(&0x5f_u32.to_be_bytes()[..]));
+    /// assert!(tree.node_by_pointer_handle(0).is_none());
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "fdt_node_offset_by_phandle")]
+    #[doc(alias = "of_find_node_by_phandle")]
+    pub fn node_by_pointer_handle(&self, pointer_handle: u32) -> Option<Node<'a>> {
+        if pointer_handle == 0 || pointer_handle == u32::MAX {
+            return None;
+        }
+        self.nodes()
+            .find(|node| node.carries_pointer_handle(pointer_handle))
+    }
+
     /// The first node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists
     /// the entry `compatible`; `None` when no node does.
     ///
@@ -214,6 +257,17 @@ impl<'a> Node<'a> {
             token_at: self.contents_at,
             depth: self.depth,
         }
+    }
+
+    /// Whether the node's `phandle`, or its legacy `linux,phandle`, is `pointer_handle`.
+    fn carries_pointer_handle(&self, pointer_handle: u32) -> bool {
+        [b"phandle".as_slice(), b"linux,phandle"]
+            .into_iter()
+            .filter_map(|name| self.property(name))
+            .any(|value| {
+                <[u8; 4]>::try_from(value)
+                    .is_ok_and(|cell| u32::from_be_bytes(cell) == pointer_handle)
+            })
     }
 }
 
