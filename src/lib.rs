@@ -1569,8 +1569,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// - [`ErrorKind::BadValue`] at the value when it does not end in a zero byte, or when the
     ///   path/alias part is empty.
-    /// - [`ErrorKind::BadValue`] from [`alias_path`] when an alias value is not a valid absolute
-    ///   path.
+    /// - [`ErrorKind::BadValue`] from [`alias_path`](Self::alias_path) when an alias value is not a
+    ///   valid absolute path.
     /// - [`ErrorKind::NotFound`] when the path or resolved alias names no node in the tree.
     ///
     /// # Examples

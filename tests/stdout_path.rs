@@ -106,7 +106,7 @@ fn qemu_aarch64_virt_stdout_path_plain() {
     assert_eq!(options, b"");
 }
 
-/// The VisionFive 2 uses an alias with options in stdout-path.
+/// The `VisionFive` 2 uses an alias with options in `stdout-path`.
 #[test]
 fn visionfive2_stdout_path_alias_with_options() {
     let tree = DeviceTreeBlob::from_bytes(VISIONFIVE2).unwrap();
@@ -202,7 +202,7 @@ fn plain_path_with_options() {
     assert_eq!(options, b"115200n8");
 }
 
-/// Fallback to linux,stdout-path when stdout-path is absent.
+/// Fallback to `linux,stdout-path` when `stdout-path` is absent.
 #[test]
 fn fallback_to_linux_stdout_path() {
     let mut b = Blob::new();
@@ -301,7 +301,7 @@ fn empty_path_is_bad_value() {
     assert_eq!(err.kind(), ErrorKind::BadValue);
 }
 
-/// Path that names no node is NotFound.
+/// Path that names no node is `NotFound`.
 #[test]
 fn path_not_found_is_not_found() {
     let mut b = Blob::new();
@@ -319,7 +319,7 @@ fn path_not_found_is_not_found() {
     assert_eq!(err.kind(), ErrorKind::NotFound);
 }
 
-/// Alias that names no node in /aliases is NotFound.
+/// Alias that names no node in `/aliases` is `NotFound`.
 #[test]
 fn alias_not_in_aliases_is_not_found() {
     let mut b = Blob::new();
@@ -340,7 +340,7 @@ fn alias_not_in_aliases_is_not_found() {
     assert_eq!(err.kind(), ErrorKind::NotFound);
 }
 
-/// Alias whose value is not a valid absolute path is BadValue.
+/// Alias whose value is not a valid absolute path is `BadValue`.
 #[test]
 fn alias_bad_path_is_bad_value() {
     let mut b = Blob::new();
@@ -360,7 +360,7 @@ fn alias_bad_path_is_bad_value() {
     assert_eq!(err.kind(), ErrorKind::BadValue);
 }
 
-/// Alias with multiple paths (second string after first) is BadValue.
+/// Alias with multiple paths (second string after first) is `BadValue`.
 #[test]
 fn alias_multiple_paths_is_bad_value() {
     let mut b = Blob::new();
@@ -394,7 +394,7 @@ fn nonexistent_alias_is_none() {
     assert_eq!(tree.alias_path("no-such-alias").unwrap(), None);
 }
 
-/// alias_path returns the path for a known alias.
+/// `alias_path` returns the path for a known alias.
 #[test]
 fn alias_path_returns_path() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
@@ -404,7 +404,7 @@ fn alias_path_returns_path() {
     );
 }
 
-/// find_node resolves an alias when given a path without leading /.
+/// `find_node` resolves an alias when given a path without a leading `/`.
 #[test]
 fn find_node_resolves_alias() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
@@ -416,7 +416,7 @@ fn find_node_resolves_alias() {
     );
 }
 
-/// find_node with alias and additional path components.
+/// `find_node` with alias and additional path components.
 #[test]
 fn find_node_alias_with_extra_components() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
@@ -424,7 +424,32 @@ fn find_node_alias_with_extra_components() {
     assert!(tree.find_node("serial0/nonexistent").is_none());
 }
 
-/// find_node with absolute path still works.
+/// `find_node` with an alias and extra components resolves below the aliased node.
+#[test]
+fn find_node_alias_with_extra_components_resolves() {
+    let mut b = Blob::new();
+    b.begin_node(b"")
+        .prop(b"#address-cells", &2u32.to_be_bytes())
+        .prop(b"#size-cells", &2u32.to_be_bytes());
+    b.begin_node(b"aliases").prop(b"bus0", b"/soc\0");
+    b.end_node();
+    b.begin_node(b"soc")
+        .prop(b"#address-cells", &2u32.to_be_bytes())
+        .prop(b"#size-cells", &2u32.to_be_bytes())
+        .prop(b"compatible", b"simple-bus\0");
+    b.begin_node(b"serial@10000000")
+        .prop(b"compatible", b"ns16550a\0");
+    b.end_node().end_node().end_node();
+    let blob = b.finish();
+
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    assert_eq!(
+        tree.find_node("bus0/serial@10000000").map(|n| n.name()),
+        Some(&b"serial@10000000"[..])
+    );
+}
+
+/// `find_node` with absolute path still works.
 #[test]
 fn find_node_absolute_path_still_works() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
