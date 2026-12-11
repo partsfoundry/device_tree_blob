@@ -1,8 +1,8 @@
-//! Fuzz the device-tree parser with arbitrary bytes, through every accessor the kernel calls on a
-//! blob during boot.
+//! Fuzz the device-tree parser with arbitrary bytes, through every accessor a program that parses a
+//! blob at boot may call.
 //!
-//! The device tree is parsed before anything else exists, on both ISAs, from bytes QEMU, OpenSBI or
-//! a board's firmware wrote; a panic here is a kernel that cannot boot and cannot say why.
+//! A device tree is often parsed before anything else exists, from bytes an emulator, a bootloader
+//! or a board's firmware wrote; a panic there is a machine that cannot boot and cannot say why.
 //! The crate's Kani harnesses prove the leaf readers (`be32`, `be64`) total but not
 //! the walkers, whose depth counter, per-depth stacks and current-node slot are indexed by numbers
 //! the blob controls. This target found an out-of-bounds index in `node_register_regions` within seconds of its
@@ -20,7 +20,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
 
-    // Small on purpose. A caller in the kernel passes a fixed array off its own stack, so the
+    // Small on purpose. A caller at boot passes a fixed array off its own stack, so the
     // interesting paths are the ones where the output runs out and the parser has to say
     // `BufferTooSmall` instead of writing past the end.
     let mut out = [Region::default(); 8];
@@ -42,7 +42,7 @@ fuzz_target!(|data: &[u8]| {
         // The inherited variant keeps a per-depth value stack the blob's nesting indexes, which is
         // the same shape as the `node_register_regions` cell stacks this target already caught a real
         // out-of-bounds in. `interrupts` beside `interrupt-parent` because that pair is the
-        // kernel's real read (the console UART's line).
+        // read a caller makes to find a device's interrupt line.
         let _ = dtb.node_property_inherited(node, b"interrupt-parent");
         let _ = dtb.node_property(node, b"interrupts");
     }

@@ -26,6 +26,6 @@ The walkers are where the parser's state lives: a depth counter, two per-depth c
 walker is an unbounded loop over a symbolic blob, which is where bounded model checking stops, so the
 Kani harnesses deliberately stay with the leaf readers.
 
-A blob that parses is not a blob that is safe to walk, and the kernel calls every accessor on the
-same blob during boot. So the target calls them all. The count grows with the parser; the rule is
+A blob that parses is not a blob that is safe to walk, and a program that parses a blob at boot
+may call every accessor on it. So the target calls them all. The count grows with the parser; the rule is
 that the target tracks the parser's public surface.
