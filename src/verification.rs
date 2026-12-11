@@ -138,12 +138,12 @@ fn the_header_checks_are_total() {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.the_pointer_size_cap_is_exact.patch`
+/// Falsification: replayable `falsifications/verification.the_pointer_size_ceiling_is_exact.patch`
 /// **The pointer read's size cap is exact.** For any `totalsize` and any cap, the check that
 /// guards the slice a pointer read builds accepts exactly the sizes at or below the cap, and
 /// refuses a larger one with `TooLarge`, naming that size at the header's size field.
 #[kani::proof]
-fn the_pointer_size_cap_is_exact() {
+fn the_pointer_size_ceiling_is_exact() {
     let total: usize = kani::any();
     let maximum: usize = kani::any();
     match check_total_size(total, maximum) {

@@ -1,4 +1,4 @@
-Falsifies `device_tree_blob::verification::the_pointer_size_cap_is_exact`.
+Falsifies `device_tree_blob::verification::the_pointer_size_ceiling_is_exact`.
 
 The defect: the cap that guards the slice a pointer read builds refuses a `totalsize` equal to
 the cap. The check still refuses every larger size, so it reads as a ceiling; but a caller that
