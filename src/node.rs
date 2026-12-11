@@ -337,7 +337,7 @@ impl<'a> Property<'a> {
         Ok(u64::from_be_bytes(self.value.try_into().unwrap()))
     }
 
-    /// The value as one NUL-terminated string, without the terminating zero byte.
+    /// The value as one string terminated by a null (NUL) byte, without that byte.
     ///
     /// A `<string>` property is one string followed by its NUL byte; anything else is
     /// [`ErrorKind::BadValue`] at the value's offset.
@@ -393,18 +393,15 @@ impl<'a> Property<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn as_str_list(&self) -> Result<StringList<'a>, Error> {
-        let Some(&0) = self.value.last() else {
+        let Some((&0, entries)) = self.value.split_last() else {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
         };
-        let mut rest = self.value;
-        while !rest.is_empty() {
-            let Some(n) = rest.iter().position(|&b| b == 0) else {
-                return Err(Error::new(ErrorKind::BadValue, self.value_at));
-            };
-            if core::str::from_utf8(&rest[..n]).is_err() {
+        // `entries` is the value without its final NUL, so a split on NUL gives one piece per
+        // string; an empty piece is the empty string, which is valid.
+        for entry in entries.split(|&b| b == 0) {
+            if core::str::from_utf8(entry).is_err() {
                 return Err(Error::new(ErrorKind::BadValue, self.value_at));
             }
-            rest = &rest[n + 1..];
         }
         Ok(StringList { rest: self.value })
     }

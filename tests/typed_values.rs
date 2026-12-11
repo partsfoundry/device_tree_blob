@@ -252,6 +252,80 @@ fn as_str_refuses_an_empty_value() {
 }
 
 #[test]
+fn as_str_list_refuses_an_entry_that_is_not_utf8() {
+    let blob = tree_with_prop(b"compatible", b"ok\0\xff\0");
+    let dev = DeviceTreeBlob::from_bytes(&blob)
+        .unwrap()
+        .find_node(b"/dev")
+        .expect("the child");
+    let property = dev
+        .properties()
+        .find(|property| property.name() == b"compatible")
+        .expect("the property");
+    assert_eq!(
+        property.as_str_list().unwrap_err().kind(),
+        ErrorKind::BadValue
+    );
+}
+
+#[test]
+fn as_str_list_refuses_a_value_that_does_not_end_with_nul() {
+    let blob = tree_with_prop(b"compatible", b"riscv-virtio\0qemu");
+    let dev = DeviceTreeBlob::from_bytes(&blob)
+        .unwrap()
+        .find_node(b"/dev")
+        .expect("the child");
+    let property = dev
+        .properties()
+        .find(|property| property.name() == b"compatible")
+        .expect("the property");
+    assert_eq!(
+        property.as_str_list().unwrap_err().kind(),
+        ErrorKind::BadValue
+    );
+}
+
+#[test]
+fn as_cells_counts_the_cells_it_has_left() {
+    let blob = tree_with_prop(b"reg", &[0, 0, 0, 1, 0, 0, 0, 2]);
+    let dev = DeviceTreeBlob::from_bytes(&blob)
+        .unwrap()
+        .find_node(b"/dev")
+        .expect("the child");
+    let property = dev
+        .properties()
+        .find(|property| property.name() == b"reg")
+        .expect("the property");
+    let mut cells = property.as_cells().expect("whole cells");
+    assert_eq!(cells.size_hint(), (2, Some(2)));
+    assert_eq!(cells.next(), Some(1));
+    assert_eq!(cells.size_hint(), (1, Some(1)));
+    assert_eq!(cells.next(), Some(2));
+    assert_eq!(cells.size_hint(), (0, Some(0)));
+    assert_eq!(cells.next(), None);
+}
+
+#[test]
+fn as_str_list_counts_the_entries_it_has_left() {
+    let blob = tree_with_prop(b"compatible", b"ab\0cd\0");
+    let dev = DeviceTreeBlob::from_bytes(&blob)
+        .unwrap()
+        .find_node(b"/dev")
+        .expect("the child");
+    let property = dev
+        .properties()
+        .find(|property| property.name() == b"compatible")
+        .expect("the property");
+    let mut entries = property.as_str_list().expect("a valid list");
+    assert_eq!(entries.size_hint(), (0, Some(6)));
+    assert_eq!(entries.next(), Some("ab"));
+    assert_eq!(entries.size_hint(), (0, Some(3)));
+    assert_eq!(entries.next(), Some("cd"));
+    assert_eq!(entries.size_hint(), (0, Some(0)));
+    assert_eq!(entries.next(), None);
+}
+
+#[test]
 fn as_cells_refuses_a_value_that_is_not_a_whole_number_of_cells() {
     let blob = tree_with_prop(b"cells", b"12345");
     let dev = DeviceTreeBlob::from_bytes(&blob)

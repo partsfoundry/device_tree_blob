@@ -16,6 +16,9 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- `Property` reads its value as a typed value: `as_u32`, `as_u64`, `as_str`, `as_str_list` and
+  `as_cells`, each refusing a value of the wrong shape at its own offset. `tests/typed_values.rs`
+  reads every reader from the fixtures and pins each refusal.
 
 ## 0.1.0
 

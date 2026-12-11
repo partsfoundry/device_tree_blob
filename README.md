@@ -66,6 +66,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` |
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
+| A property's value as a typed value: one cell, one integer, a string, a string list, or cells | `Property::as_u32`, `Property::as_u64`, `Property::as_str`, `Property::as_str_list`, `Property::as_cells` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
