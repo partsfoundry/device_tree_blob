@@ -1,0 +1,23 @@
+Falsifies `device_tree_blob::verification::interrupt_map_entries_stay_inside_their_value`.
+
+The defect: `valid_unit_cells` accepts one more cell than `MAXIMUM_CELLS`. A count of five then
+makes `EntryWidths::bytes` 20 cells, past the 17 the specification's five parts can hold, and the
+entry's stride outgrows the 68-byte value the harness bounds.
+
+Expected to fail: the harness's `assert!(child_unit_cells <= MAXIMUM_CELLS)` and
+`assert!(parent_unit_cells <= MAXIMUM_CELLS)` on the `Some` arm, and its
+`assert!(widths.bytes() <= (4 + 4 + 1 + 4 + 4) * 4)`.
+
+diff --git a/src/interrupt.rs b/src/interrupt.rs
+index fa02095..8ff602c 100644
+--- a/src/interrupt.rs
++++ b/src/interrupt.rs
+@@ -337,7 +337,7 @@ impl EntryWidths {
+ /// A count of address cells may be zero: the specification's section 2.4.3 says a nexus or parent
+ /// that needs no unit address declares `#address-cells = <0>`.
+ fn valid_unit_cells(count: u32) -> bool {
+-    count <= MAXIMUM_CELLS
++    count <= MAXIMUM_CELLS + 1
+ }
+ 
+ /// A count of interrupt cells is 1 to the maximum: a specifier of zero cells names no interrupt.
