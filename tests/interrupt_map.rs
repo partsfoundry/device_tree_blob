@@ -667,6 +667,66 @@ fn an_empty_map_has_no_entries_and_matches_nothing() {
 }
 
 #[test]
+fn the_full_eight_child_cells_are_compared() {
+    let parents = [Parent {
+        name: b"intc",
+        handle: 5,
+        unit_cells: Some(0),
+        interrupt_cells: Some(1),
+        legacy: false,
+    }];
+    // Four address cells and four specifier cells, the most the counts allow.
+    let map = [1, 2, 3, 4, 5, 6, 7, 8, 5, 10];
+    let mask = [u32::MAX; 8];
+    let blob = build(&Tree {
+        unit_cells: Some(4),
+        interrupt_cells: Some(4),
+        map: &map,
+        mask: Some(&mask),
+        parents: &parents,
+    });
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let nexus = tree.find_node(b"/nexus").unwrap();
+    assert!(
+        nexus
+            .interrupt_map_lookup(&[1, 2, 3, 4], &[5, 6, 7, 8])
+            .unwrap()
+            .is_some()
+    );
+    // The fourth specifier cell is compared: 9 is not 8.
+    assert!(
+        nexus
+            .interrupt_map_lookup(&[1, 2, 3, 4], &[5, 6, 7, 9])
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn an_entry_prints_its_cells_and_parent_name() {
+    let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
+    let bridge = tree.find_node(b"/soc/pci").unwrap();
+    let entry = bridge
+        .interrupt_map()
+        .unwrap()
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let printed = format!("{entry:?}");
+    assert!(printed.starts_with("InterruptMapEntry {"), "{printed}");
+    assert!(
+        printed.contains("child_unit_address: [0, 0, 0]"),
+        "{printed}"
+    );
+    assert!(printed.contains("child_specifier: [1]"), "{printed}");
+    assert!(printed.contains("parent: "), "{printed}");
+    assert!(printed.contains("plic@c000000"), "{printed}");
+    assert!(printed.contains("parent_unit_address: []"), "{printed}");
+    assert!(printed.contains("parent_specifier: [32]"), "{printed}");
+}
+
+#[test]
 fn the_mask_must_match_the_child_width() {
     let parents = [Parent {
         name: b"intc",

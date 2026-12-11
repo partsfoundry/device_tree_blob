@@ -257,7 +257,8 @@ impl<'a> Iterator for InterruptMap<'a> {
                 return Some(Err(error));
             }
         };
-        debug_assert_eq!(prefix_bytes + parent_bytes, widths.bytes());
+        let consumed = widths.bytes();
+        debug_assert_eq!(prefix_bytes + parent_bytes, consumed);
         let entry = InterruptMapEntry {
             child_unit: prefix.child_unit,
             child_unit_cells: prefix.child_unit_cells,
@@ -269,8 +270,7 @@ impl<'a> Iterator for InterruptMap<'a> {
             parent_specifier: parent_cells.specifier,
             parent_specifier_cells: parent_cells.specifier_cells,
         };
-        // The value lies inside the blob, so the sum cannot run past its end or wrap.
-        let consumed = prefix_bytes + parent_bytes;
+        // The value lies inside the blob, so the stride cannot run past its end or wrap.
         self.rest = &self.rest[consumed..];
         self.rest_at += consumed;
         Some(Ok(entry))
@@ -578,5 +578,37 @@ impl<'a> Node<'a> {
             }
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **A count of zero or above the maximum is refused by `EntryWidths::new`.** Both address
+    /// counts may be zero, and both interrupt counts must be at least one and at most the maximum.
+    #[test]
+    fn entry_widths_refuse_a_count_outside_its_range() {
+        assert!(EntryWidths::new(4, 4, 4, 4).is_some());
+        assert!(EntryWidths::new(0, 1, 0, 1).is_some());
+        for (child_unit_cells, child_interrupt_cells, parent_unit_cells, parent_interrupt_cells) in [
+            (5, 1, 0, 1),
+            (0, 0, 0, 1),
+            (0, 5, 0, 1),
+            (0, 1, 5, 1),
+            (0, 1, 0, 0),
+            (0, 1, 0, 5),
+        ] {
+            assert!(
+                EntryWidths::new(
+                    child_unit_cells,
+                    child_interrupt_cells,
+                    parent_unit_cells,
+                    parent_interrupt_cells
+                )
+                .is_none(),
+                "{child_unit_cells}/{child_interrupt_cells}/{parent_unit_cells}/{parent_interrupt_cells}"
+            );
+        }
     }
 }
