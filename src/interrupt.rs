@@ -165,8 +165,12 @@ impl<'a> Iterator for Interrupts<'a> {
                 }
             };
         // The specifier lies inside the value, so neither the stride nor the offset can run past
-        // its end.
+        // its end. A stride of zero would stall the walk, which no whole entry can produce.
         let consumed = handle_bytes + specifier_bytes;
+        debug_assert_ne!(
+            consumed, 0,
+            "a specifier and its handle take at least one cell"
+        );
         self.rest = &self.rest[consumed..];
         self.rest_at += consumed;
         Some(Ok(Interrupt {

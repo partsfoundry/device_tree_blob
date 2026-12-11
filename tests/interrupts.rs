@@ -573,6 +573,38 @@ fn an_empty_property_yields_no_interrupts() {
 }
 
 #[test]
+fn size_hint_counts_whole_specifiers_and_whole_entries() {
+    // A three-cell controller with four specifiers: 48 bytes, a 12-byte stride.
+    let tree = DeviceTreeBlob::from_bytes(QEMU_AARCH64_VIRT).unwrap();
+    let mut timer = tree
+        .find_node("/timer")
+        .unwrap()
+        .interrupts()
+        .unwrap()
+        .unwrap();
+    for left in (1..=4).rev() {
+        assert_eq!(timer.size_hint(), (1, Some(left)), "{left} specifiers left");
+        timer.next().unwrap().unwrap();
+    }
+    assert_eq!(timer.size_hint(), (0, Some(0)));
+
+    // Each `interrupts-extended` entry is a handle and at least a one-cell specifier: 16 bytes
+    // hold two of the PLIC's entries.
+    let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
+    let mut contexts = tree
+        .find_node("/soc/plic")
+        .unwrap()
+        .interrupts()
+        .unwrap()
+        .unwrap();
+    assert_eq!(contexts.size_hint(), (1, Some(2)));
+    contexts.next().unwrap().unwrap();
+    assert_eq!(contexts.size_hint(), (1, Some(1)));
+    contexts.next().unwrap().unwrap();
+    assert_eq!(contexts.size_hint(), (0, Some(0)));
+}
+
+#[test]
 fn every_interrupt_prints_its_controller_and_specifier() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     let serial = tree.find_node("/soc/serial").unwrap();
