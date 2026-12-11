@@ -8,7 +8,7 @@ cargo +nightly fuzz list
 cargo +nightly fuzz build
 ```
 
-The weekly workflow does not run them. To run one by hand, give libFuzzer a scratch directory first, so that what it finds does not land among the committed inputs. From the repository root, for 30 seconds:
+`.github/workflows/fuzz.yml` runs every target for five minutes each Tuesday at 06:45 UTC, and on dispatch, from `fuzz/corpus/<target>`. A crash, hang, out-of-memory or leak turns the run red, and the input is kept as the run's `fuzz-artifacts` artifact. To run one by hand, give libFuzzer a scratch directory first, so that what it finds does not land among the committed inputs. From the repository root, for 30 seconds:
 
 ```sh
 work=$(mktemp -d)

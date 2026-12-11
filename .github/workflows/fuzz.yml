@@ -7,7 +7,10 @@ permissions:
   contents: read
 jobs:
   fuzz:
-    uses: partsfoundry/crate-workflows/.github/workflows/fuzz.yml@f205f03b5bc2901e65d26142f9e1cdfef54ff87f
+    uses: partsfoundry/crate-workflows/.github/workflows/fuzz.yml@a3522a4e874536aed29c4d0f2b01c5ad38831bd1
     with:
-      # Crash inputs are public. Set true only for a crate with no unsafe code.
-      public-crash-inputs: false
+      # Crash inputs are public. The crate's one `unsafe` item, `from_pointer`, is an `unsafe fn`
+      # that only `unsafe` code can call, and the fuzz target holds no `unsafe`, so every path the
+      # target runs is safe code and a crash is a panic or a hang. The template's scan
+      # (`unsafe_scan.py --unsafe-fn-only`) checks this before every run.
+      public-crash-inputs: true
