@@ -1,6 +1,6 @@
 //! The settings a tree is read with.
 
-use crate::{MAXIMUM_TOTAL_SIZE_BYTES, MissingCellCounts};
+use crate::{Error, ErrorKind, MAXIMUM_TOTAL_SIZE_BYTES, MissingCellCounts};
 
 /// The settings a tree is read with. [`DeviceTreeBlob::from_bytes_with_options`](crate::DeviceTreeBlob::from_bytes_with_options)
 /// and [`DeviceTreeBlob::from_pointer_with_options`](crate::DeviceTreeBlob::from_pointer_with_options)
@@ -50,10 +50,40 @@ impl ReadOptions {
     /// A caller that knows its tree is larger raises the cap; one that wants a tighter bound than
     /// the default lowers it. A slice in hand needs no cap, so
     /// [`from_bytes_with_options`](crate::DeviceTreeBlob::from_bytes_with_options) ignores it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{DeviceTreeBlob, ReadOptions};
+    ///
+    /// let blob: &'static [u8] = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let options = ReadOptions::default().maximum_total_size_bytes(4 * 1024 * 1024);
+    /// // SAFETY: `blob` is a whole device tree blob, readable and never written for the whole program.
+    /// let tree = unsafe { DeviceTreeBlob::from_pointer_with_options(blob.as_ptr(), options) }?;
+    /// assert_eq!(tree.total_size_bytes(), blob.len());
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
     #[must_use]
     #[doc(alias = "MAX_FDT_SIZE")]
     pub const fn maximum_total_size_bytes(mut self, maximum_total_size_bytes: usize) -> Self {
         self.maximum_total_size_bytes = maximum_total_size_bytes;
         self
     }
+}
+
+/// Refuse a header's `totalsize` above the cap a pointer read was given, at the size field.
+/// Proved exact in the verification module.
+pub(crate) fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {
+    if total > maximum {
+        return Err(Error::new(
+            ErrorKind::TooLarge {
+                total_size_bytes: total,
+            },
+            4,
+        ));
+    }
+    Ok(())
 }

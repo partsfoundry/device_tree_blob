@@ -18,10 +18,10 @@ sentence beside it.
 - The README and the doc examples pass a `&str` where one reads better.
 - New: `DeviceTreeBlob::from_pointer_with_options` reads a blob behind a pointer with a caller's
   `ReadOptions`, whose `maximum_total_size_bytes` is the largest `totalsize` to believe. The cap
-  was fixed at 2 MiB and is now the default, so a tree with many overlays applied, larger than
-  that, reads without a copy into a slice, and a caller wanting a tighter bound sets one. The
-  options also carry the missing-cell-counts mode into the tree read. Provisional names:
-  `from_pointer_with_options` and `maximum_total_size_bytes`.
+  used to be the constant 2 MiB, and that constant is now the default. A tree with many overlays
+  applied, larger than that, reads without a copy into a slice, and a caller wanting a tighter
+  bound sets one. The options also carry the missing-cell-counts mode into the tree read.
+  Provisional names: `from_pointer_with_options` and `maximum_total_size_bytes`.
 
 ## 0.1.0
 

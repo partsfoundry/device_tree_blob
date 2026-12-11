@@ -8,13 +8,13 @@ refused the tree it asked to read.
 Expected to fail: `assert!(total > maximum)` in the `Err` arm, for a `totalsize` equal to the
 cap.
 
-diff --git a/src/lib.rs b/src/lib.rs
---- a/src/lib.rs
-+++ b/src/lib.rs
-@@ -187,7 +187,7 @@
+diff --git a/src/read_options.rs b/src/read_options.rs
+--- a/src/read_options.rs
++++ b/src/read_options.rs
+@@ -77,7 +77,7 @@
  /// Refuse a header's `totalsize` above the cap a pointer read was given, at the size field.
  /// Proved exact in the verification module.
- fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {
+ pub(crate) fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {
 -    if total > maximum {
 +    if total >= maximum {
          return Err(Error::new(

@@ -123,6 +123,7 @@ use cell_counts::OpenCounts;
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
 pub use read_options::ReadOptions;
+use read_options::check_total_size;
 
 // Structure-block tokens.
 const FDT_BEGIN_NODE: u32 = 0x1;
@@ -184,20 +185,6 @@ fn header_field(bytes: &[u8], at: usize) -> Result<u32, Error> {
     be32(bytes, at).at_offset(at)
 }
 
-/// Refuse a header's `totalsize` above the cap a pointer read was given, at the size field.
-/// Proved exact in the verification module.
-fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {
-    if total > maximum {
-        return Err(Error::new(
-            ErrorKind::TooLarge {
-                total_size_bytes: total,
-            },
-            4,
-        ));
-    }
-    Ok(())
-}
-
 /// A parsed, borrowed device tree blob.
 ///
 /// Each lookup walks the structure block from its first token, so a lookup costs one pass over the
@@ -253,9 +240,6 @@ impl<'a> DeviceTreeBlob<'a> {
     /// whole blob only once the magic matches and the size is at most
     /// [`MAXIMUM_TOTAL_SIZE_BYTES`]. Every read is byte-wise, so `pointer` needs no alignment.
     ///
-    /// This is [`from_pointer_with_options`](Self::from_pointer_with_options) with the default
-    /// [`ReadOptions`].
-    ///
     /// # Safety
     ///
     /// `pointer` must point at a device tree blob, and for the whole of `'a`:
@@ -303,8 +287,7 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// Reads the first 8 bytes alone, the magic and `totalsize`, and builds a slice over the
     /// whole blob only once the magic matches and the size is at most the cap. Every read is
-    /// byte-wise, so `pointer` needs no alignment. The cap bounds the slice before it exists, so a
-    /// tree with many overlays applied, larger than the default, reads without a copy.
+    /// byte-wise, so `pointer` needs no alignment, and a known larger tree reads without a copy.
     ///
     /// # Safety
     ///
@@ -321,25 +304,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Errors
     ///
     /// Those of [`from_bytes`](Self::from_bytes), and [`ErrorKind::TooLarge`] when the header's
-    /// `totalsize` is above the options' cap.
-    ///
-    /// # Examples
-    ///
-    /// A caller that knows its tree outgrows the default 2 MiB raises the cap:
-    ///
-    /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, ReadOptions};
-    ///
-    /// let blob: &'static [u8] = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let options = ReadOptions::default().maximum_total_size_bytes(4 * 1024 * 1024);
-    /// // SAFETY: `blob` is a whole device tree blob, readable and never written for the whole program.
-    /// let tree = unsafe { DeviceTreeBlob::from_pointer_with_options(blob.as_ptr(), options) }?;
-    /// assert_eq!(tree.total_size_bytes(), blob.len());
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
+    /// `totalsize` is above the options' cap, which
+    /// [`ReadOptions::maximum_total_size_bytes`] sets.
     pub unsafe fn from_pointer_with_options(
         pointer: *const u8,
         options: ReadOptions,
