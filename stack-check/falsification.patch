@@ -1,8 +1,8 @@
 diff --git a/src/ancestry.rs b/src/ancestry.rs
-index dd2c2d8..0a5c5f8 100644
+index 742a87c..f9341df 100644
 --- a/src/ancestry.rs
 +++ b/src/ancestry.rs
-@@ -29,6 +29,8 @@ pub(crate) struct Ancestry<'t, 'a> {
+@@ -32,6 +32,8 @@ pub(crate) struct Ancestry<'t, 'a> {
      /// Where the begin token of the node open at each depth starts. A slot at or below the walked
      /// node's own depth is not written.
      begin_at: [u32; DEPTH_SLOTS],
@@ -11,7 +11,7 @@ index dd2c2d8..0a5c5f8 100644
  }
  
  impl<'t, 'a> Ancestry<'t, 'a> {
-@@ -37,6 +39,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
+@@ -40,6 +42,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
          Self {
              tree,
              begin_at: [0; DEPTH_SLOTS],
@@ -19,7 +19,7 @@ index dd2c2d8..0a5c5f8 100644
          }
      }
  
-@@ -45,7 +48,13 @@ impl<'t, 'a> Ancestry<'t, 'a> {
+@@ -48,7 +51,13 @@ impl<'t, 'a> Ancestry<'t, 'a> {
      pub(crate) fn walk_to(&mut self, node: &Node<'_>) -> Result<bool, Error> {
          let mut tokens = self.tree.tokens();
          while let Some((depth, token)) = tokens.step()? {
@@ -33,7 +33,7 @@ index dd2c2d8..0a5c5f8 100644
                  // Where a node's contents start names it: no two nodes share one.
                  if tokens.at == node.contents_at {
                      return Ok(true);
-@@ -92,7 +101,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
+@@ -100,7 +109,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
  
      /// The `ranges` value of the node open at `depth`, when it has one.
      pub(crate) fn ranges(&self, depth: usize) -> Option<&'a [u8]> {
@@ -41,4 +41,4 @@ index dd2c2d8..0a5c5f8 100644
 +        self.ranges[depth]
      }
  
-     /// The `#address-cells` the node open at `depth` gives its children, under the tree's mode.
+     /// The `interrupt-parent` value the nearest ancestor above the node open at `depth` declares,

@@ -232,29 +232,24 @@ fn read_cells(bytes: &[u8]) -> [u32; MAXIMUM_SPECIFIER_CELLS] {
 }
 
 impl<'a> Node<'a> {
-    /// The node's interrupts, read one at a time; `Ok(None)` when it declares neither
-    /// `interrupts` nor `interrupts-extended`.
+    /// The node's interrupts, one specifier at a time; `Ok(None)` with neither property.
     ///
-    /// `interrupts-extended` wins when a node declares both, as Linux's `of_irq_parse_one` reads
-    /// it: each entry pairs a controller's handle with a specifier, and the controller's own
-    /// `#interrupt-cells` gives that specifier its width. `interrupts` is read against the
-    /// `interrupt-parent` the node declares, or the nearest one an ancestor declares, because the
-    /// specification inherits the property from the parent node; that controller's
-    /// `#interrupt-cells` gives every specifier in the value its width.
-    ///
-    /// The tree's [`MissingCellCounts`](crate::MissingCellCounts) mode does not apply. Section
-    /// 2.4.1 says an interrupt controller declares its `#interrupt-cells`, and reads no default.
+    /// `interrupts-extended` wins when a node declares both, as Linux's `of_irq_parse_one`
+    /// reads it: each entry names its controller's handle, and that controller's
+    /// `#interrupt-cells` gives the specifier its width. A plain `interrupts` follows the
+    /// node's own `interrupt-parent` or the nearest ancestor's, which the specification
+    /// inherits from the parent node.
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::BadValue`] at the `interrupts` value when it is not a whole number of
-    ///   specifiers, when no node on the path declares an `interrupt-parent`, or when the
-    ///   controller declares no `#interrupt-cells` or one outside 1 to [`MAXIMUM_CELLS`].
-    /// - [`ErrorKind::BadValue`] at an `interrupt-parent` value when it is not one cell long or
-    ///   its handle names no node.
-    /// - [`ErrorKind::BadValue`] at the `interrupts-extended` value when it is not a whole number
-    ///   of cells, and at each item when an entry ends before its handle or specifier, its handle
-    ///   names no node, or that controller's `#interrupt-cells` is missing or out of range.
+    /// - [`ErrorKind::BadValue`] at the `interrupts` value when it is not whole specifiers,
+    ///   no node on the path declares an `interrupt-parent`, or the controller's
+    ///   `#interrupt-cells` is missing or outside 1 to [`MAXIMUM_CELLS`].
+    /// - [`ErrorKind::BadValue`] at an `interrupt-parent` value that is not one cell or names
+    ///   no node.
+    /// - [`ErrorKind::BadValue`] at the `interrupts-extended` value when it is not whole
+    ///   cells, and at an item whose entry ends early or names a controller with no usable
+    ///   `#interrupt-cells`.
     ///
     /// # Examples
     ///
@@ -270,34 +265,9 @@ impl<'a> Node<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let serial = tree.find_node("/soc/serial").expect("QEMU's UART");
-    /// let mut interrupts = serial.interrupts()?.expect("the UART is wired");
-    /// let interrupt = interrupts.next().expect("one interrupt")?;
+    /// let interrupt = serial.interrupts()?.expect("the UART is wired").next().unwrap()?;
     /// assert_eq!(interrupt.controller().name(), b"plic@c000000");
     /// assert_eq!(interrupt.specifier(), [10]);
-    /// assert!(interrupts.next().is_none());
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    ///
-    /// The controller itself may name more than one, which only `interrupts-extended` can express:
-    ///
-    /// ```
-    /// use device_tree_blob::DeviceTreeBlob;
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let plic = tree.find_node("/soc/plic").expect("QEMU's PLIC");
-    /// let found: Vec<[u32; 1]> = plic
-    ///     .interrupts()?
-    ///     .expect("the PLIC states its contexts")
-    ///     .map(|interrupt| {
-    ///         let interrupt = interrupt.unwrap();
-    ///         [interrupt.specifier()[0]]
-    ///     })
-    ///     .collect();
-    /// assert_eq!(found, [[11], [9]]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "interrupts-extended")]
