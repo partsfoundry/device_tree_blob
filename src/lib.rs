@@ -60,7 +60,11 @@ pub struct Region {
 
 impl core::fmt::Debug for Region {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "Region {{ start: 0x{:x}, size_bytes: 0x{:x} }}", self.start, self.size_bytes)
+        write!(
+            f,
+            "Region {{ start: 0x{:x}, size_bytes: 0x{:x} }}",
+            self.start, self.size_bytes
+        )
     }
 }
 

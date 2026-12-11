@@ -99,7 +99,11 @@ pub struct BusRegion {
 
 impl core::fmt::Debug for BusRegion {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "BusRegion {{ start: {:?}, size_bytes: 0x{:x} }}", self.start, self.size_bytes)
+        write!(
+            f,
+            "BusRegion {{ start: {:?}, size_bytes: 0x{:x} }}",
+            self.start, self.size_bytes
+        )
     }
 }
 
