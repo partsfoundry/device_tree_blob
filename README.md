@@ -41,7 +41,7 @@ fn main() -> Result<(), Error> {
     assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
 
     // A device found by what it is. Its `reg` is an address on the bus it sits on.
-    let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+    let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
     let mut uart = [BusRegion::default(); 1];
     let found = serial.register_regions(&mut uart)?;
     assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
@@ -72,6 +72,10 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
 `DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
+
+A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
+`&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
+answer alike, and so do `find_compatible("ns16550a")` and `find_compatible(b"ns16550a")`.
 
 A few behaviors a stranger may not expect:
 
@@ -149,7 +153,7 @@ A few behaviors a stranger may not expect:
   value up to its first zero byte.
 - A `status` value counts as `okay` only with its terminating zero byte, so `memory_regions`
   leaves out a memory node whose `status` is `okay` without one.
-- A lookup by name takes the whole name or the name before its unit address: `b"serial"` names
+- A lookup by name takes the whole name or the name before its unit address: `"serial"` names
   `serial@10000000` and never `serial-bus`. It stops at the first match.
   `find_compatible` is the strict form.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`

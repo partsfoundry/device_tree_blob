@@ -454,7 +454,7 @@ fn a_node_is_found_by_any_entry_of_its_compatible_list() {
         [&b"bus@100"[..], b"dev@200"]
     );
     // A named iterator: a clone walks on by itself, and a finished walk stays finished.
-    let mut matches: CompatibleNodes<'_, '_> = tree.compatible_nodes(b"example,machine");
+    let mut matches: CompatibleNodes<'_, _> = tree.compatible_nodes(b"example,machine");
     assert_eq!(
         matches.clone().next().map(|node| node.name()),
         Some(&b""[..])

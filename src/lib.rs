@@ -30,13 +30,17 @@
 //!
 //! // A device found by what it is, whatever this machine calls its node. Its `reg` is an address
 //! // on the bus it sits on, translated to a physical one through every `ranges` above it.
-//! let serial = tree.find_compatible(b"ns16550a").expect("QEMU's UART");
+//! let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
 //! let mut uart = [BusRegion::default(); 1];
 //! let found = serial.register_regions(&mut uart)?;
 //! assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
 //! assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
 //! # Ok::<(), device_tree_blob::Error>(())
 //! ```
+//!
+//! A lookup's node name, path or `compatible` entry takes `impl AsRef<[u8]>`, so a caller holding
+//! a `&str` passes it directly, and `tree.find_compatible("ns16550a")` equals
+//! `tree.find_compatible(b"ns16550a")`.
 
 #![no_std]
 
@@ -723,8 +727,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// The register regions (`reg`, the Devicetree Specification's abbreviation for the
     /// property) of the first node below the root that `node` names, searched at any depth.
     ///
-    /// `node` names a node by its full name (`b"serial@10000000"`), or by the name without its unit
-    /// address (`b"serial"` names `serial@10000000`, and never `serial-bus`), as the Devicetree
+    /// `node` names a node by its full name (`"serial@10000000"`), or by the name without its unit
+    /// address (`"serial"` names `serial@10000000`, and never `serial-bus`), as the Devicetree
     /// Specification's section 2.2.1 lets a node be named and as libfdt's `fdt_subnode_offset`
     /// matches one. An empty `node` names no node.
     ///
@@ -755,12 +759,21 @@ impl<'a> DeviceTreeBlob<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let mut uart = [BusRegion::default(); 1];
-    /// let found = tree.node_register_regions(b"serial", &mut uart)?;
+    /// let found = tree.node_register_regions("serial", &mut uart)?;
     /// assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "reg")]
     pub fn node_register_regions(
+        &self,
+        node: impl AsRef<[u8]>,
+        out: &mut [BusRegion],
+    ) -> Result<usize, Error> {
+        self.node_register_regions_bytes(node.as_ref(), out)
+    }
+
+    /// The body of [`node_register_regions`](Self::node_register_regions), with `node` as bytes.
+    fn node_register_regions_bytes(
         &self,
         node: &[u8],
         out: &mut [BusRegion],
@@ -807,7 +820,7 @@ impl<'a> DeviceTreeBlob<'a> {
 
     /// The raw bytes of property `name` on the first node whose `compatible` property lists the
     /// entry `compatible`, searched at any depth. `Ok(None)` when no such node exists, or the node has no
-    /// such property. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
+    /// such property. Pass the entry without a trailing zero byte: `"ns16550a"`, not `"ns16550a\0"`.
     ///
     /// The first match below the root in document order is the answer, as for
     /// [`find_compatible`](Self::find_compatible). It exists because labels differ between machines:
@@ -831,21 +844,21 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let sources = tree.node_property_compatible(b"riscv,plic0", b"riscv,ndev")?;
+    /// let sources = tree.node_property_compatible("riscv,plic0", "riscv,ndev")?;
     /// assert_eq!(sources, Some(&0x5f_u32.to_be_bytes()[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn node_property_compatible(
         &self,
-        compatible: &[u8],
-        name: &[u8],
+        compatible: impl AsRef<[u8]>,
+        name: impl AsRef<[u8]>,
     ) -> Result<Option<&'a [u8]>, Error> {
-        self.property_compatible_up(compatible, name, 0)
+        self.property_compatible_up(compatible.as_ref(), name.as_ref(), 0)
     }
 
     /// The raw bytes of property `name` on the **parent** of the first node whose `compatible`
     /// property lists the entry `compatible`. `Ok(None)` when no such node exists, or its parent
-    /// has no such property. Pass the entry without a trailing zero byte: `b"ns16550a"`, not `b"ns16550a\0"`.
+    /// has no such property. Pass the entry without a trailing zero byte: `"ns16550a"`, not `"ns16550a\0"`.
     ///
     /// For a device described as a child of its bus, such as a power management chip under one of seven identical
     /// `snps,designware-i2c` controllers on the JH7110, whose `clocks` and `resets` sit on
@@ -871,16 +884,16 @@ impl<'a> DeviceTreeBlob<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// // The UART sits under `/soc`, whose addresses are two cells wide.
-    /// let cells = tree.parent_property_compatible(b"ns16550a", b"#address-cells")?;
+    /// let cells = tree.parent_property_compatible("ns16550a", "#address-cells")?;
     /// assert_eq!(cells, Some(&2_u32.to_be_bytes()[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn parent_property_compatible(
         &self,
-        compatible: &[u8],
-        name: &[u8],
+        compatible: impl AsRef<[u8]>,
+        name: impl AsRef<[u8]>,
     ) -> Result<Option<&'a [u8]>, Error> {
-        self.property_compatible_up(compatible, name, 1)
+        self.property_compatible_up(compatible.as_ref(), name.as_ref(), 1)
     }
 
     /// The shared walk behind the two `*_property_compatible` reads: property `name` on the node `up`
@@ -960,11 +973,20 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let console = tree.node_property(b"chosen", b"stdout-path")?;
+    /// let console = tree.node_property("chosen", "stdout-path")?;
     /// assert_eq!(console, Some(&b"/soc/serial@10000000\0"[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn node_property(&self, node: &[u8], name: &[u8]) -> Result<Option<&'a [u8]>, Error> {
+    pub fn node_property(
+        &self,
+        node: impl AsRef<[u8]>,
+        name: impl AsRef<[u8]>,
+    ) -> Result<Option<&'a [u8]>, Error> {
+        self.node_property_bytes(node.as_ref(), name.as_ref())
+    }
+
+    /// The body of [`node_property`](Self::node_property), with `node` and `name` as bytes.
+    fn node_property_bytes(&self, node: &[u8], name: &[u8]) -> Result<Option<&'a [u8]>, Error> {
         let mut target_at: Option<usize> = None;
         let mut tokens = self.tokens();
 
@@ -1024,11 +1046,21 @@ impl<'a> DeviceTreeBlob<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// // The hart has no `timebase-frequency` of its own; `/cpus` carries it.
-    /// let timebase = tree.node_property_inherited(b"cpu", b"timebase-frequency")?;
+    /// let timebase = tree.node_property_inherited("cpu", "timebase-frequency")?;
     /// assert_eq!(timebase, Some(&10_000_000_u32.to_be_bytes()[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn node_property_inherited(
+        &self,
+        node: impl AsRef<[u8]>,
+        name: impl AsRef<[u8]>,
+    ) -> Result<Option<&'a [u8]>, Error> {
+        self.node_property_inherited_bytes(node.as_ref(), name.as_ref())
+    }
+
+    /// The body of [`node_property_inherited`](Self::node_property_inherited), with `node` and
+    /// `name` as bytes.
+    fn node_property_inherited_bytes(
         &self,
         node: &[u8],
         name: &[u8],
@@ -1098,14 +1130,24 @@ impl<'a> DeviceTreeBlob<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// // Every device's `interrupt-parent` is pointer handle 3, the interrupt controller.
-    /// let parent = tree.node_property(b"serial", b"interrupt-parent")?.expect("the UART interrupts");
+    /// let parent = tree.node_property("serial", "interrupt-parent")?.expect("the UART interrupts");
     /// let handle = u32::from_be_bytes(parent.try_into().expect("one cell"));
-    /// let sources = tree.pointer_handle_property(handle, b"riscv,ndev")?;
+    /// let sources = tree.pointer_handle_property(handle, "riscv,ndev")?;
     /// assert_eq!(sources, Some(&0x5f_u32.to_be_bytes()[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "phandle")]
     pub fn pointer_handle_property(
+        &self,
+        pointer_handle: u32,
+        name: impl AsRef<[u8]>,
+    ) -> Result<Option<&'a [u8]>, Error> {
+        self.pointer_handle_property_bytes(pointer_handle, name.as_ref())
+    }
+
+    /// The body of [`pointer_handle_property`](Self::pointer_handle_property), with `name` as
+    /// bytes.
+    fn pointer_handle_property_bytes(
         &self,
         pointer_handle: u32,
         name: &[u8],
@@ -1148,7 +1190,7 @@ impl<'a> DeviceTreeBlob<'a> {
     }
 
     /// Property `name` on **every** node below the root that `node` names (as in
-    /// [`node_register_regions`](Self::node_register_regions)), in tree order: `b"cpu"` names each
+    /// [`node_register_regions`](Self::node_register_regions)), in tree order: `"cpu"` names each
     /// `cpu@<unit address>`.
     ///
     /// For a node that repeats, such as each hart's `cpu@` on a heterogeneous RISC-V machine like
@@ -1170,7 +1212,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let mut isa = [None; 8];
-    /// let harts = tree.node_properties(b"cpu", b"riscv,isa-base", &mut isa)?;
+    /// let harts = tree.node_properties("cpu", "riscv,isa-base", &mut isa)?;
     /// assert_eq!(isa[..harts], [Some(&b"rv64i\0"[..])]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
@@ -1179,6 +1221,16 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// [`ErrorKind::BufferTooSmall`] when `out` is full before the last matching node.
     pub fn node_properties(
+        &self,
+        node: impl AsRef<[u8]>,
+        name: impl AsRef<[u8]>,
+        out: &mut [Option<&'a [u8]>],
+    ) -> Result<usize, Error> {
+        self.node_properties_bytes(node.as_ref(), name.as_ref(), out)
+    }
+
+    /// The body of [`node_properties`](Self::node_properties), with `node` and `name` as bytes.
+    fn node_properties_bytes(
         &self,
         node: &[u8],
         name: &[u8],
@@ -1463,7 +1515,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let root = tree.root();
     /// assert_eq!(root.name(), b"");
-    /// assert_eq!(root.property(b"model"), Some(&b"riscv-virtio,qemu\0"[..]));
+    /// assert_eq!(root.property("model"), Some(&b"riscv-virtio,qemu\0"[..]));
     /// assert!(root.children().any(|child| child.name() == b"chosen"));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
@@ -1494,7 +1546,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let enabled = tree
     ///     .nodes()
-    ///     .filter(|node| node.property(b"status") == Some(b"okay\0"))
+    ///     .filter(|node| node.property("status") == Some(b"okay\0"))
     ///     .count();
     /// assert_eq!(tree.nodes().next().map(|root| root.name()), Some(&b""[..]));
     /// assert!(enabled <= tree.nodes().count());
@@ -1506,13 +1558,13 @@ impl<'a> DeviceTreeBlob<'a> {
         }
     }
 
-    /// The node at `path`, such as `b"/soc/serial@10000000"`; `None` when no node is there.
+    /// The node at `path`, such as `"/soc/serial@10000000"`; `None` when no node is there.
     ///
     /// A path starts with `/`, which alone names the root, and names one node per component below
     /// it. Each component names a child as the lookups by name do: its whole name, or, when the
-    /// component carries no unit address, its name before one, so `b"/soc/serial"` finds
+    /// component carries no unit address, its name before one, so `"/soc/serial"` finds
     /// `/soc/serial@10000000`. The first child that matches is taken. A path that does not start
-    /// with `/`, or has an empty component (`b"//soc"`, `b"/soc/"`), names no node. Aliases are
+    /// with `/`, or has an empty component (`"//soc"`, `"/soc/"`), names no node. Aliases are
     /// not resolved.
     ///
     /// # Examples
@@ -1525,14 +1577,19 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node(b"/soc/serial@10000000").expect("QEMU's UART");
-    /// assert_eq!(serial.property(b"compatible"), Some(&b"ns16550a\0"[..]));
-    /// assert_eq!(tree.find_node(b"/soc/serial").map(|node| node.name()), Some(serial.name()));
-    /// assert!(tree.find_node(b"/").is_some());
-    /// assert!(tree.find_node(b"soc").is_none());
+    /// let serial = tree.find_node("/soc/serial@10000000").expect("QEMU's UART");
+    /// assert_eq!(serial.property("compatible"), Some(&b"ns16550a\0"[..]));
+    /// assert_eq!(tree.find_node("/soc/serial").map(|node| node.name()), Some(serial.name()));
+    /// assert!(tree.find_node("/").is_some());
+    /// assert!(tree.find_node("soc").is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn find_node(&self, path: &[u8]) -> Option<Node<'a>> {
+    pub fn find_node(&self, path: impl AsRef<[u8]>) -> Option<Node<'a>> {
+        self.find_node_bytes(path.as_ref())
+    }
+
+    /// The body of [`find_node`](Self::find_node), with `path` as bytes.
+    fn find_node_bytes(&self, path: &[u8]) -> Option<Node<'a>> {
         let below_root = path.strip_prefix(b"/")?;
         let mut node = self.root();
         if below_root.is_empty() {
