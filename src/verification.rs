@@ -138,6 +138,27 @@ fn the_header_checks_are_total() {
     }
 }
 
+/// Falsification: replayable `falsifications/verification.the_pointer_size_cap_is_exact.patch`
+/// **The pointer read's size cap is exact.** For any `totalsize` and any cap, the check that
+/// guards the slice a pointer read builds accepts exactly the sizes at or below the cap, and
+/// refuses a larger one with `TooLarge`, naming that size at the header's size field.
+#[kani::proof]
+fn the_pointer_size_cap_is_exact() {
+    let total: usize = kani::any();
+    let maximum: usize = kani::any();
+    match check_total_size(total, maximum) {
+        Ok(()) => assert!(total <= maximum),
+        Err(error) => {
+            assert!(total > maximum);
+            assert_eq!(error.offset(), 4);
+            assert!(matches!(
+                error.kind(),
+                ErrorKind::TooLarge { total_size_bytes } if total_size_bytes == total
+            ));
+        }
+    }
+}
+
 /// Falsification: replayable `falsifications/verification.a_header_refusal_names_a_header_field.patch`
 /// **A header refusal names a header field.** For any buffer of up to 64 bytes, an error from the
 /// header checks of `from_bytes` carries the offset of one of the header's 4-byte fields, so a

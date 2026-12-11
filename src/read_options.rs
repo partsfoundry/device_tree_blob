@@ -1,10 +1,11 @@
 //! The settings a tree is read with.
 
-use crate::MissingCellCounts;
+use crate::{MAXIMUM_TOTAL_SIZE_BYTES, MissingCellCounts};
 
-/// The settings [`DeviceTreeBlob::from_bytes_with_options`](crate::DeviceTreeBlob::from_bytes_with_options)
-/// reads a tree with. The default is what [`DeviceTreeBlob::from_bytes`](crate::DeviceTreeBlob::from_bytes)
-/// uses.
+/// The settings a tree is read with. [`DeviceTreeBlob::from_bytes_with_options`](crate::DeviceTreeBlob::from_bytes_with_options)
+/// and [`DeviceTreeBlob::from_pointer_with_options`](crate::DeviceTreeBlob::from_pointer_with_options)
+/// read a tree with these; the default is what [`DeviceTreeBlob::from_bytes`](crate::DeviceTreeBlob::from_bytes)
+/// and [`DeviceTreeBlob::from_pointer`](crate::DeviceTreeBlob::from_pointer) use.
 ///
 /// # Examples
 ///
@@ -14,10 +15,20 @@ use crate::MissingCellCounts;
 /// let options = ReadOptions::default().missing_cell_counts(MissingCellCounts::Inherited);
 /// assert_ne!(options, ReadOptions::default());
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ReadOptions {
     pub(crate) missing_cell_counts: MissingCellCounts,
+    pub(crate) maximum_total_size_bytes: usize,
+}
+
+impl Default for ReadOptions {
+    fn default() -> Self {
+        Self {
+            missing_cell_counts: MissingCellCounts::default(),
+            maximum_total_size_bytes: MAXIMUM_TOTAL_SIZE_BYTES,
+        }
+    }
 }
 
 impl ReadOptions {
@@ -28,6 +39,21 @@ impl ReadOptions {
     #[doc(alias = "#size-cells")]
     pub const fn missing_cell_counts(mut self, missing_cell_counts: MissingCellCounts) -> Self {
         self.missing_cell_counts = missing_cell_counts;
+        self
+    }
+
+    /// These options with `maximum_total_size_bytes` as the largest `totalsize`
+    /// [`DeviceTreeBlob::from_pointer_with_options`](crate::DeviceTreeBlob::from_pointer_with_options)
+    /// will believe, refusing a larger one with [`ErrorKind::TooLarge`](crate::ErrorKind::TooLarge)
+    /// before it builds a slice. [`MAXIMUM_TOTAL_SIZE_BYTES`], 2 MiB, is the default.
+    ///
+    /// A caller that knows its tree is larger raises the cap; one that wants a tighter bound than
+    /// the default lowers it. A slice in hand needs no cap, so
+    /// [`from_bytes_with_options`](crate::DeviceTreeBlob::from_bytes_with_options) ignores it.
+    #[must_use]
+    #[doc(alias = "MAX_FDT_SIZE")]
+    pub const fn maximum_total_size_bytes(mut self, maximum_total_size_bytes: usize) -> Self {
+        self.maximum_total_size_bytes = maximum_total_size_bytes;
         self
     }
 }

@@ -1,0 +1,22 @@
+Falsifies `device_tree_blob::verification::the_pointer_size_cap_is_exact`.
+
+The defect: the cap that guards the slice a pointer read builds refuses a `totalsize` equal to
+the cap. The check still refuses every larger size, so it reads as a ceiling; but a caller that
+sets the cap to its blob's own size, as `ReadOptions::maximum_total_size_bytes` promises, is
+refused the tree it asked to read.
+
+Expected to fail: `assert!(total > maximum)` in the `Err` arm, for a `totalsize` equal to the
+cap.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -187,7 +187,7 @@
+ /// Refuse a header's `totalsize` above the cap a pointer read was given, at the size field.
+ /// Proved exact in the verification module.
+ fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {
+-    if total > maximum {
++    if total >= maximum {
+         return Err(Error::new(
+             ErrorKind::TooLarge {
+                 total_size_bytes: total,

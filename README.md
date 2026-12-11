@@ -70,8 +70,9 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 
-Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
-`DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
+Build a tree with `DeviceTreeBlob::from_bytes`, or with `DeviceTreeBlob::from_pointer` or
+`from_pointer_with_options`, the crate's `unsafe` functions, when firmware hands over only an
+address.
 
 A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
 `&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
@@ -158,7 +159,8 @@ A few behaviors a stranger may not expect:
   `find_compatible` is the strict form.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
-  length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB.
+  length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB. `from_pointer_with_options` takes that cap from
+  `ReadOptions::maximum_total_size_bytes`, so a known larger tree needs no copy.
 - A tree nested deeper than `MAXIMUM_DEPTH` (64) is refused with `ErrorKind::TooDeep`, and a
   `reg` under more than `MAXIMUM_CELLS` (4) cells is `ErrorKind::BadValue`.
 
@@ -258,15 +260,16 @@ to move.
 The repository holds one fuzz target, `fuzz/fuzz_targets/device_tree_blob_walk.rs`, which feeds
 arbitrary bytes through `from_bytes` and every lookup. `.github/workflows/fuzz.yml` runs it for five
 minutes every Tuesday at 06:45 UTC and on dispatch, and a crash, hang, out-of-memory or leak turns
-the run red. Its crash inputs are public. The crate's one `unsafe` item, `from_pointer`, is an
-`unsafe fn` that only `unsafe` code can call, and the target holds no `unsafe`. So every path the
-target runs is safe code, and a crash is a panic or a hang. To run it by hand you need a nightly
-toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
+the run red. Its crash inputs are public. The crate's `unsafe` items, `from_pointer` and
+`from_pointer_with_options`, are `unsafe fn`s that only `unsafe` code can call, and the target
+holds no `unsafe`. So every path the target runs is safe code, and a crash is a panic or a hang.
+To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
 
 ## BUGS
 
-- `from_pointer` reads eight bytes through a raw pointer before it validates anything. That is the
-  crate's one `unsafe` function, and the caller must hand it a pointer to a blob.
+- `from_pointer` and `from_pointer_with_options` read eight bytes through a raw pointer before they
+  validate anything. They are the crate's `unsafe` functions, and the caller must hand each a
+  pointer to a blob.
 - Continuous integration builds the crate for a 32-bit target, `thumbv7em-none-eabi`, but runs no
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
