@@ -1,6 +1,6 @@
 //! The node handle and the walks over nodes, children and properties.
 
-use crate::{DeviceTreeBlob, Token, Tokens, lists_entry};
+use crate::{DeviceTreeBlob, Error, ErrorKind, Token, Tokens, lists_entry};
 
 /// One node of the tree: a handle to where it lies in the blob, which reads nothing until asked.
 ///
@@ -224,6 +224,8 @@ impl<'a> Node<'a> {
 pub struct Property<'a> {
     pub(crate) name: &'a [u8],
     pub(crate) value: &'a [u8],
+    /// Where the value starts in the blob, so a typed read can refuse at its own offset.
+    pub(crate) value_at: usize,
 }
 
 impl<'a> Property<'a> {
@@ -274,7 +276,230 @@ impl<'a> Property<'a> {
     pub fn value(&self) -> &'a [u8] {
         self.value
     }
+
+    /// The value as one 32-bit big-endian cell.
+    ///
+    /// A `<u32>` property is exactly four bytes; anything else is [`ErrorKind::BadValue`] at the
+    /// value's offset.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{DeviceTreeBlob, Error};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let soc = tree.find_node(b"/soc").expect("QEMU's soc");
+    /// let cells = soc
+    ///     .properties()
+    ///     .find(|property| property.name() == b"#address-cells")
+    ///     .expect("the soc declares its address cells");
+    /// assert_eq!(cells.as_u32()?, 2);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn as_u32(&self) -> Result<u32, Error> {
+        if self.value.len() != 4 {
+            return Err(Error::new(ErrorKind::BadValue, self.value_at));
+        }
+        Ok(u32::from_be_bytes(self.value.try_into().unwrap()))
+    }
+
+    /// The value as one 64-bit big-endian integer.
+    ///
+    /// A `<u64>` property is exactly eight bytes; anything else is [`ErrorKind::BadValue`] at the
+    /// value's offset.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{DeviceTreeBlob, Error};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let pci = tree.find_node(b"/soc/pci").expect("QEMU's pci bridge");
+    /// let bus_range = pci
+    ///     .properties()
+    ///     .find(|property| property.name() == b"bus-range")
+    ///     .expect("the bridge declares its bus range");
+    /// assert_eq!(bus_range.as_u64()?, 0xff);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn as_u64(&self) -> Result<u64, Error> {
+        if self.value.len() != 8 {
+            return Err(Error::new(ErrorKind::BadValue, self.value_at));
+        }
+        Ok(u64::from_be_bytes(self.value.try_into().unwrap()))
+    }
+
+    /// The value as one NUL-terminated string, without the terminating zero byte.
+    ///
+    /// A `<string>` property is one string followed by its NUL byte; anything else is
+    /// [`ErrorKind::BadValue`] at the value's offset.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{DeviceTreeBlob, Error};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let root = tree.root();
+    /// let model = root
+    ///     .properties()
+    ///     .find(|property| property.name() == b"model")
+    ///     .expect("the root names the machine");
+    /// assert_eq!(model.as_str()?, "riscv-virtio,qemu");
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn as_str(&self) -> Result<&'a str, Error> {
+        let Some(&0) = self.value.last() else {
+            return Err(Error::new(ErrorKind::BadValue, self.value_at));
+        };
+        let text = &self.value[..self.value.len() - 1];
+        core::str::from_utf8(text).map_err(|_| Error::new(ErrorKind::BadValue, self.value_at))
+    }
+
+    /// The value as a NUL-terminated list of NUL-terminated strings, each without its NUL byte.
+    ///
+    /// A `<stringlist>` property ends with a NUL byte and every entry is one; anything else is
+    /// [`ErrorKind::BadValue`] at the value's offset.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{DeviceTreeBlob, Error};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let root = tree.root();
+    /// let compatible = root
+    ///     .properties()
+    ///     .find(|property| property.name() == b"compatible")
+    ///     .expect("the root says what it is");
+    /// let names: Vec<&str> = compatible.as_str_list()?.collect();
+    /// assert_eq!(names, ["riscv-virtio"]);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn as_str_list(&self) -> Result<StringList<'a>, Error> {
+        let Some(&0) = self.value.last() else {
+            return Err(Error::new(ErrorKind::BadValue, self.value_at));
+        };
+        let mut rest = self.value;
+        while !rest.is_empty() {
+            let Some(n) = rest.iter().position(|&b| b == 0) else {
+                return Err(Error::new(ErrorKind::BadValue, self.value_at));
+            };
+            if core::str::from_utf8(&rest[..n]).is_err() {
+                return Err(Error::new(ErrorKind::BadValue, self.value_at));
+            }
+            rest = &rest[n + 1..];
+        }
+        Ok(StringList { rest: self.value })
+    }
+
+    /// The value as a list of 32-bit big-endian cells.
+    ///
+    /// A `<prop-encoded-array>` is a whole number of cells; anything else is
+    /// [`ErrorKind::BadValue`] at the value's offset. The iterator yields exactly
+    /// `value.len() / 4` cells.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::{DeviceTreeBlob, Error};
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let soc = tree.find_node(b"/soc").expect("QEMU's soc");
+    /// let cells = soc
+    ///     .properties()
+    ///     .find(|property| property.name() == b"#address-cells")
+    ///     .expect("the soc declares its address cells");
+    /// let counted: Vec<u32> = cells.as_cells()?.collect();
+    /// assert_eq!(counted, [2]);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn as_cells(&self) -> Result<Cells<'a>, Error> {
+        if !self.value.len().is_multiple_of(4) {
+            return Err(Error::new(ErrorKind::BadValue, self.value_at));
+        }
+        Ok(Cells { rest: self.value })
+    }
 }
+
+/// One 32-bit big-endian cell of a property value: an iterator over `u32` cells.
+///
+/// [`Property::as_cells`] hands these out.
+#[must_use = "iterators are lazy and do nothing unless consumed"]
+#[derive(Clone, Debug)]
+pub struct Cells<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Iterator for Cells<'a> {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if self.rest.len() < 4 {
+            return None;
+        }
+        let (cell, rest) = self.rest.split_at(4);
+        self.rest = rest;
+        Some(u32::from_be_bytes(cell.try_into().unwrap()))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let n = self.rest.len() / 4;
+        (n, Some(n))
+    }
+}
+
+impl core::iter::FusedIterator for Cells<'_> {}
+
+/// A NUL-terminated list of NUL-terminated strings: each entry is a `&str` without its NUL byte.
+///
+/// [`Property::as_str_list`] hands these out.
+#[must_use = "iterators are lazy and do nothing unless consumed"]
+#[derive(Clone, Debug)]
+pub struct StringList<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Iterator for StringList<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        if self.rest.is_empty() {
+            return None;
+        }
+        let n = self.rest.iter().position(|&b| b == 0)?;
+        let piece = &self.rest[..n];
+        self.rest = &self.rest[n + 1..];
+        core::str::from_utf8(piece).ok()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        // Each entry is at least one byte plus its NUL, so there are at most `rest.len()` entries.
+        (0, Some(self.rest.len()))
+    }
+}
+
+impl core::iter::FusedIterator for StringList<'_> {}
 
 /// Every node of a tree, in the order the blob holds them; [`DeviceTreeBlob::nodes`].
 #[must_use = "iterators are lazy and do nothing unless consumed"]
@@ -367,11 +592,22 @@ impl<'a> Iterator for Properties<'a> {
         let tokens = self.tokens.as_mut()?;
         // A node's properties come before its first child, as `from_bytes` checked, so the first
         // token that is not a property of this node ends them.
-        if let Ok(Some((depth, Token::Property { name, value, .. }))) = tokens.step()
+        if let Ok(Some((
+            depth,
+            Token::Property {
+                name,
+                value,
+                value_at,
+            },
+        ))) = tokens.step()
             && depth == self.depth
             && let Ok(name) = name.read()
         {
-            return Some(Property { name, value });
+            return Some(Property {
+                name,
+                value,
+                value_at,
+            });
         }
         self.tokens = None;
         None

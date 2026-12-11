@@ -701,7 +701,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         )?;
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     // A node's properties precede its children, so by the time a memory node
                     // closes the root's counts are known.
                     counts.property(depth, name, value);
@@ -795,7 +795,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(0);
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     counts.property(depth, name, value);
                     if target_at == Some(depth) && name.is(b"reg") {
                         // A node's own `reg` uses its parent's cells, one level up.
@@ -1340,7 +1340,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(found);
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     counts.property(depth, name, value);
                     if depth == 3 && in_reserved_memory && name.is(b"reg") {
                         // `/reserved-memory`'s own counts, or the defaults where the root agrees.
@@ -1413,7 +1413,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets
                 // `in_chosen` afresh, so closing a node needs no step of its own.
                 Token::EndNode => {}
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     if depth == 2 && in_chosen {
                         if name.is(b"linux,initrd-start") {
                             start = Some(integer(value, self.offset_of(value))?);
@@ -1674,7 +1674,7 @@ impl<'a> DeviceTreeBlob<'a> {
 
 mod node;
 
-pub use node::{Children, CompatibleNodes, Node, Nodes, Properties, Property};
+pub use node::{Cells, Children, CompatibleNodes, Node, Nodes, Properties, Property, StringList};
 
 mod pci;
 
@@ -1696,6 +1696,8 @@ enum Token<'a> {
     Property {
         name: PropertyName<'a>,
         value: &'a [u8],
+        /// Where the value starts in the blob, so a typed read can name its offset on refusal.
+        value_at: usize,
     },
 }
 
@@ -1787,7 +1789,14 @@ impl<'a> Tokens<'a> {
                     // `property_header` checked the value lies inside the structure block.
                     let value = &self.tree.structure
                         [header.value_at..header.value_at + header.length_bytes];
-                    return Ok(Some((self.depth, Token::Property { name, value })));
+                    return Ok(Some((
+                        self.depth,
+                        Token::Property {
+                            name,
+                            value,
+                            value_at: header.value_at,
+                        },
+                    )));
                 }
                 FDT_NOP => {}
                 FDT_END if self.depth == 0 => return Ok(None),
