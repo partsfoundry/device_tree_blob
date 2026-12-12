@@ -386,6 +386,41 @@ mod tests {
     }
 
     #[test]
+    fn a_link_names_the_parent_the_walk_finds() {
+        for bytes in blobs() {
+            let tree = DeviceTreeBlob::from_bytes(&bytes).expect("a whole blob");
+            let mut by_children = Vec::new();
+            collect_children(tree.root(), &mut by_children);
+            let by_nodes: Vec<Node<'_>> = tree.nodes().collect();
+            // The root is never a child; `children()` carries a link at every depth, and `nodes()`
+            // carries one at depth two and three only.
+            for (index, node) in by_children.iter().chain(&by_nodes).enumerate() {
+                let from_nodes = index >= by_children.len();
+                let mut walked = Ancestry::new(&tree);
+                assert_eq!(walked.walk_from_root(node), Ok(true));
+                let expected = (node.depth >= 2 && (!from_nodes || node.depth <= 3))
+                    .then(|| walked.begin_at[node.depth - 1]);
+                assert_eq!(node.parent_begin_at, expected, "{node:?}");
+            }
+            // A node read back from the ancestry knows its parent too.
+            for node in &by_nodes {
+                let mut ancestry = Ancestry::new(&tree);
+                assert_eq!(ancestry.walk_from_root(node), Ok(true));
+                for depth in 2..node.depth {
+                    let ancestor = ancestry.node(depth).expect("an ancestor's begin token");
+                    assert_eq!(
+                        ancestor.parent_begin_at,
+                        Some(ancestry.begin_at[depth - 1]),
+                        "{ancestor:?}"
+                    );
+                    let filled = Ancestry::new(&tree).fill_from_links(&ancestor);
+                    assert_eq!(filled, depth <= 3, "{ancestor:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_node_of_another_tree_is_not_filled() {
         for bytes in blobs() {
             let copy = bytes.clone();
