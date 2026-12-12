@@ -201,8 +201,12 @@ fn header_field(bytes: &[u8], at: usize) -> Result<u32, Error> {
 
 /// A parsed, borrowed device tree blob.
 ///
-/// Each lookup walks the structure block from its first token, so a lookup costs one pass over the
-/// tree and holds nothing between calls. Every walk refuses the same faults when it reaches them:
+/// Each lookup on the tree walks the structure block from its first token, so a lookup costs one
+/// pass over the tree and holds nothing between calls. `Node::property`, `Node::properties` and
+/// `Node::children` walk from that node's first property instead, so reading several properties of
+/// one node does not search from the root again. `Node::register_regions` and
+/// `Node::translate_to_root` still walk from the root, to read the cell counts and `ranges` above
+/// the node. Every walk refuses the same faults when it reaches them:
 /// a tree whose nesting does not balance ([`ErrorKind::BadStructure`]), one nested deeper than
 /// [`MAXIMUM_DEPTH`] ([`ErrorKind::TooDeep`]), and a structure block that ends before its end token
 /// ([`ErrorKind::Truncated`]). A lookup that finds its answer first returns it without walking on.
