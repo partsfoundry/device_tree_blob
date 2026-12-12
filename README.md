@@ -241,6 +241,8 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - An interrupt specifier is accepted exactly when the value holds its cells, read big-endian.
 - An `interrupt-map` entry's child and parent halves each consume exactly the cells their counts
   declare, or refuse `BadValue` at the entry, and no entry runs past its value.
+- A device path, the value of an alias, is accepted exactly when it is one string that starts with `/`
+  and ends in its only zero byte, for any value of up to six bytes; a refusal is `BadValue` at the value.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
 turns the harness red. The walkers are not proved. The tests in `tests/interrupt_map.rs` and
