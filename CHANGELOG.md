@@ -62,6 +62,9 @@ sentence beside it.
   hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
   against either without a conversion. `{:#?}` still prints one field per line.
   `tests/interface.rs` pins the output.
+- `Error` prints its byte `offset`, and `ErrorKind::BadMagic` and `BadToken` print `found` and
+  `token`, in hexadecimal under `Debug`, as `Display` already does, so a logged error reads the
+  same either way. `tests/interface.rs` pins the output.
 - `Property` reads its value as a typed value: `to_u32`, `to_u64`, `to_str`, `to_str_list` and
   `to_cells`, each refusing a value of the wrong shape at its own offset. `tests/typed_values.rs`
   reads every reader from the fixtures and pins each refusal.
