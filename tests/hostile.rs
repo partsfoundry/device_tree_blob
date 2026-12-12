@@ -9,6 +9,9 @@
 
 use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, ErrorKind, MAXIMUM_DEPTH, Region};
 
+mod common;
+use common::fill;
+
 /// Enough of a device tree to reach the structure block, built from parts.
 ///
 /// The header is 40 bytes of big-endian u32s, then the memory-reservation block (one all-zero entry
@@ -171,7 +174,7 @@ fn a_node_at_the_deepest_depth_is_found_and_one_deeper_is_refused() {
         let blob = nested(depth);
         let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
         assert_eq!(
-            tree.node_register_regions(b"intc", &mut out),
+            fill(tree.node_register_regions(b"intc"), &mut out),
             Ok(1),
             "a node at depth {depth} is found"
         );
@@ -206,7 +209,7 @@ fn a_memory_region_that_wraps_around_is_refused() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let mut out = [Region::default(); 4];
     assert_eq!(
-        tree.memory_regions(&mut out).map_err(|error| error.kind()),
+        fill(tree.memory_regions(), &mut out).map_err(|error| error.kind()),
         Err(ErrorKind::RegionOverflow),
         "a region past the top of the address space is not a region"
     );
@@ -326,7 +329,7 @@ fn reservations_are_read_entry_by_entry() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [Region::default(); 4];
-    assert_eq!(dt.memory_reservations(&mut out), Ok(2));
+    assert_eq!(fill(dt.memory_reservations(), &mut out), Ok(2));
     assert_eq!((out[0].start(), out[0].size_bytes()), (0, 0x1000));
     assert_eq!((out[1].start(), out[1].size_bytes()), (0x8000_0000, 0x2000));
 
@@ -347,7 +350,7 @@ fn reservations_are_read_entry_by_entry() {
     assert_eq!(refused(&blob), Some(ErrorKind::RegionOverflow));
     let blob = reservations(&[(u64::MAX - 0x1000, 0x1000)]);
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    assert_eq!(dt.memory_reservations(&mut out), Ok(1));
+    assert_eq!(fill(dt.memory_reservations(), &mut out), Ok(1));
 }
 
 /// `/memory` on a 32-bit-style board: `#address-cells = 1`, two reg entries. Deleting the
@@ -374,7 +377,7 @@ fn memory_with_one_start_cell() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [Region::default(); 4];
-    assert_eq!(dt.memory_regions(&mut out), Ok(2));
+    assert_eq!(fill(dt.memory_regions(), &mut out), Ok(2));
     assert_eq!(
         (out[0].start(), out[0].size_bytes()),
         (0x4000_0000, 0x0100_0000)
@@ -404,7 +407,7 @@ fn a_prefix_finds_its_node_not_the_first_node() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [BusRegion::default(); 2];
-    assert_eq!(dt.node_register_regions(b"uart", &mut out), Ok(1));
+    assert_eq!(fill(dt.node_register_regions(b"uart"), &mut out), Ok(1));
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0x900_0000), 0x1000));
 }
 
@@ -443,11 +446,11 @@ fn a_property_after_a_child_is_refused() {
     let blob = b.finish();
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let mut out = [BusRegion::default(); 2];
-    assert_eq!(dt.node_register_regions(b"m", &mut out), Ok(1));
+    assert_eq!(fill(dt.node_register_regions(b"m"), &mut out), Ok(1));
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0xAB00), 0x40));
     assert_eq!(
         dt.find_compatible(b"test,m")
-            .map_or(Ok(0), |node| node.register_regions(&mut out)),
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut out)),
         Ok(1)
     );
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0xAB00), 0x40));
@@ -478,7 +481,7 @@ fn a_declaration_at_the_deepest_depth_has_its_own_slot() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [BusRegion::default(); 1];
-    assert_eq!(dt.node_register_regions(b"m", &mut out), Ok(1));
+    assert_eq!(fill(dt.node_register_regions(b"m"), &mut out), Ok(1));
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0xAB00), 0x40));
 }
 
@@ -509,13 +512,13 @@ fn compatible_respects_the_root_and_the_cell_widths() {
     let mut out = [BusRegion::default(); 2];
     assert_eq!(
         dt.find_compatible(b"root,thing")
-            .map_or(Ok(0), |node| node.register_regions(&mut out)),
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut out)),
         Ok(0),
         "the root is not a device"
     );
     assert_eq!(
         dt.find_compatible(b"google,goldfish-rtc")
-            .map_or(Ok(0), |node| node.register_regions(&mut out)),
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut out)),
         Ok(1)
     );
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0x0010_1000), 0x1000));
@@ -753,7 +756,7 @@ fn a_roots_reg_is_never_a_named_devices() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [BusRegion::default(); 2];
-    assert_eq!(dt.node_register_regions(b"absent", &mut out), Ok(0));
+    assert_eq!(fill(dt.node_register_regions(b"absent"), &mut out), Ok(0));
 }
 
 /// A `reg` before any node has no parent to decode against, and a walker that met one would index
@@ -818,7 +821,7 @@ fn reserved_memory_honors_its_own_declared_widths() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [Region::default(); 4];
-    assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
+    assert_eq!(fill(dt.reserved_memory_regions(), &mut out), Ok(1));
     assert_eq!((out[0].start(), out[0].size_bytes()), (0x1000, 0x2000));
 
     // Only the root's and `/reserved-memory`'s own declarations count: a sibling bus that declares
@@ -842,7 +845,7 @@ fn reserved_memory_honors_its_own_declared_widths() {
     b.end_node();
     let blob = b.finish();
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
+    assert_eq!(fill(dt.reserved_memory_regions(), &mut out), Ok(1));
     assert_eq!((out[0].start(), out[0].size_bytes()), (0x1000, 0x2000));
 }
 
@@ -1176,16 +1179,16 @@ fn a_cells_declaration_that_is_not_one_cell_is_ignored() {
 
     let mut out = [BusRegion::default(); 2];
     let dev = BusRegion::new(BusAddress::new(0x1000), 0x10);
-    assert_eq!(dt.node_register_regions(b"dev", &mut out), Ok(1));
+    assert_eq!(fill(dt.node_register_regions(b"dev"), &mut out), Ok(1));
     assert_eq!(out[0], dev);
     assert_eq!(
         dt.find_compatible(b"example,dev")
-            .map_or(Ok(0), |node| node.register_regions(&mut out)),
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut out)),
         Ok(1)
     );
     assert_eq!(out[0], dev);
     let mut out = [Region::default(); 2];
-    assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
+    assert_eq!(fill(dt.reserved_memory_regions(), &mut out), Ok(1));
     assert_eq!((out[0].start(), out[0].size_bytes()), (0x2000, 0x20));
 }
 
@@ -1236,14 +1239,14 @@ fn an_empty_compatible_needle_matches_nothing() {
     let mut out = [BusRegion::default(); 2];
     assert_eq!(
         dt.find_compatible(b"")
-            .map_or(Ok(0), |node| node.register_regions(&mut out)),
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut out)),
         Ok(0)
     );
     assert_eq!(dt.node_property_compatible(b"", b"reg"), Ok(None));
     assert_eq!(dt.parent_property_compatible(b"", b"#size-cells"), Ok(None));
     assert_eq!(
         dt.find_compatible(b"example,dev")
-            .map_or(Ok(0), |node| node.register_regions(&mut out)),
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut out)),
         Ok(1)
     );
 }
@@ -1304,7 +1307,7 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
             let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
             let mut out = [Region::default(); 2];
             let case = (core::str::from_utf8(bad).unwrap(), at_root);
-            assert_eq!(dt.memory_regions(&mut out), Ok(1), "{case:?}");
+            assert_eq!(fill(dt.memory_regions(), &mut out), Ok(1), "{case:?}");
             assert_eq!(
                 (out[0].start(), out[0].size_bytes()),
                 (0x4000_0000, 0x1000),
@@ -1312,7 +1315,7 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
             );
             let mut bus = [BusRegion::default(); 2];
             assert_eq!(
-                dt.node_register_regions(b"dev", &mut bus),
+                fill(dt.node_register_regions(b"dev"), &mut bus),
                 Ok(1),
                 "{case:?}"
             );
@@ -1323,7 +1326,7 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
             );
             assert_eq!(
                 dt.find_compatible(b"example,dev")
-                    .map_or(Ok(0), |node| node.register_regions(&mut bus)),
+                    .map_or(Ok(0), |node| fill(node.register_regions(), &mut bus)),
                 Ok(1),
                 "{case:?}"
             );
@@ -1332,7 +1335,11 @@ fn every_walker_ignores_a_cells_declaration_that_is_not_one_cell() {
                 BusRegion::new(BusAddress::new(0x1000), 0x10),
                 "{case:?}"
             );
-            assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1), "{case:?}");
+            assert_eq!(
+                fill(dt.reserved_memory_regions(), &mut out),
+                Ok(1),
+                "{case:?}"
+            );
             assert_eq!(
                 (out[0].start(), out[0].size_bytes()),
                 (0x2000, 0x20),
@@ -1361,10 +1368,10 @@ fn node_reg_stops_at_the_first_matching_node_even_without_a_reg() {
 
     let mut out = [BusRegion::default(); 2];
     assert_eq!(dt.node_property(b"uart", b"reg"), Ok(None));
-    assert_eq!(dt.node_register_regions(b"uart", &mut out), Ok(0));
+    assert_eq!(fill(dt.node_register_regions(b"uart"), &mut out), Ok(0));
 
     // The control: asked for the second node by its own name, it answers.
-    assert_eq!(dt.node_register_regions(b"uart@2", &mut out), Ok(1));
+    assert_eq!(fill(dt.node_register_regions(b"uart@2"), &mut out), Ok(1));
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0x2000), 0x100));
 }
 
@@ -1391,7 +1398,7 @@ fn a_reserved_memory_node_below_the_root_is_not_the_reservation_list() {
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut out = [Region::default(); 4];
-    assert_eq!(dt.reserved_memory_regions(&mut out), Ok(0));
+    assert_eq!(fill(dt.reserved_memory_regions(), &mut out), Ok(0));
 
     // The control: the same node at the root is read, with the root's widths, which the
     // specification's defaults agree with.
@@ -1410,7 +1417,7 @@ fn a_reserved_memory_node_below_the_root_is_not_the_reservation_list() {
     b.end_node();
     let blob = b.finish();
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    assert_eq!(dt.reserved_memory_regions(&mut out), Ok(1));
+    assert_eq!(fill(dt.reserved_memory_regions(), &mut out), Ok(1));
     assert_eq!(
         (out[0].start(), out[0].size_bytes()),
         (0x8000_0000, 0x4_0000)
@@ -1457,7 +1464,7 @@ fn a_structure_block_without_its_end_token_is_truncated_not_read_into_the_string
     let blob = b.finish();
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let mut out = [Region::default(); 2];
-    assert_eq!(dt.memory_regions(&mut out), Ok(1), "the control");
+    assert_eq!(fill(dt.memory_regions(), &mut out), Ok(1), "the control");
 
     // The structure block ends where the strings block starts, four bytes after the last token.
     let off_strings = u32::from_be_bytes(blob[12..16].try_into().unwrap()) as usize;
@@ -1695,14 +1702,12 @@ fn a_reg_that_does_not_fit_a_region_is_a_bad_value() {
                 .collect()
         };
         [
-            dt.memory_regions(&mut out).map(|n| out[..n].to_vec()),
-            dt.node_register_regions(b"rtc", &mut bus)
-                .map(|n| root(&bus[..n])),
+            fill(dt.memory_regions(), &mut out).map(|n| out[..n].to_vec()),
+            fill(dt.node_register_regions(b"rtc"), &mut bus).map(|n| root(&bus[..n])),
             dt.find_compatible(b"vendor,rtc")
-                .map_or(Ok(0), |node| node.register_regions(&mut bus))
+                .map_or(Ok(0), |node| fill(node.register_regions(), &mut bus))
                 .map(|n| root(&bus[..n])),
-            dt.reserved_memory_regions(&mut out)
-                .map(|n| out[..n].to_vec()),
+            fill(dt.reserved_memory_regions(), &mut out).map(|n| out[..n].to_vec()),
         ]
         .into_iter()
         .map(|answer| answer.map_err(|error| error.kind()))
@@ -1784,7 +1789,7 @@ fn memory_is_a_named_or_typed_root_child_the_firmware_has_not_disabled() {
     let blob = b.finish();
     let dt = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let mut out = [Region::default(); 8];
-    let n = dt.memory_regions(&mut out).unwrap();
+    let n = fill(dt.memory_regions(), &mut out).unwrap();
     let starts: Vec<u64> = out[..n].iter().map(|region| region.start()).collect();
     assert_eq!(starts, [0x2000, 0x3000, 0x7000]);
 }
@@ -1847,11 +1852,14 @@ fn a_lookup_names_a_node_and_never_a_prefix_of_one() {
     assert_eq!(tree.node_properties(b"cpu@", b"which", &mut values), Ok(0));
 
     let mut bus = [BusRegion::default(); 2];
-    assert_eq!(tree.node_register_regions(b"memory", &mut bus), Ok(1));
+    assert_eq!(fill(tree.node_register_regions(b"memory"), &mut bus), Ok(1));
     assert_eq!(bus[0], BusRegion::new(BusAddress::new(0x8000_0000), 0x1000));
-    assert_eq!(tree.node_register_regions(b"memory-", &mut bus), Ok(0));
+    assert_eq!(
+        fill(tree.node_register_regions(b"memory-"), &mut bus),
+        Ok(0)
+    );
     let mut out = [Region::default(); 2];
-    assert_eq!(tree.memory_regions(&mut out), Ok(1));
+    assert_eq!(fill(tree.memory_regions(), &mut out), Ok(1));
     assert_eq!(out[0], Region::new(0x8000_0000, 0x1000));
 }
 

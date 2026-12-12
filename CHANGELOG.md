@@ -16,6 +16,38 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- **Breaking:** the five region lookups return iterators instead of filling a caller's slice.
+  `memory_reservations`, `memory_regions`, `reserved_memory_regions`, `node_register_regions` and
+  `Node::register_regions` keep their names and take no output slice. Each hands out a `Region`,
+  or a `BusRegion` for a register lookup, or the `Error` that refused the value it came from, and
+  that refusal is the last item. A caller needs no array sized to a guess, and a caller that wants
+  one region reads one region. fdt's `FdtNode::reg` and `Fdt::memory_reservations` and dtoolkit's
+  `Fdt::memory_reservations` answer the same way. `ErrorKind::BufferTooSmall` now comes only from
+  `node_properties`. `node_register_regions` borrows its name for as long as the iterator lives, so
+  it takes `&(impl AsRef<[u8]> + ?Sized)`: a `&str`, a `&[u8]` or a byte literal passes as before,
+  and a caller passes an owned `String` or `Vec<u8>` by reference. To migrate:
+  - `tree.memory_reservations(&mut out)?` becomes `for region in tree.memory_reservations() { let
+    region = region?; ... }`, or `tree.memory_reservations().collect::<Result<Vec<_>, _>>()?` with
+    an allocator.
+  - `tree.memory_regions(&mut out)?` becomes `for region in tree.memory_regions() { let region =
+    region?; ... }`.
+  - `tree.reserved_memory_regions(&mut out)?` becomes `for region in
+    tree.reserved_memory_regions() { let region = region?; ... }`.
+  - `tree.node_register_regions(name, &mut out)?` becomes `for region in
+    tree.node_register_regions(name) { let region = region?; ... }`.
+  - `node.register_regions(&mut out)?` becomes `for region in node.register_regions() { let
+    region = region?; ... }`.
+  `tests/iterators.rs` holds the lookup by name to the node's own `reg` on every fixture, and pins
+  each refusal by kind and offset on hand-built trees. The iterator type names
+  (`MemoryReservations`, `MemoryRegions`, `ReservedMemoryRegions`, `NodeRegisterRegions`,
+  `RegisterRegions`) are provisional until the names round.
+- A refused `reg` ends `memory_regions`, `reserved_memory_regions` and `node_register_regions`.
+  Before, each went on to a later memory node, `/reserved-memory` child or second `reg` of the
+  node, so a caller that skipped the `Err` read a partial answer as the whole one.
+- The Kani proof of the `reg` pair decoder follows the whole walk of a value of up to 16 bytes, and
+  checks more. Each item is a whole pair inside the value, past the one before. A region it hands
+  out is nonempty and does not wrap, and nothing follows a refusal. The 0.1.0 proof took 24 bytes
+  but stopped after two regions; the whole walk over 24 bytes runs the model checker out of memory.
 - `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
   hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
   against either without a conversion. `{:#?}` still prints one field per line.

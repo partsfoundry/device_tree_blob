@@ -58,6 +58,7 @@ const INHERITED_FALLBACK_CELLS: u32 = 1;
 
 /// One count, `#address-cells` or `#size-cells`, for each open node, one slot per depth. Depth 0
 /// is the slot above the root, where nothing is declared.
+#[derive(Clone, Debug)]
 struct Count {
     /// The count of the nearest node at or above this depth that declares one; `None` when none
     /// on the path does.
@@ -116,6 +117,7 @@ pub(crate) fn children_count(
 
 /// Both counts for each open node on a walk, and where each node's begin token starts, to report
 /// a refusal at.
+#[derive(Clone, Debug)]
 pub(crate) struct OpenCounts {
     mode: MissingCellCounts,
     bus_address_cells: Count,

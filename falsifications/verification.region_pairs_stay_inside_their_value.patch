@@ -1,0 +1,22 @@
+Falsifies `device_tree_blob::verification::region_pairs_stay_inside_their_value`.
+
+The defect: the pair decoder stops moving its offset past each pair it decodes. Every pair still
+decodes, so every region still comes out right, but each item names the first pair of the value as
+where it was read. A refusal of the second or third pair then points a caller at a pair that is
+well formed.
+
+Expected to fail: the harness's own `assert!(at > previous)`, for a value of two or more pairs
+whose first yields a region (8 bytes and up under one-cell addresses and sizes).
+
+diff --git a/src/regions.rs b/src/regions.rs
+--- a/src/regions.rs
++++ b/src/regions.rs
+@@ -70,8 +70,6 @@ impl<'a, R: FromPair> RegionIterator<R> for RegionPairs<'a, R> {
+             let (pair, rest) = self.rest.split_at(self.pair_size_bytes);
+             let (start, size) = pair.split_at(self.start_size_bytes);
+             self.rest = rest;
+-            // The value lies inside the blob, so this cannot wrap.
+-            self.rest_at += self.pair_size_bytes;
+             let start = match cells(start) {
+                 Ok(start) => start,
+                 Err(kind) => return Some(self.end(Error::new(kind, pair_at), pair_at)),

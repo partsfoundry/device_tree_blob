@@ -36,18 +36,18 @@ fn main() -> Result<(), Error> {
     let blob = include_bytes!("qemu-riscv64-virt.dtb");
     let tree = DeviceTreeBlob::from_bytes(blob)?;
 
-    let mut ram = [Region::default(); 4];
-    let banks = tree.memory_regions(&mut ram)?;
-    assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
+    // The memory banks, one at a time, with no count to guess.
+    for bank in tree.memory_regions() {
+        assert_eq!(bank?, Region::new(0x8000_0000, 0x800_0000));
+    }
 
     // A device found by what it is. Its `reg` is an address on the bus it sits on.
     let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
-    let mut uart = [BusRegion::default(); 1];
-    let found = serial.register_regions(&mut uart)?;
-    assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
+    let windows: Vec<BusRegion> = serial.register_regions().collect::<Result<_, Error>>()?;
+    assert_eq!(windows, [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
 
     // Translated through every `ranges` above it, it is a processor physical address.
-    assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+    assert_eq!(serial.translate_to_root(windows[0])?, Region::new(0x1000_0000, 0x100));
     Ok(())
 }
 ```
@@ -82,12 +82,14 @@ A few behaviors a stranger may not expect:
 - `from_bytes` walks the reservation block and the whole structure block once. It refuses a blob
   that is not whole: an unknown token, unbalanced nesting, no root or two, a property after its
   node's first child, or a name with no terminator. A lookup on an accepted tree fails only on the
-  shape of a value it reads or a full output slice.
+  shape of a value it reads or, for `node_properties`, a full output slice.
 - Every lookup walks the structure block from its first token and holds nothing between calls.
-- Output goes into a caller's `&mut [Region]` or `&mut [BusRegion]` (or, for `node_properties`, a
-  slice of values) and
-  the count comes back, because the crate has no allocator. A slice too short is
-  `ErrorKind::BufferTooSmall` for all six, never a silent truncation.
+- The five region lookups return iterators, since the crate has no allocator: each hands out one
+  `Result<Region, Error>` (or `Result<BusRegion, Error>`) per region and needs no buffer. A
+  refusal is the last item, so a caller that skips it (`flatten`) never reads a region from past
+  the fault as if it were the whole answer.
+- `node_properties` writes into a caller's slice of values and returns the count. A slice too short
+  is `ErrorKind::BufferTooSmall`, never a silent truncation.
 - An `Error` carries the kind of fault, `Error::kind`, and the byte offset into the blob where the
   walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
   the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
@@ -171,8 +173,9 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - The alignment helper rounds up to a multiple of four, and the cursor skip never wraps, on a 64-bit
   or a 32-bit `usize`.
 - One token step is total and advances, so a walk ends.
-- A cell value wider than 64 bits is `BadValue`, and the region decoder never writes past its
-  output.
+- A cell value wider than 64 bits is `BadValue`. The `reg` pair decoder takes any value of up to
+  16 bytes and any cell counts. It reads only whole pairs inside the value, each past the one
+  before, hands out only nonempty regions that do not wrap, and stops at a refusal.
 - The header checks give a tree or an error for any buffer of up to 64 bytes, and the tree lies
   inside the buffer. An error from them names one of the header's 4-byte fields. A tree they
   return has its blocks after the header, aligned, in the specification's order and apart. The walk that
@@ -211,10 +214,10 @@ cargo kani
 ```
 
 Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fourteen harnesses take
-about 16 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
-Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 seconds and
-`a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
-takes about 90 seconds, and each of the other eleven takes under 15.
+about 26 minutes of wall time together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
+Three harnesses take most of that: `region_pairs_stay_inside_their_value` about 660 seconds,
+`a_token_refusal_names_its_token` about 400 and `a_token_step_is_total_and_moves_forward` about
+370. Each of the other eleven takes under 15. CI runs them in two shards.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
@@ -271,12 +274,12 @@ toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
 - The walkers are not proved.
-- `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
-  stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
-  counts in arrays of one slot per depth. These three fit a 4 KiB stack with little to spare. Every
-  other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
-  root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
-  that it needs.
+- The iterators that `DeviceTreeBlob::node_register_regions`, `memory_regions` and
+  `reserved_memory_regions` return take about 2,000 bytes of the caller's stack in a `no_std`
+  build. They track each open node's cell counts in arrays of one slot per depth for as long as
+  the caller walks them. They fit a 4 KiB stack with little to spare. Every other lookup
+  stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository root; its header lists the
+  nightly toolchain with `llvm-tools` and the two bare-metal targets that it needs.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
