@@ -10,9 +10,10 @@ Expected to fail: the assertion that the structure block's offset is a multiple 
 header that places it off that boundary.
 
 diff --git a/src/lib.rs b/src/lib.rs
+index 789ef16..0cd53e1 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -383,9 +383,7 @@ impl<'a> DeviceTreeBlob<'a> {
+@@ -370,9 +370,7 @@ impl<'a> DeviceTreeBlob<'a> {
          if reservations_offset < HEADER_BYTES || !reservations_offset.is_multiple_of(8) {
              return Err(Error::new(ErrorKind::BadLayout, 16));
          }

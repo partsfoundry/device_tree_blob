@@ -1,0 +1,23 @@
+name: benchmarks
+# Builds, formats and lints benchmarks/, which is a workspace of its own and so outside the shared
+# checks. It does not run the timings.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install the toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: The benchmark is formatted
+        run: cargo fmt --all --manifest-path benchmarks/Cargo.toml -- --check
+      - name: The benchmark builds and lints clean
+        run: cargo clippy --manifest-path benchmarks/Cargo.toml --all-targets -- -D warnings

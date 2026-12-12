@@ -46,15 +46,20 @@ fuzz_target!(|data: &[u8]| {
         let _ = dtb.node_property_inherited(node, b"interrupt-parent");
         let _ = dtb.node_property(node, b"interrupts");
     }
-    // The phandle walk: whatever `interrupt-parent` bytes the blob offers, followed, plus a
-    // constant needle so the walk runs even when the property is absent.
+    // The phandle walks: whatever `interrupt-parent` bytes the blob offers, followed to the node
+    // and to one property of it, plus a constant needle so the walk runs even when the property is
+    // absent. The two ends of the range are the handles libfdt refuses.
     if let Ok(Some(parent)) = dtb.node_property_inherited(b"a", b"interrupt-parent")
         && parent.len() >= 4
     {
         let ph = u32::from_be_bytes([parent[0], parent[1], parent[2], parent[3]]);
+        let _ = dtb.find_pointer_handle(ph);
         let _ = dtb.pointer_handle_property(ph, b"#interrupt-cells");
     }
+    let _ = dtb.find_pointer_handle(1);
     let _ = dtb.pointer_handle_property(1, b"#interrupt-cells");
+    let _ = dtb.find_pointer_handle(0);
+    let _ = dtb.find_pointer_handle(u32::MAX);
     for compat in [
         &b""[..],
         b"arm,pl031",
@@ -89,6 +94,48 @@ fuzz_target!(|data: &[u8]| {
                 assert!(found.is_some());
             }
         }
+    }
+
+    // The `/aliases` node: every alias it declares read as a path, the path walked as a node
+    // lookup, and the alias read as a device path alone and with a child below it. A value an alias
+    // may not hold is a `BadValue` inside the blob, never a path, and the device-path lookup reports
+    // the same refusal.
+    let refused_inside_the_blob = |error: Error| {
+        assert_eq!(error.kind(), ErrorKind::BadValue);
+        assert!(error.offset() < data.len());
+    };
+    if let Some(aliases) = dtb.find_node(b"/aliases") {
+        for property in aliases.properties() {
+            match dtb.alias_path(property.name()) {
+                Ok(Some(path)) => {
+                    assert!(path.starts_with(b"/"));
+                    assert!(path.iter().all(|&byte| byte != 0));
+                    // The path may name no node, if the firmware's alias is stale.
+                    let by_path = dtb.find_node(path).map(|node| node.name());
+                    let by_alias = dtb.find_device_path(property.name());
+                    assert_eq!(
+                        by_alias.map(|found| found.map(|node| node.name())),
+                        Ok(by_path)
+                    );
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    refused_inside_the_blob(error);
+                    assert_eq!(dtb.find_device_path(property.name()).err(), Some(error));
+                }
+            }
+            let mut below = property.name().to_vec();
+            below.extend_from_slice(b"/a");
+            if let Err(error) = dtb.find_device_path(&below) {
+                refused_inside_the_blob(error);
+            }
+        }
+    }
+    if let Err(error) = dtb.alias_path(b"a") {
+        refused_inside_the_blob(error);
+    }
+    if let Err(error) = dtb.find_device_path(b"a/b") {
+        refused_inside_the_blob(error);
     }
 
     // Every node's own `reg`, translated through every `ranges` above it, under each way of

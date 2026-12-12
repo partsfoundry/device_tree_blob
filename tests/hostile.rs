@@ -1068,7 +1068,7 @@ fn an_inherited_property_comes_from_the_named_node_not_the_first_one() {
 /// 2026-09-24 security audit it believed any value: a firmware blob claiming 4 GiB became a 4 GiB
 /// slice and a data abort in `memory::initialize`. The blob here sits inside a buffer large enough that
 /// the slice `from_pointer` would build is real memory, so the test is sound whichever way it goes,
-/// and the cap is what decides it.
+/// and the maximum is what decides it.
 #[test]
 fn a_totalsize_past_the_ceiling_is_refused_before_a_slice_is_built() {
     use device_tree_blob::MAXIMUM_TOTAL_SIZE_BYTES;
@@ -1094,6 +1094,54 @@ fn a_totalsize_past_the_ceiling_is_refused_before_a_slice_is_built() {
         looked.err().map(|error| error.kind()),
         Some(ErrorKind::TooLarge { .. })
     ));
+}
+
+/// The pointer read's ceiling is the caller's: `ReadOptions::maximum_total_size_bytes` admits a
+/// blob one byte under it and refuses one one byte over. A caller whose tree outgrows the 2 MiB
+/// default raises the ceiling instead of copying the blob into a slice.
+#[test]
+fn a_caller_sets_the_pointer_reads_ceiling() {
+    use device_tree_blob::{MAXIMUM_TOTAL_SIZE_BYTES, ReadOptions};
+
+    // A ceiling above a real tree, and two buffers that declare one byte under it and one over.
+    let maximum = minimal_tree().len() + 64;
+    let options = ReadOptions::default().maximum_total_size_bytes(maximum);
+
+    let mut below = minimal_tree();
+    below[4..8].copy_from_slice(&((maximum - 1) as u32).to_be_bytes());
+    below.resize(maximum + 64, 0);
+    // SAFETY: `below` is longer than the size its header declares, and the ceiling admits it.
+    let tree = unsafe { DeviceTreeBlob::from_pointer_with_options(below.as_ptr(), options) }
+        .expect("the ceiling is above the size the header declares");
+    assert_eq!(tree.total_size_bytes(), maximum - 1);
+
+    let mut above = minimal_tree();
+    above[4..8].copy_from_slice(&((maximum + 1) as u32).to_be_bytes());
+    above.resize(maximum + 64, 0);
+    // SAFETY: `above` is longer than the size its header declares, so only the ceiling refuses it.
+    let refused = unsafe { DeviceTreeBlob::from_pointer_with_options(above.as_ptr(), options) };
+    assert!(matches!(
+        refused.map_err(|error| (error.kind(), error.offset())),
+        Err((ErrorKind::TooLarge { total_size_bytes, .. }, 4)) if total_size_bytes == maximum + 1
+    ));
+
+    // A tree above the default ceiling reads once the caller raises it, rather than needing a copy.
+    let claimed = MAXIMUM_TOTAL_SIZE_BYTES + 1;
+    let mut buffer = minimal_tree();
+    buffer[4..8].copy_from_slice(&(claimed as u32).to_be_bytes());
+    buffer.resize(claimed + 64, 0);
+    // SAFETY: `buffer` is longer than `claimed`, so every byte a slice of that length could cover
+    // is owned, initialized memory that outlives the call.
+    let refused = unsafe { DeviceTreeBlob::from_pointer(buffer.as_ptr()) };
+    assert!(matches!(
+        refused.map_err(|error| error.kind()),
+        Err(ErrorKind::TooLarge { .. })
+    ));
+    let raised = ReadOptions::default().maximum_total_size_bytes(claimed);
+    // SAFETY: as above; the raised maximum admits the header's size, which `buffer` holds.
+    let tree = unsafe { DeviceTreeBlob::from_pointer_with_options(buffer.as_ptr(), raised) }
+        .expect("the raised maximum admits the header's own size");
+    assert_eq!(tree.total_size_bytes(), claimed);
 }
 
 /// `from_pointer` reads the magic and `totalsize`, 8 bytes, before it trusts anything, and no more:

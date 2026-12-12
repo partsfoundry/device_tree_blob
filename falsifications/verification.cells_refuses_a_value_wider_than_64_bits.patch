@@ -10,9 +10,10 @@ Expected to fail: the harness's `assert!(value[..low].iter().all(|&byte| byte ==
 arm, for any value of three or more cells with a nonzero cell above the low two.
 
 diff --git a/src/lib.rs b/src/lib.rs
+index 789ef16..f06bca6 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1900,9 +1900,6 @@
+@@ -1825,9 +1825,6 @@ fn cells(value: &[u8]) -> Result<u64, ErrorKind> {
      let mut number = 0u64;
      let (whole, _) = value.as_chunks::<4>();
      for cell in whole {
