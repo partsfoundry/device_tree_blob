@@ -138,19 +138,188 @@ impl<'a> Node<'a> {
 
     /// The body of [`property`](Self::property), with `name` as bytes.
     pub(crate) fn property_bytes(&self, name: &[u8]) -> Option<&'a [u8]> {
+        self.find_property(name).map(|property| property.value)
+    }
+
+    /// The node's own property `name`, with where its value lies, so a typed read can refuse at
+    /// that offset; `None` when the node has none.
+    fn find_property(&self, name: &[u8]) -> Option<Property<'a>> {
         let mut tokens = self.walk();
         while let Ok(Some((
             depth,
             Token::Property {
-                name: found, value, ..
+                name: found,
+                value,
+                value_at,
             },
         ))) = tokens.step()
         {
             if depth == self.depth && found.is(name) {
-                return Some(value);
+                return Some(Property {
+                    // `is` matched `name` byte for byte, so the blob's own copy is its first
+                    // `name.len()` bytes, and no scan for the terminator is needed.
+                    name: &found.rest[..name.len()],
+                    value,
+                    value_at,
+                });
             }
         }
         None
+    }
+
+    /// The node's own property `name` read as one `<u32>` cell; `Ok(None)` when the node has no
+    /// such property.
+    ///
+    /// A value that is not exactly four bytes is [`ErrorKind::BadValue`] at the value's offset, as
+    /// [`Property::as_u32`] refuses it. A binding's default for an absent property is the
+    /// caller's: `.unwrap_or(0)` below. OpenBSD's `OF_getpropint` and Linux's
+    /// `of_property_read_u32` take the name the same way; [`Property::as_u32`] reads a property
+    /// already in hand, as when walking [`properties`](Self::properties).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let node = tree.find_compatible("ns16550a").expect("QEMU's UART");
+    /// // The 16550 binding's default register shift is 0, and QEMU leaves the property out.
+    /// let reg_shift = node.property_u32("reg-shift")?.unwrap_or(0);
+    /// assert_eq!(reg_shift, 0);
+    /// assert_eq!(node.property_u32("clock-frequency")?, Some(3_686_400));
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "OF_getpropint")]
+    #[doc(alias = "of_property_read_u32")]
+    pub fn property_u32(&self, name: impl AsRef<[u8]>) -> Result<Option<u32>, Error> {
+        self.find_property(name.as_ref())
+            .map(|property| property.as_u32())
+            .transpose()
+    }
+
+    /// The node's own property `name` read as one `<u64>` integer; `Ok(None)` when the node has
+    /// no such property.
+    ///
+    /// A value that is not exactly eight bytes is [`ErrorKind::BadValue`] at the value's offset,
+    /// as [`Property::as_u64`] refuses it. A pair of `<u32>` cells such as `bus-range` is not a
+    /// `<u64>`: read it with [`property_cells`](Self::property_cells).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let point = tree
+    ///     .find_node("/opp-table-0/opp-1500000000")
+    ///     .expect("the board's fastest operating point");
+    /// assert_eq!(point.property_u64("opp-hz")?, Some(1_500_000_000));
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "of_property_read_u64")]
+    pub fn property_u64(&self, name: impl AsRef<[u8]>) -> Result<Option<u64>, Error> {
+        self.find_property(name.as_ref())
+            .map(|property| property.as_u64())
+            .transpose()
+    }
+
+    /// The node's own property `name` read as one `<string>`, without its NUL byte; `Ok(None)`
+    /// when the node has no such property.
+    ///
+    /// A value that is not one UTF-8 string followed by its only NUL byte is
+    /// [`ErrorKind::BadValue`] at the value's offset, as [`Property::as_str`] refuses it. A list
+    /// of two or more strings is refused: read it with
+    /// [`property_str_list`](Self::property_str_list).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let root = tree.root();
+    /// assert_eq!(root.property_str("model")?, Some("riscv-virtio,qemu"));
+    /// assert_eq!(root.property_str("serial-number")?, None);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "of_property_read_string")]
+    pub fn property_str(&self, name: impl AsRef<[u8]>) -> Result<Option<&'a str>, Error> {
+        self.find_property(name.as_ref())
+            .map(|property| property.as_str())
+            .transpose()
+    }
+
+    /// The node's own property `name` read as a `<stringlist>`, each entry without its NUL byte;
+    /// `Ok(None)` when the node has no such property.
+    ///
+    /// A value that does not end with a NUL byte, or holds an entry that is not UTF-8, is
+    /// [`ErrorKind::BadValue`] at the value's offset, as [`Property::as_str_list`] refuses it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let plic = tree.find_node("/soc/plic").expect("QEMU's interrupt controller");
+    /// let entries = plic.property_str_list("compatible")?.expect("the plic says what it is");
+    /// let names: Vec<&str> = entries.collect();
+    /// assert_eq!(names, ["sifive,plic-1.0.0", "riscv,plic0"]);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "of_property_read_string_array")]
+    pub fn property_str_list(
+        &self,
+        name: impl AsRef<[u8]>,
+    ) -> Result<Option<StringList<'a>>, Error> {
+        self.find_property(name.as_ref())
+            .map(|property| property.as_str_list())
+            .transpose()
+    }
+
+    /// The node's own property `name` read as 32-bit big-endian cells; `Ok(None)` when the node
+    /// has no such property.
+    ///
+    /// A value that is not a whole number of cells is [`ErrorKind::BadValue`] at the value's
+    /// offset, as [`Property::as_cells`] refuses it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let pci = tree.find_node("/soc/pci").expect("QEMU's PCI host bridge");
+    /// let cells = pci.property_cells("bus-range")?.expect("the bridge names its buses");
+    /// let buses: Vec<u32> = cells.collect();
+    /// assert_eq!(buses, [0, 0xff]);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "of_property_read_u32_array")]
+    pub fn property_cells(&self, name: impl AsRef<[u8]>) -> Result<Option<Cells<'a>>, Error> {
+        self.find_property(name.as_ref())
+            .map(|property| property.as_cells())
+            .transpose()
     }
 
     /// The node's own properties, in the order the blob holds them.
