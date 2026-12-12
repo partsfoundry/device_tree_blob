@@ -40,6 +40,10 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
+  hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
+  against either without a conversion. `{:#?}` still prints one field per line.
+  `tests/interface.rs` pins the output.
 
 ## 0.1.0
 
