@@ -86,7 +86,9 @@ A few behaviors a stranger may not expect:
 - A lookup on the tree walks the structure block from its first token and holds nothing between
   calls. A `Node` in hand remembers where its properties start, so `Node::property` walks from that
   node and not from the root; hold the `Node` from `find_node` or `find_compatible` to read several
-  properties of one node. The benchmark below measures both forms.
+  properties of one node. `Node::register_regions` and `Node::translate_to_root` still walk from
+  the root, to read the cell counts and `ranges` above the node. The benchmark below measures the
+  forms.
 - Output goes into a caller's `&mut [Region]` or `&mut [BusRegion]` (or, for `node_properties`, a
   slice of values) and
   the count comes back, because the crate has no allocator. A slice too short is
@@ -255,17 +257,19 @@ cargo run --release --manifest-path benchmarks/Cargo.toml
 ```
 
 The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes. The target is each
-fixture's serial port, and on the large tree both the first device and the last, so a lookup that
+fixture's serial port. The `pointer_handle_property` column reads `compatible` of the first node
+that declares a handle and a `compatible`, which is not the serial port, so compare it with the
+other columns only on the large tree. The large tree is timed at both the first device and the last, so a lookup that
 stops at the node shows its cost beside one that walks the whole tree. The numbers are nanoseconds
-per call, the fastest of seven samples. They were taken on an x86_64 Linux host with an Intel Xeon
-Platinum 8160 at 2.10 gigahertz (GHz) and 80 hardware threads (one per core). The build was rustc
+per call, the fastest of seven samples. They were taken on an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon
+Platinum 8160 hosts at 2.10 gigahertz (GHz). The build was rustc
 1.100.1 in release mode, with fat link-time optimization and one code-generation unit.
 
 | Fixture | `from_bytes` | `find_node` | `node_property` | `Node::property` | `pointer_handle_property` | `node_register_regions` | `Node::register_regions` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| qemu-riscv64-virt | 3,313 | 1,030 | 1,310 | 37 | 666 | 1,370 | 1,337 |
-| qemu-aarch64-virt | 5,434 | 2,393 | 2,999 | 41 | 2,867 | 3,256 | 2,967 |
-| jh7110-starfive-visionfive-2-v1.3b | 32,065 | 3,341 | 4,340 | 9 | 400 | 4,748 | 4,166 |
+| qemu-riscv64-virt | 3,313 | 1,030 | 1,310 | 37 | 636 | 1,370 | 1,337 |
+| qemu-aarch64-virt | 5,434 | 2,393 | 2,999 | 41 | 2,866 | 3,256 | 2,967 |
+| jh7110-starfive-visionfive-2-v1.3b | 32,065 | 3,341 | 4,340 | 9 | 344 | 4,748 | 4,166 |
 | large, first device | 671,921 | 102 | 127 | 9 | 222 | 242 | 296 |
 | large, last device | 671,921 | 344,701 | 482,002 | 9 | 608,816 | 546,500 | 463,394 |
 
@@ -308,6 +312,9 @@ toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
 - Continuous integration builds the crate for a 32-bit target, `thumbv7em-none-eabi`, but runs no
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
+- `Node::register_regions` and `Node::translate_to_root` walk from the root to the node for the
+  cell counts and `ranges` above it, so their cost grows with the node's position in the tree. A
+  `Node` that remembers its ancestry would remove the walk; issue #50 tracks it.
 - The walkers are not proved.
 - `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
   stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell

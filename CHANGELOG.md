@@ -21,6 +21,10 @@ sentence beside it.
   `pointer_handle_property` and both register lookups on the three fixtures and on a generated
   8,257-node tree. The README states the numbers and the machine class, and the docs say that a
   `Node` in hand starts at its own properties instead of searching from the root.
+- `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
+  hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
+  against either without a conversion. `{:#?}` still prints one field per line.
+  `tests/interface.rs` pins the output.
 
 ## 0.1.0
 

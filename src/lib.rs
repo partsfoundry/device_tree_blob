@@ -52,10 +52,21 @@
 /// [`size_bytes`](Self::size_bytes), so a later check on a decoded value, or a later field (the
 /// node a region came from, say), breaks no caller. Build one with [`Region::new`] or
 /// [`Region::default`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Region {
     start: u64,
     size_bytes: u64,
+}
+
+/// Prints the start and the length in hexadecimal, as the tree and the datasheet write them.
+impl core::fmt::Debug for Region {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Region")
+            .field("start", &format_args!("{:#x}", self.start))
+            .field("size_bytes", &format_args!("{:#x}", self.size_bytes))
+            .finish()
+    }
 }
 
 impl Region {
@@ -185,9 +196,11 @@ fn header_field(bytes: &[u8], at: usize) -> Result<u32, Error> {
 /// A parsed, borrowed device tree blob.
 ///
 /// Each lookup on the tree walks the structure block from its first token, so a lookup costs one
-/// pass over the tree and holds nothing between calls. A [`Node`] in hand walks from that node's
-/// first property instead, so reading several properties of one node does not search from the root
-/// again. Every walk refuses the same faults when it reaches them:
+/// pass over the tree and holds nothing between calls. `Node::property`, `Node::properties` and
+/// `Node::children` walk from that node's first property instead, so reading several properties of
+/// one node does not search from the root again. `Node::register_regions` and
+/// `Node::translate_to_root` still walk from the root, to read the cell counts and `ranges` above
+/// the node. Every walk refuses the same faults when it reaches them:
 /// a tree whose nesting does not balance ([`ErrorKind::BadStructure`]), one nested deeper than
 /// [`MAXIMUM_DEPTH`] ([`ErrorKind::TooDeep`]), and a structure block that ends before its end token
 /// ([`ErrorKind::Truncated`]). A lookup that finds its answer first returns it without walking on.

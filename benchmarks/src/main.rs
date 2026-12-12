@@ -51,7 +51,7 @@ struct Target {
     path: String,
     /// The node's whole name, unit address included.
     node_name: Vec<u8>,
-    /// A pointer handle some node declares, and one of that node's property names.
+    /// A pointer handle some node declares, and `compatible`, which that node also holds.
     handle: u32,
     handle_name: Vec<u8>,
 }
@@ -158,7 +158,7 @@ fn time_lookups(
 }
 
 /// The first node whose `compatible` names a serial port, with its path, and the first node that
-/// declares a pointer handle. A fixture whose serial port this list misses falls back to the first
+/// declares a pointer handle and a `compatible`. A fixture whose serial port this list misses falls back to the first
 /// node below the root with both a `compatible` and a `reg`.
 fn target<'a>(tree: &DeviceTreeBlob<'a>) -> Target {
     let mut found = None;
@@ -176,6 +176,9 @@ fn target<'a>(tree: &DeviceTreeBlob<'a>) -> Target {
     let mut handle = 0;
     let mut handle_name = Vec::new();
     for candidate in tree.nodes() {
+        if candidate.property("compatible").is_none() {
+            continue;
+        }
         let Some(property) = candidate
             .property("phandle")
             .or_else(|| candidate.property("linux,phandle"))
@@ -186,10 +189,7 @@ fn target<'a>(tree: &DeviceTreeBlob<'a>) -> Target {
             continue;
         };
         handle = u32::from_be_bytes(cell);
-        handle_name = candidate
-            .properties()
-            .next()
-            .map_or_else(Vec::new, |property| property.name().to_vec());
+        handle_name = b"compatible".to_vec();
         break;
     }
 
@@ -273,7 +273,7 @@ fn time_large_tree() {
 
     let first_node = tree.find_node(FIRST_PATH).expect("the first device");
     time_lookups(
-        "large, first device",
+        "large-first-device",
         tree,
         FIRST_PATH,
         b"device@0",
@@ -288,7 +288,7 @@ fn time_large_tree() {
     let last_node_name = last_node_name();
     let last_node = tree.find_node(&last_path).expect("the last device");
     time_lookups(
-        "large, last device",
+        "large-last-device",
         tree,
         &last_path,
         last_node_name.as_bytes(),
