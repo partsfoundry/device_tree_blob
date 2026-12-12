@@ -55,6 +55,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert!(tree.node_by_pointer_handle(0).is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    #[doc(alias = "phandle")]
     #[doc(alias = "fdt_node_offset_by_phandle")]
     #[doc(alias = "of_find_node_by_phandle")]
     pub fn node_by_pointer_handle(&self, pointer_handle: u32) -> Option<Node<'a>> {
