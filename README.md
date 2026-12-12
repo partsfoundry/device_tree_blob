@@ -155,9 +155,11 @@ A few behaviors a stranger may not expect:
   `#address-cells` is not 3, a first cell with a reserved bit set, a value wider than 64 bits and a
   window that wraps. Linux's `of_pci_range_parser_one` (`drivers/of/address.c`) instead merges
   adjacent windows of one kind and leaves out a partial entry at the end; this crate does neither.
-- `cpus` yields every `cpu` or `cpu@<unit address>` child of `/cpus`, and not the `cpu-map`
-  node beside them. It yields a core marked `status = "disabled"` too, so a caller sees every
-  core the firmware describes and picks the ones to start.
+- `cpus` yields every child of `/cpus` that says `device_type = "cpu"`, which the Devicetree
+  Specification requires of a CPU node, and not the `cpu-map` node beside them. The name does not
+  select one: a `cpu@0` with no type is left out, as FreeBSD and OpenBSD leave it out, and a
+  `PowerPC,970@0` with the type is yielded. It yields a core marked `status = "disabled"` too,
+  so a caller sees every core the firmware describes and picks the ones to start.
 - A CPU node's `reg` is its hardware ID, as many 32-bit cells as `/cpus` gives an address. The
   tree's `MissingCellCounts` mode decides that count where `/cpus` declares none, as it decides
   every other. A CPU node's `timebase-frequency` or `clock-frequency` wins over `/cpus`'s, and

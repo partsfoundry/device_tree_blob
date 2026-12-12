@@ -5,7 +5,8 @@ sentence beside it.
 
 ## Unreleased
 
-- `DeviceTreeBlob::cpus` walks `/cpus` and yields each CPU node. `Cpu::hardware_ids` reads its
+- `DeviceTreeBlob::cpus` walks `/cpus` and yields each CPU node, the child that says
+  `device_type = "cpu"` as the specification requires. `Cpu::hardware_ids` reads its
   `reg` as one or more hardware identifiers (IDs) under `/cpus`'s `#address-cells`.
   `Cpu::status` and `Cpu::enable_method` read how the firmware marks and starts a core.
   `Cpu::timebase_frequency` and `Cpu::clock_frequency` read the node's own value, or `/cpus`'s

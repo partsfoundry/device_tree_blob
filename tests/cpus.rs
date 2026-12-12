@@ -300,6 +300,35 @@ fn a_zero_cell_id_yields_no_ids() {
     assert_eq!(ids.next(), None);
 }
 
+/// **The type selects a CPU node, not the name.**
+///
+/// The specification requires `device_type = "cpu"` and only recommends the name `cpu`. A
+/// PowerPC tree names its cores after the processor, so `PowerPC,970@0` with the type is a core;
+/// `cpu@1` with no type is not, and neither is a `cpu-map` or an `idle-states` beside them.
+#[test]
+fn the_device_type_selects_a_cpu_node_and_the_name_does_not() {
+    let blob = tree_with(
+        None,
+        &[(b"#address-cells", &cell(1)), (b"#size-cells", &cell(0))],
+        &[
+            (
+                b"PowerPC,970@0",
+                &[(b"device_type", b"cpu\0"), (b"reg", &cell(0))],
+            ),
+            (b"cpu@1", &[(b"reg", &cell(1))]),
+            (
+                b"cpu@2",
+                &[(b"device_type", b"memory\0"), (b"reg", &cell(2))],
+            ),
+            (b"cpu-map", &[]),
+            (b"idle-states", &[]),
+        ],
+    );
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let names: Vec<&[u8]> = tree.cpus().map(|cpu| cpu.name()).collect();
+    assert_eq!(names, [&b"PowerPC,970@0"[..]]);
+}
+
 /// **A tree with no `/cpus` yields no CPU nodes, rather than failing.**
 ///
 /// A machine with no `/cpus` is not the one this parser is read on, but a lookup that asked for

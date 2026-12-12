@@ -2,12 +2,18 @@
 
 use crate::{
     Children, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, MissingCellCounts, Node, Token,
-    integer, names_node,
+    integer,
 };
 
 impl<'a> DeviceTreeBlob<'a> {
-    /// Every CPU node, in the order the blob holds them: each child of `/cpus` named `cpu` or
-    /// `cpu@<unit address>`, the map node beside them left out. A tree with no `/cpus` yields none.
+    /// Every CPU node, in the order the blob holds them: each child of `/cpus` that says
+    /// `device_type = "cpu"`. A tree with no `/cpus` yields none.
+    ///
+    /// The Devicetree Specification requires `device_type = "cpu"` on a CPU node and only
+    /// recommends the name `cpu`, so the type is what selects one, as FreeBSD and OpenBSD select
+    /// it. A child named `cpu@0` that declares no type is not yielded; a child named
+    /// `PowerPC,970@0` that declares it is. The `cpu-map` and `idle-states` nodes beside the CPUs
+    /// declare no type, so they stay out.
     ///
     /// A node marked `status = "disabled"` is yielded too, so a caller that starts cores can see
     /// every one the firmware describes and pick the ones it wants. [`Cpu::status`] reads the mark.
@@ -59,7 +65,7 @@ impl<'a> Iterator for Cpus<'a> {
         let cpus = self.cpus?;
         loop {
             let node = self.children.as_mut()?.next()?;
-            if names_node(b"cpu", node.name()) {
+            if node.property(b"device_type") == Some(b"cpu\0") {
                 return Some(Cpu { node, cpus });
             }
         }
