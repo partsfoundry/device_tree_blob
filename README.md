@@ -104,11 +104,9 @@ A few behaviors a stranger may not expect:
 - A lookup on the tree walks the structure block from its first token and holds nothing between
   calls. A `Node` in hand remembers where its properties start, so `Node::property` walks from that
   node and not from the root; hold the `Node` from `find_node` or `find_compatible` to read several
-  properties of one node. `Node::register_regions` and `Node::translate_to_root` need the cell
-  counts and `ranges` above the node: a node two or three levels deep that was found through its
-  parent (by `find_node`, `children`, `nodes` or `find_compatible`) knows where its parent begins
-  and skips the walk from the root, and a deeper node still walks. The benchmark below measures the
-  forms.
+  properties of one node. `Node::register_regions` and `Node::translate_to_root` skip the
+  walk from the root for a node two or three levels deep that knows its parent, and walk for a
+  deeper one. The benchmark below measures the forms.
 - Output goes into a caller's `&mut [Region]` or `&mut [BusRegion]` (or, for `node_properties`, a
   slice of values) and
   the count comes back, because the crate has no allocator. A slice too short is
@@ -306,7 +304,8 @@ where it was cut. The failing run prints `VERIFICATION:- FAILED` and `cargo kani
 
 `benchmarks/` times `from_bytes`, `find_node`, `node_property`, `Node::property`,
 `pointer_handle_property`, `node_register_regions`, `Node::register_regions` and
-`Node::translate_to_root` on the three fixtures and on one large tree built in memory. Run it from the repository root:
+`Node::translate_to_root` on the three fixtures and on one large tree built in memory. Run it from
+the repository root:
 
 ```sh
 cargo run --release --manifest-path benchmarks/Cargo.toml
@@ -315,9 +314,8 @@ cargo run --release --manifest-path benchmarks/Cargo.toml
 The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes. The target is each
 fixture's serial port. The `pointer_handle_property` column reads `compatible` of the first node
 that declares a handle and a `compatible`, which is not the serial port, so compare it with the
-other columns only on the large tree. The benchmark times the large tree at both the first device and the last, so a lookup that
-stops at the node shows its cost beside one that walks the whole tree. The numbers are nanoseconds
-per call, the fastest of seven samples, and the fastest of four runs of the whole benchmark. They come from an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon
+other columns only on the large tree. The table lists its first and last device. The numbers are nanoseconds per call, the fastest of seven samples in the
+fastest of four runs, on a loaded host. They come from an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon
 Platinum 8160 hosts at 2.10 gigahertz (GHz). The build was rustc
 1.100.1 in release mode, with fat link-time optimization and one code-generation unit.
 
@@ -329,19 +327,13 @@ Platinum 8160 hosts at 2.10 gigahertz (GHz). The build was rustc
 | large, first device | 696,787 | 124 | 136 | 12 | 421 | 276 | 234 | 99 |
 | large, last device | 696,787 | 446,786 | 535,709 | 13 | 710,039 | 568,460 | 254 | 116 |
 
-`find_node` and `node_property` stop when they reach the node, so the first device on the large
-tree costs 124 and 136 nanoseconds and the last costs 447 and 536 microseconds. `Node::property`
-holds the `Node` that `find_node` returned and starts at that node's first property, so it stays
-near 10 nanoseconds wherever the node sits: hold the `Node` when reading several properties of one
-node. The register forms read the cell counts and `ranges` above the node, which once meant a walk
-from the root to the node. A node two or three levels deep that was found through its parent now
-knows where that parent begins and skips the walk, and a deeper node still walks (#87).
-`Node::register_regions` on the JH7110 serial port fell from 4,038 to 226 nanoseconds, and on the
-large tree's last device from 450,065 to 254, where it had cost nearly as much as `find_node`.
-`node_register_regions` takes a node name and searches for it, so it keeps its cost.
-
-These are the fastest of four runs on a loaded host. Absolute times move with the host, the toolchain and the build, so
-compare rows within one run rather than across machines.
+`find_node` and `node_property` stop when they reach the node, so the first device costs about
+130 nanoseconds and the last about half a millisecond. `Node::property` starts at the node's first
+property and stays near 10 nanoseconds wherever the node sits. A node two or three levels deep that
+was found through its parent skips the walk from the root for its cell counts, and a deeper node
+still walks (#87). `Node::register_regions` on the JH7110 serial port fell from 4,038 to 226
+nanoseconds, and on the large tree's last device from 450,065 to 254. Absolute times move with the
+host, the toolchain and the build, so compare rows within one run.
 
 ## Using it
 
@@ -373,10 +365,8 @@ To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` 
 - Continuous integration builds the crate for a 32-bit target, `thumbv7em-none-eabi`, but runs no
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
-- A node deeper than three levels still walks from the root for its ancestry, so
-  `Node::register_regions`, `Node::translate_to_root` and `Node::interrupt_parent` cost more the
-  farther it sits in the tree. Fixing that needs either a caller buffer, as `fdt-rs` uses, or more
-  than four bytes per `Node`. Issue #87 tracks it.
+- A node deeper than three levels still walks from the root for its ancestry. Fixing that needs
+  either a caller buffer, as `fdt-rs` uses, or more than four bytes per `Node`. Issue #87 tracks it.
 - The walkers are not proved.
 - `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
   stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
