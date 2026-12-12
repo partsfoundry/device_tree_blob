@@ -6,12 +6,17 @@ sentence beside it.
 ## Unreleased
 
 - `Node::interrupts` yields a node's `interrupts` or `interrupts-extended` one specifier at a
-  time, each with the controller node it belongs to and the cells that controller's
-  `#interrupt-cells` gives it. `interrupts-extended` wins when both are present and pairs each
-  entry's handle with its own controller's width; a plain `interrupts` follows the node's own
-  `interrupt-parent` or the nearest ancestor's. A value that is not a whole number of
-  specifiers, a missing or out-of-range `#interrupt-cells`, and an `interrupt-parent` that is
-  not one cell or names no node are `ErrorKind::BadValue` at the value that refuses.
+  time, each an `Interrupt` with the interrupt parent node it belongs to
+  (`Interrupt::interrupt_parent`) and the cells that parent's `#interrupt-cells` gives it
+  (`Interrupt::specifier`). `interrupts-extended` wins when both are present and pairs each
+  entry's handle with its own parent's width, as the specification's section 2.4.1 says.
+- A plain `interrupts` belongs to the node's own `interrupt-parent`. Without one, the
+  devicetree parent is the interrupt parent when it has `#interrupt-cells`, and otherwise the
+  search goes on up from it, as section 2.4.1 says. The call refuses an `interrupt-parent` that
+  names a node without `#interrupt-cells`, where Linux and FreeBSD search on from it.
+- A value that is not a whole number of specifiers, a missing or out-of-range
+  `#interrupt-cells`, and an `interrupt-parent` that is not one cell or names no node are
+  `ErrorKind::BadValue` at the value that refuses.
   `tests/interrupts.rs` pins the QEMU platform-level interrupt controller (PLIC) and generic
   interrupt controller (GIC) trees and the VisionFive 2 tree, and the harness
   `interrupt_specifiers_stay_inside_their_value` proves the split.

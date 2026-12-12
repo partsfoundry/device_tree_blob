@@ -63,7 +63,7 @@ fuzz_target!(|data: &[u8]| {
 
     // Every node's interrupts, from `interrupts` or `interrupts-extended`. The walk ends after its
     // last specifier or first refusal, the hint holds before each item, each refusal is `BadValue`
-    // inside the blob, and every accepted specifier is as wide as its controller declares.
+    // inside the blob, and every accepted specifier is as wide as its interrupt parent declares.
     for node in dtb.nodes() {
         let Ok(Some(mut found)) = node.interrupts() else {
             continue;
@@ -80,7 +80,7 @@ fuzz_target!(|data: &[u8]| {
             match interrupt {
                 Ok(interrupt) => {
                     let declared = interrupt
-                        .controller()
+                        .interrupt_parent()
                         .property(b"#interrupt-cells")
                         .and_then(|value| <[u8; 4]>::try_from(value).ok())
                         .map(u32::from_be_bytes);

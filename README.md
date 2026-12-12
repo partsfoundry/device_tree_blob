@@ -70,7 +70,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
-| A node's interrupts, each with the controller it belongs to | `Node::interrupts` |
+| A node's interrupts, each with the interrupt parent it belongs to | `Node::interrupts` |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
 `DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
@@ -117,14 +117,21 @@ A few behaviors a stranger may not expect:
   A root that declares only an `#address-cells` of 2 reads the same in every mode.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
-- `Node::interrupts` reads `interrupts-extended` in preference to `interrupts`, as Linux's
-  `of_irq_parse_one` does. Each entry of `interrupts-extended` pairs a controller's `phandle`
-  with a specifier whose width that controller's `#interrupt-cells` gives, so two entries of
-  one value can differ. A plain `interrupts` uses the node's own `interrupt-parent` or the
-  nearest one an ancestor declares, because the specification inherits the property. A value
-  that is not a whole number of specifiers, a missing or out-of-range `#interrupt-cells`, or a
-  parent that names no node is `ErrorKind::BadValue` at the value that refuses. A nexus node's
-  `interrupt-map` is a separate issue, not read here.
+- `Node::interrupts` reads `interrupts-extended` in preference to `interrupts`, as the
+  specification's section 2.4.1 says. Each entry of `interrupts-extended` pairs an interrupt
+  parent's `phandle` with a specifier whose width that parent's `#interrupt-cells` gives, so two
+  entries of one value can differ.
+- A plain `interrupts` belongs to the node its own `interrupt-parent` names. Without one, the
+  devicetree parent is the interrupt parent when it has `#interrupt-cells`, and otherwise the
+  search goes on up from it, as section 2.4.1 says. A device under a bus that is an interrupt
+  controller belongs to the bus, even when the root names another `interrupt-parent`.
+- The call refuses an `interrupt-parent` that names a node without `#interrupt-cells`, where
+  Linux and FreeBSD search on from the named node. It also refuses a value that is not a whole
+  number of specifiers, a missing or out-of-range `#interrupt-cells`, or a parent that names no
+  node. Each refusal is `ErrorKind::BadValue` at the value that refuses.
+- `Interrupt::interrupt_parent` may be a nexus, such as a PCI host bridge, rather than a
+  controller. A nexus's `interrupt-map` translates the specifier further, and this call does not
+  read it.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the
   processor's physical one: the memory lookups, `initial_ramdisk` and `Node::translate_to_root`
   make one. A register lookup makes a `BusRegion`, whose start is a `BusAddress` on the bus the
@@ -292,6 +299,9 @@ toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
   other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
   root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
   that it needs.
+- `Node::interrupts` refuses an empty `interrupts` value when the node has no interrupt parent
+  with a usable `#interrupt-cells`, though the value names no interrupt, because it resolves the
+  parent before it reads the value's length.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a

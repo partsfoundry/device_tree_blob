@@ -10,12 +10,12 @@ const QEMU_RISCV64_VIRT: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb"
 const QEMU_AARCH64_VIRT: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt.dtb");
 const VISIONFIVE_2: &[u8] = include_bytes!("fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb");
 
-/// One interrupt, flattened for comparison: the controller's name and its specifier cells.
+/// One interrupt, flattened for comparison: the interrupt parent's name and its specifier cells.
 type FlatInterrupt = (Vec<u8>, Vec<u32>);
 
 fn flatten(interrupt: Interrupt<'_>) -> FlatInterrupt {
     (
-        interrupt.controller().name().to_vec(),
+        interrupt.interrupt_parent().name().to_vec(),
         interrupt.specifier().to_vec(),
     )
 }
@@ -186,7 +186,7 @@ fn qemu_riscv64_virt_reads_the_plics_extended_contexts() {
             .nth(index)
             .unwrap()
             .unwrap()
-            .controller();
+            .interrupt_parent();
         assert_eq!(
             controller.property("compatible"),
             Some(&b"riscv,cpu-intc\0"[..])
@@ -298,7 +298,7 @@ fn interrupts_extended_wins_over_interrupts() {
 }
 
 #[test]
-fn a_node_reads_the_nearest_ancestors_interrupt_parent() {
+fn a_node_without_its_own_interrupt_parent_searches_its_ancestors() {
     let mut blob = Blob::new();
     blob.begin_node(b"");
     blob.begin_node(b"intc-one");
@@ -605,7 +605,7 @@ fn size_hint_counts_whole_specifiers_and_whole_entries() {
 }
 
 #[test]
-fn every_interrupt_prints_its_controller_and_specifier() {
+fn every_interrupt_prints_its_interrupt_parent_and_specifier() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     let serial = tree.find_node("/soc/serial").unwrap();
     let interrupt = serial
@@ -617,6 +617,133 @@ fn every_interrupt_prints_its_controller_and_specifier() {
         .unwrap();
     let printed = format!("{interrupt:?}");
     assert!(printed.starts_with("Interrupt {"), "{printed}");
-    assert!(printed.contains("controller: plic@c000000"), "{printed}");
+    assert!(
+        printed.contains("interrupt_parent: plic@c000000"),
+        "{printed}"
+    );
     assert!(printed.contains("specifier: [10]"), "{printed}");
+}
+
+/// The shape of a Qualcomm System Power Management Interface (SPMI) bus: the root names a three-cell GIC as every node's interrupt
+/// parent, and the bus under it is a four-cell interrupt controller of its own. A device on the
+/// bus that names no `interrupt-parent` belongs to the bus, its devicetree parent's parent, as the
+/// specification's section 2.4.1 and Linux's `of_irq_find_parent` read it.
+fn spmi_bus(rtc_interrupts: &[u32]) -> Vec<u8> {
+    let mut blob = Blob::new();
+    blob.begin_node(b"");
+    blob.prop(b"interrupt-parent", &cells(1));
+    blob.begin_node(b"intc");
+    blob.prop(b"phandle", &cells(1));
+    blob.prop(b"interrupt-controller", b"");
+    blob.prop(b"#interrupt-cells", &cells(3));
+    blob.end_node();
+    blob.begin_node(b"spmi");
+    blob.prop(b"interrupt-controller", b"");
+    blob.prop(b"#interrupt-cells", &cells(4));
+    blob.prop(b"interrupts", &cell_value(&[0, 481, 4]));
+    blob.begin_node(b"pmic");
+    blob.begin_node(b"rtc");
+    blob.prop(b"interrupts", &cell_value(rtc_interrupts));
+    blob.end_node();
+    blob.end_node();
+    blob.end_node();
+    blob.end_node();
+    blob.finish()
+}
+
+#[test]
+fn a_device_under_an_interrupt_controller_bus_belongs_to_the_bus() {
+    let blob = spmi_bus(&[0, 0x61, 1, 0]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    assert_eq!(
+        interrupts(tree.find_node("/spmi/pmic/rtc").unwrap()).unwrap(),
+        [(b"spmi".to_vec(), vec![0, 0x61, 1, 0])]
+    );
+    // Three four-cell specifiers are also a whole number of three-cell ones, so reading them
+    // against the root's GIC would succeed with four wrong specifiers.
+    let blob = spmi_bus(&[0, 0x61, 1, 1, 0, 0x62, 1, 1, 0, 0x63, 1, 1]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    assert_eq!(
+        interrupts(tree.find_node("/spmi/pmic/rtc").unwrap()).unwrap(),
+        [
+            (b"spmi".to_vec(), vec![0, 0x61, 1, 1]),
+            (b"spmi".to_vec(), vec![0, 0x62, 1, 1]),
+            (b"spmi".to_vec(), vec![0, 0x63, 1, 1]),
+        ]
+    );
+    // The bus's own interrupts go to the root's `interrupt-parent`: a node's own
+    // `#interrupt-cells` does not make it its own interrupt parent.
+    assert_eq!(
+        interrupts(tree.find_node("/spmi").unwrap()).unwrap(),
+        [(b"intc".to_vec(), vec![0, 481, 4])]
+    );
+}
+
+#[test]
+fn an_interrupt_parent_without_an_interrupt_cell_count_ends_the_search() {
+    // `dev` names `bridge`, which has no `#interrupt-cells` and names `intc` in turn. Linux and
+    // FreeBSD would search on to `intc`; this crate refuses, and so an `interrupt-parent` cycle
+    // among such nodes, `loop-one` and `loop-two`, is refused at once rather than followed.
+    let mut blob = Blob::new();
+    blob.begin_node(b"");
+    blob.begin_node(b"intc");
+    blob.prop(b"phandle", &cells(1));
+    blob.prop(b"#interrupt-cells", &cells(1));
+    blob.end_node();
+    blob.begin_node(b"bridge");
+    blob.prop(b"phandle", &cells(2));
+    blob.prop(b"interrupt-parent", &cells(1));
+    blob.end_node();
+    blob.begin_node(b"loop-one");
+    blob.prop(b"phandle", &cells(3));
+    blob.prop(b"interrupt-parent", &cells(4));
+    blob.end_node();
+    blob.begin_node(b"loop-two");
+    blob.prop(b"phandle", &cells(4));
+    blob.prop(b"interrupt-parent", &cells(3));
+    blob.end_node();
+    blob.begin_node(b"dev");
+    blob.prop(b"interrupt-parent", &cells(2));
+    blob.prop(b"interrupts", &cells(5));
+    blob.end_node();
+    blob.begin_node(b"looped");
+    blob.prop(b"interrupt-parent", &cells(3));
+    blob.prop(b"interrupts", &cells(5));
+    blob.end_node();
+    blob.end_node();
+    let blob = blob.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    for path in ["/dev", "/looped"] {
+        let node = tree.find_node(path).unwrap();
+        assert_bad_value_at(node.interrupts(), value_offset(&blob, node, b"interrupts"));
+    }
+}
+
+#[test]
+fn an_ancestor_with_an_interrupt_cell_count_wins_over_a_higher_interrupt_parent() {
+    // `bus` declares `interrupt-parent`, and `bridge` below it is a two-cell nexus. A device under
+    // `bridge` belongs to `bridge`, the nearer of the two.
+    let mut blob = Blob::new();
+    blob.begin_node(b"");
+    blob.begin_node(b"intc");
+    blob.prop(b"phandle", &cells(1));
+    blob.prop(b"#interrupt-cells", &cells(1));
+    blob.end_node();
+    blob.begin_node(b"bus");
+    blob.prop(b"interrupt-parent", &cells(1));
+    blob.begin_node(b"bridge");
+    blob.prop(b"#interrupt-cells", &cells(2));
+    blob.prop(b"interrupt-map", b"");
+    blob.begin_node(b"dev");
+    blob.prop(b"interrupts", &cell_value(&[8, 9]));
+    blob.end_node();
+    blob.end_node();
+    blob.end_node();
+    blob.end_node();
+    let blob = blob.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    assert_eq!(
+        interrupts(tree.find_node("/bus/bridge/dev").unwrap()).unwrap(),
+        [(b"bridge".to_vec(), vec![8, 9])]
+    );
 }

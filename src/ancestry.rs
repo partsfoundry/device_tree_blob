@@ -23,6 +23,8 @@ struct Declared<'a> {
     bus_size_cells: Option<u32>,
     ranges: Option<&'a [u8]>,
     interrupt_parent: Option<&'a [u8]>,
+    /// Whether it has `#interrupt-cells`, whatever the value: the mark of an interrupt parent.
+    interrupt_cells: bool,
 }
 
 /// The nodes open above one node, from the root down: where each begins. It is filled in place,
@@ -93,6 +95,8 @@ impl<'t, 'a> Ancestry<'t, 'a> {
                 declared.ranges = Some(value);
             } else if name.is(b"interrupt-parent") {
                 declared.interrupt_parent = Some(value);
+            } else if name.is(b"#interrupt-cells") {
+                declared.interrupt_cells = true;
             }
         }
         declared
@@ -103,12 +107,34 @@ impl<'t, 'a> Ancestry<'t, 'a> {
         self.declared_by(depth).ranges
     }
 
-    /// The `interrupt-parent` value the nearest ancestor above the node open at `depth` declares,
-    /// when one does; the node's own is not read here.
-    pub(crate) fn inherited_interrupt_parent(&self, depth: usize) -> Option<&'a [u8]> {
-        (1..depth)
-            .rev()
-            .find_map(|above| self.declared_by(above).interrupt_parent)
+    /// The `interrupt-parent` value the node open at `depth` declares, when it has one.
+    pub(crate) fn interrupt_parent(&self, depth: usize) -> Option<&'a [u8]> {
+        self.declared_by(depth).interrupt_parent
+    }
+
+    /// Whether the node open at `depth` has `#interrupt-cells`.
+    pub(crate) fn declares_interrupt_cells(&self, depth: usize) -> bool {
+        self.declared_by(depth).interrupt_cells
+    }
+
+    /// The node open at `depth`, read from its begin token.
+    pub(crate) fn node(&self, depth: usize) -> Option<Node<'a>> {
+        let begin_at = self.begin_at(depth);
+        let mut tokens = Tokens {
+            tree: *self.tree,
+            at: begin_at,
+            token_at: begin_at,
+            depth: depth - 1,
+        };
+        match tokens.step() {
+            Ok(Some((found, Token::BeginNode { name }))) if found == depth => Some(Node {
+                tree: *self.tree,
+                name,
+                contents_at: tokens.at,
+                depth,
+            }),
+            _ => None,
+        }
     }
 
     /// The `#address-cells` the node open at `depth` gives its children, under the tree's mode.

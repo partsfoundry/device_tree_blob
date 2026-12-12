@@ -9,10 +9,10 @@ a tree with a short value is silently read instead of asked for more bytes.
 Expected to fail: the harness's `assert_eq!(consumed, cell_count as usize * 4)` on the `Ok` arm,
 for any count in 1 to `MAXIMUM_CELLS` and a value at least the count's bytes long.
 
-diff --git a/src/interrupt.rs b/src/interrupt.rs
---- a/src/interrupt.rs
-+++ b/src/interrupt.rs
-@@ -208,7 +208,7 @@
+diff --git a/src/interrupt/specifier.rs b/src/interrupt/specifier.rs
+--- a/src/interrupt/specifier.rs
++++ b/src/interrupt/specifier.rs
+@@ -199,7 +199,7 @@ pub(crate) fn next_specifier(
      if !(1..=MAXIMUM_CELLS).contains(&cell_count) {
          return Err(refused);
      }
