@@ -8,10 +8,10 @@ Expected to fail: the assertion that the offset is where the refused token start
 structure block whose first token is not one the specification defines.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index 46253c0..8f549fd 100644
+index 789ef16..04e8de2 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1714,7 +1714,7 @@ impl<'a> Tokens<'a> {
+@@ -1718,7 +1718,7 @@ impl<'a> Tokens<'a> {
                  FDT_END if self.depth == 0 => return Ok(None),
                  FDT_END => return Err(Error::new(ErrorKind::BadStructure, token_at)),
                  other => {
