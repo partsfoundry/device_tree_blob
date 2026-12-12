@@ -416,10 +416,10 @@ fn a_parent_that_names_no_node_refuses_the_whole_map() {
 }
 
 /// **A map whose entries leave out the parent's unit address is refused whole, and no pin of it
-/// answers.** This is the shape of the NXP Layerscape external interrupt controllers
+/// answers.** This is the shape of the Layerscape external interrupt controllers
 /// (`fsl,ls2080a-extirq` and its kin): `#address-cells = <0>`, `#interrupt-cells = <2>`, mask
-/// `<0xf 0>`, and entries written `<pin 0 &gic GIC_SPI n IRQ_TYPE_LEVEL_HIGH>` against a GICv3
-/// that declares `#address-cells = <2>`. Read by the format, the first entry takes two cells of the
+/// `<0xf 0>`, and entries written `<pin 0 &gic GIC_SPI n IRQ_TYPE_LEVEL_HIGH>` against a version
+/// 3 generic interrupt controller that declares `#address-cells = <2>`. Read by the format, the first entry takes two cells of the
 /// second, the second reads a handle of 1, and the third reads a handle of 3, which names no node.
 /// A lookup that answered before reading the third would give pins 0 and 1 wrong specifiers.
 #[test]
