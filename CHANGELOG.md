@@ -28,10 +28,6 @@ sentence beside it.
   property and refuses a malformed value as the `Property` reader of the same type does.
   `Node::property` and the `node_property` lookups still return the raw bytes.
   `tests/typed_reads_by_name.rs` reads each one absent, well formed and malformed.
-- Names: the five `Property` readers (`to_u32`, `to_u64`, `to_str`, `to_str_list`, `to_cells`)
-  are ratified; `to_` rather than `as_`, since each checks the value and returns a `Result`, as
-  `CStr::to_str` does. Still provisional: `Node::property_u32`, `property_u64`, `property_str`,
-  `property_str_list`, `property_cells`, and the iterator types `Cells` and `StringList`.
 
 ## 0.1.0
 
