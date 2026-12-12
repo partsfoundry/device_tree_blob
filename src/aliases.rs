@@ -3,7 +3,7 @@
 //!
 //! The Devicetree Specification (section 3.3) makes every property of `/aliases` an alias: the
 //! property name is the alias, and its value is the full path of a node. A client program that
-//! reads a device path, the `/chosen` `stdout-path` of section 3.5 included, must detect an alias
+//! reads a device path, the `/chosen` `stdout-path` of section 3.6 included, must detect an alias
 //! there and use it. This module is that read, so no caller writes the walk itself.
 //!
 //! A value that is not one path from the root, ending in a zero byte, is refused rather than read,

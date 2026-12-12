@@ -5,6 +5,13 @@ sentence beside it.
 
 ## Unreleased
 
+- `DeviceTreeBlob::stdout` returns the console that `/chosen`'s `stdout-path` names, as a
+  `Stdout` with `node()` and `options()`. The part before the first `:` is a device path, read by
+  `find_device_path`, and `options()` is the bytes after the `:`, or `None` when the value has no
+  `:`. When `/chosen` has no `stdout-path`, it reads the older `linux,stdout-path`, as FreeBSD
+  does. A value with no terminating zero byte, an empty device path or a zero byte before its end is
+  `ErrorKind::BadValue`. A well-formed value that names no node is `ErrorKind::NotFound`, at the
+  value. `tests/stdout.rs` covers the QEMU fixtures, the VisionFive 2 fixture and hand-built values.
 - `Node::interrupts` yields a node's `interrupts` or `interrupts-extended` one specifier at a
   time, each an `Interrupt` with the interrupt parent node it belongs to
   (`Interrupt::interrupt_parent`) and the cells that parent's `#interrupt-cells` gives it
