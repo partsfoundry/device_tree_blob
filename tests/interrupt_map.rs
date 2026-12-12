@@ -26,10 +26,11 @@ fn flatten(entry: InterruptMapEntry<'_>) -> FlatEntry {
 
 /// Every entry of `node`'s map, or the first refusal.
 fn entries(node: Node<'_>) -> Result<Vec<FlatEntry>, Error> {
-    node.interrupt_map()?
+    Ok(node
+        .interrupt_map()?
         .expect("the node has `interrupt-map`")
-        .map(|entry| entry.map(flatten))
-        .collect()
+        .map(flatten)
+        .collect())
 }
 
 /// Where the value of `node`'s property `name` starts in `blob`.
@@ -367,19 +368,13 @@ fn a_parent_that_declares_no_unit_cells_takes_zero() {
     });
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let nexus = tree.find_node(b"/nexus").unwrap();
-    let entry = nexus
-        .interrupt_map()
-        .unwrap()
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap();
+    let entry = nexus.interrupt_map().unwrap().unwrap().next().unwrap();
     assert!(entry.parent_unit_address().is_empty());
     assert_eq!(entry.parent_specifier(), [9]);
 }
 
 #[test]
-fn a_parent_that_names_no_node_is_refused_and_ends_the_walk() {
+fn a_parent_that_names_no_node_refuses_the_whole_map() {
     let parents = [Parent {
         name: b"intc",
         handle: 5,
@@ -399,19 +394,61 @@ fn a_parent_that_names_no_node_is_refused_and_ends_the_walk() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let nexus = tree.find_node(b"/nexus").unwrap();
     let at = value_offset(&blob, nexus, b"interrupt-map");
-    let mut walk = nexus.interrupt_map().unwrap().unwrap();
-    assert!(walk.next().unwrap().is_ok());
-    let error = walk.next().unwrap().unwrap_err();
+    // The map is refused at the second entry, though the first is whole.
+    let error = nexus.interrupt_map().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::BadValue);
     assert_eq!(error.offset(), at + 16);
-    assert!(walk.next().is_none());
-    assert!(walk.next().is_none());
-    // The lookup walks the same entries and refuses the same one.
-    let error = nexus.interrupt_map_lookup(&[2], &[1]).unwrap_err();
-    assert_eq!(
-        (error.kind(), error.offset()),
-        (ErrorKind::BadValue, at + 16)
-    );
+    // The lookup refuses the same entry, and answers not even the first.
+    for child_unit_address in [1, 2] {
+        let error = nexus
+            .interrupt_map_lookup(&[child_unit_address], &[1])
+            .unwrap_err();
+        assert_eq!(
+            (error.kind(), error.offset()),
+            (ErrorKind::BadValue, at + 16)
+        );
+    }
+}
+
+/// **A map whose entries leave out the parent's unit address is refused whole, and no pin of it
+/// answers.** This is the shape of the NXP Layerscape external interrupt controllers
+/// (`fsl,ls2080a-extirq` and its kin): `#address-cells = <0>`, `#interrupt-cells = <2>`, mask
+/// `<0xf 0>`, and entries written `<pin 0 &gic GIC_SPI n IRQ_TYPE_LEVEL_HIGH>` against a GICv3
+/// that declares `#address-cells = <2>`. Read by the format, the first entry takes two cells of the
+/// second, the second reads a handle of 1, and the third reads a handle of 3, which names no node.
+/// A lookup that answered before reading the third would give pins 0 and 1 wrong specifiers.
+#[test]
+fn a_map_that_omits_the_parents_unit_address_answers_no_pin() {
+    const GIC: u32 = 1;
+    let parents = [Parent {
+        name: b"interrupt-controller@6000000",
+        handle: GIC,
+        unit_cells: Some(2),
+        interrupt_cells: Some(3),
+        legacy: false,
+    }];
+    let map: Vec<u32> = (0..12).flat_map(|pin| [pin, 0, GIC, 0, pin, 4]).collect();
+    let blob = build(&Tree {
+        unit_cells: Some(0),
+        interrupt_cells: Some(2),
+        map: &map,
+        mask: Some(&[0xf, 0]),
+        parents: &parents,
+    });
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let nexus = tree.find_node(b"/nexus").unwrap();
+    // Two misread entries of eight cells each, then the third names handle 3.
+    let at = value_offset(&blob, nexus, b"interrupt-map") + 2 * 8 * 4;
+    let error = nexus.interrupt_map().unwrap_err();
+    assert_eq!((error.kind(), error.offset()), (ErrorKind::BadValue, at));
+    for pin in 0..12 {
+        let error = nexus.interrupt_map_lookup(&[], &[pin, 0]).unwrap_err();
+        assert_eq!(
+            (error.kind(), error.offset()),
+            (ErrorKind::BadValue, at),
+            "pin {pin}"
+        );
+    }
 }
 
 #[test]
@@ -437,13 +474,7 @@ fn the_invalid_handles_name_no_node() {
         let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
         let nexus = tree.find_node(b"/nexus").unwrap();
         let at = value_offset(&blob, nexus, b"interrupt-map");
-        let error = nexus
-            .interrupt_map()
-            .unwrap()
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap_err();
+        let error = nexus.interrupt_map().unwrap_err();
         assert_eq!((error.kind(), error.offset()), (ErrorKind::BadValue, at));
     }
 }
@@ -467,13 +498,7 @@ fn the_legacy_linux_phandle_names_the_parent() {
     });
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let nexus = tree.find_node(b"/nexus").unwrap();
-    let entry = nexus
-        .interrupt_map()
-        .unwrap()
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap();
+    let entry = nexus.interrupt_map().unwrap().unwrap().next().unwrap();
     assert_eq!(entry.parent().name(), b"intc");
     assert_eq!(entry.parent_specifier(), [12]);
 }
@@ -538,13 +563,7 @@ fn a_parents_counts_that_are_missing_malformed_or_out_of_range_are_refused() {
         let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
         let nexus = tree.find_node(b"/nexus").unwrap();
         let at = value_offset(&blob, nexus, b"interrupt-map");
-        let error = nexus
-            .interrupt_map()
-            .unwrap()
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap_err();
+        let error = nexus.interrupt_map().unwrap_err();
         assert_eq!((error.kind(), error.offset()), (ErrorKind::BadValue, at));
     }
     // A count that is two cells is not one, and an address count above the maximum is refused.
@@ -568,13 +587,7 @@ fn a_parents_counts_that_are_missing_malformed_or_out_of_range_are_refused() {
         let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
         let nexus = tree.find_node(b"/nexus").unwrap();
         let at = value_offset(&blob, nexus, b"interrupt-map");
-        let error = nexus
-            .interrupt_map()
-            .unwrap()
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap_err();
+        let error = nexus.interrupt_map().unwrap_err();
         assert_eq!((error.kind(), error.offset()), (ErrorKind::BadValue, at));
     }
 }
@@ -624,18 +637,15 @@ fn a_value_that_ends_inside_an_entry_is_refused_at_that_entry() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let nexus = tree.find_node(b"/nexus").unwrap();
     let at = value_offset(&blob, nexus, b"interrupt-map");
-    let mut walk = nexus.interrupt_map().unwrap().unwrap();
-    assert!(walk.next().unwrap().is_ok());
-    let error = walk.next().unwrap().unwrap_err();
+    let error = nexus.interrupt_map().unwrap_err();
     assert_eq!(
         (error.kind(), error.offset()),
         (ErrorKind::BadValue, at + 16)
     );
-    assert!(walk.next().is_none());
+    let error = nexus.interrupt_map_lookup(&[1], &[1]).unwrap_err();
     assert_eq!(
-        walk.size_hint(),
-        (0, Some(0)),
-        "the walk ends after a refusal"
+        (error.kind(), error.offset()),
+        (ErrorKind::BadValue, at + 16)
     );
 }
 
@@ -706,13 +716,7 @@ fn the_full_eight_child_cells_are_compared() {
 fn an_entry_prints_its_cells_and_parent_name() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     let bridge = tree.find_node(b"/soc/pci").unwrap();
-    let entry = bridge
-        .interrupt_map()
-        .unwrap()
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap();
+    let entry = bridge.interrupt_map().unwrap().unwrap().next().unwrap();
     let printed = format!("{entry:?}");
     assert!(printed.starts_with("InterruptMapEntry {"), "{printed}");
     assert!(
@@ -759,7 +763,7 @@ fn the_mask_must_match_the_child_width() {
 }
 
 #[test]
-fn the_walk_hints_its_entries_and_ends_after_a_refusal() {
+fn the_walk_knows_its_length() {
     let parents = [Parent {
         name: b"intc",
         handle: 5,
@@ -779,28 +783,13 @@ fn the_walk_hints_its_entries_and_ends_after_a_refusal() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let nexus = tree.find_node(b"/nexus").unwrap();
     let mut walk = nexus.interrupt_map().unwrap().unwrap();
-    assert_eq!(walk.size_hint(), (1, Some(2)));
-    assert!(walk.next().unwrap().is_ok());
+    assert_eq!(walk.size_hint(), (2, Some(2)));
+    assert!(walk.next().is_some());
     assert_eq!(walk.size_hint(), (1, Some(1)));
-    assert!(walk.next().unwrap().is_ok());
+    assert!(walk.next().is_some());
     assert_eq!(walk.size_hint(), (0, Some(0)));
     assert!(walk.next().is_none());
-    // A trailing partial entry is one more item, and the hint says so.
-    let truncated = [1, 5, 10, 2, 5];
-    let blob = build(&Tree {
-        unit_cells: Some(0),
-        interrupt_cells: Some(1),
-        map: &truncated,
-        mask: None,
-        parents: &parents,
-    });
-    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    let nexus = tree.find_node(b"/nexus").unwrap();
-    let mut walk = nexus.interrupt_map().unwrap().unwrap();
-    assert_eq!(walk.size_hint(), (1, Some(2)));
-    assert!(walk.next().unwrap().is_ok());
-    assert_eq!(walk.size_hint(), (1, Some(1)));
-    assert!(walk.next().unwrap().is_err());
+    assert!(walk.next().is_none());
     assert_eq!(walk.size_hint(), (0, Some(0)));
 }
 

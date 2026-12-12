@@ -166,40 +166,38 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    // Every node read as an interrupt nexus. The walk ends after its last entry or first refusal,
-    // each refusal is `BadValue` inside the blob, and a lookup of an entry's own child pair runs
-    // the mask and parent walk over the same entries.
+    // Every node read as an interrupt nexus. A refused map is `BadValue` inside the blob; an
+    // accepted one hands out exactly as many entries as its hint says, and a lookup of an entry's
+    // own child pair runs the mask over the same entries and answers.
     for node in dtb.nodes() {
-        let Ok(Some(mut map)) = node.interrupt_map() else {
-            continue;
+        let mut map = match node.interrupt_map() {
+            Ok(Some(map)) => map,
+            Ok(None) => continue,
+            Err(error) => {
+                assert_eq!(error.kind(), ErrorKind::BadValue);
+                assert!(error.offset() < data.len());
+                continue;
+            }
         };
-        let mut refused: Option<Error> = None;
         let mut address = [0u32; MAXIMUM_CELLS as usize];
         let mut specifier = [0u32; MAXIMUM_CELLS as usize];
         loop {
             let (lower, upper) = map.size_hint();
-            assert!(lower <= 1 && upper.is_none_or(|upper| lower <= upper));
+            assert_eq!(Some(lower), upper);
             let Some(entry) = map.next() else {
-                assert_eq!(map.size_hint(), (0, Some(0)));
+                assert_eq!(lower, 0);
                 break;
             };
-            assert!(refused.is_none(), "the walk went on after a refusal");
-            match entry {
-                Ok(entry) => {
-                    let found = entry.child_unit_address();
-                    address[..found.len()].copy_from_slice(found);
-                    let found = entry.child_specifier();
-                    specifier[..found.len()].copy_from_slice(found);
-                    let _ = node.interrupt_map_lookup(
-                        &address[..entry.child_unit_address().len()],
-                        &specifier[..entry.child_specifier().len()],
-                    );
-                }
-                Err(error) => {
-                    assert_eq!(error.kind(), ErrorKind::BadValue);
-                    assert!(error.offset() < data.len());
-                    refused = Some(error);
-                }
+            assert!(lower >= 1);
+            let found = entry.child_unit_address();
+            address[..found.len()].copy_from_slice(found);
+            let found = entry.child_specifier();
+            specifier[..found.len()].copy_from_slice(found);
+            if let Ok(answer) = node.interrupt_map_lookup(
+                &address[..entry.child_unit_address().len()],
+                &specifier[..entry.child_specifier().len()],
+            ) {
+                assert!(answer.is_some(), "an entry's own child pair matches an entry");
             }
         }
     }

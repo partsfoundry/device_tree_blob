@@ -63,8 +63,7 @@ impl<'a> InterruptMapEntry<'a> {
     ///     .interrupt_map()?
     ///     .expect("the bridge maps its pins")
     ///     .next()
-    ///     .expect("an entry")
-    ///     ?;
+    ///     .expect("an entry");
     /// assert_eq!(entry.child_unit_address(), [0, 0, 0]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
@@ -137,12 +136,45 @@ impl core::fmt::Debug for InterruptMapEntry<'_> {
 /// The entries of a nexus node's `interrupt-map`, in the order the tree holds them;
 /// [`Node::interrupt_map`].
 ///
-/// Each item is an [`InterruptMapEntry`] or the refusal of its entry. The walk ends after a
-/// refusal, so a malformed entry is never skipped and nothing after it is read.
+/// [`Node::interrupt_map`] has decoded every entry before it hands this out, and refused the map
+/// if any entry did not decode, so each item is a whole [`InterruptMapEntry`].
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct InterruptMap<'a> {
+    entries: Entries<'a>,
+    /// The entries not yet handed out, counted when the map was checked.
+    remaining: usize,
+}
+
+impl<'a> Iterator for InterruptMap<'a> {
+    type Item = InterruptMapEntry<'a>;
+
+    fn next(&mut self) -> Option<InterruptMapEntry<'a>> {
+        // The map decoded whole when `Node::interrupt_map` checked it, and the blob is read-only,
+        // so a refusal here cannot happen; it would end the walk rather than panic.
+        if let Some(Ok(entry)) = self.entries.next() {
+            self.remaining -= 1;
+            Some(entry)
+        } else {
+            self.remaining = 0;
+            None
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+
+impl core::iter::FusedIterator for InterruptMap<'_> {}
+
+/// The decoder under [`InterruptMap`]: each item is an entry or the refusal of its entry, and the
+/// walk ends after a refusal, so a malformed entry is never skipped and nothing after it is read.
+#[derive(Clone, Debug)]
+struct Entries<'a> {
     tree: DeviceTreeBlob<'a>,
+    /// Where the `interrupt-map` value starts in the blob.
+    value_at: usize,
     /// The entries not yet decoded; empty once the walk has ended.
     rest: &'a [u8],
     /// Where `rest` starts in the blob.
@@ -151,12 +183,9 @@ pub struct InterruptMap<'a> {
     unit_cells: u32,
     /// The nexus's own `#interrupt-cells`, which every child specifier takes.
     interrupt_cells: u32,
-    /// The shortest an entry can be: both child parts, the phandle, and a one-cell parent
-    /// specifier, with no parent unit address.
-    minimum_entry_bytes: usize,
 }
 
-impl<'a> InterruptMap<'a> {
+impl<'a> Entries<'a> {
     /// The entries of the `interrupt-map` value of the nexus whose own counts are
     /// `unit_cells` and `interrupt_cells`.
     ///
@@ -177,25 +206,29 @@ impl<'a> InterruptMap<'a> {
         {
             return Err(refused);
         }
-        // Both counts are at most four, so the sum cannot overflow.
-        let minimum_entry_bytes = (unit_cells as usize + interrupt_cells as usize + 2) * 4;
-        Ok(InterruptMap {
+        Ok(Entries {
             tree,
+            value_at,
             rest: value,
             rest_at: value_at,
             unit_cells,
             interrupt_cells,
-            minimum_entry_bytes,
         })
     }
 
-    /// Where the first entry starts in the blob: the `interrupt-map` value's own offset.
-    fn value_at(&self) -> usize {
-        self.rest_at
+    /// Decode every entry, and answer how many there are or the refusal of the first that does
+    /// not decode.
+    fn count_whole(&self) -> Result<usize, Error> {
+        let mut entries = 0;
+        for entry in self.clone() {
+            entry?;
+            entries += 1;
+        }
+        Ok(entries)
     }
 }
 
-impl<'a> Iterator for InterruptMap<'a> {
+impl<'a> Iterator for Entries<'a> {
     type Item = Result<InterruptMapEntry<'a>, Error>;
 
     fn next(&mut self) -> Option<Result<InterruptMapEntry<'a>, Error>> {
@@ -215,10 +248,7 @@ impl<'a> Iterator for InterruptMap<'a> {
                     return Some(Err(error));
                 }
             };
-        let Some(parent) = self
-            .tree
-            .find_pointer_handle(prefix.parent_pointer_handle)
-        else {
+        let Some(parent) = self.tree.find_pointer_handle(prefix.parent_pointer_handle) else {
             self.rest = &[];
             return Some(Err(refused));
         };
@@ -275,19 +305,7 @@ impl<'a> Iterator for InterruptMap<'a> {
         self.rest_at += consumed;
         Some(Ok(entry))
     }
-
-    /// At least one item while an entry is left, since a short one is refused rather than skipped;
-    /// at most one per whole `minimum_entry_bytes` plus a final refusal.
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        if self.rest.is_empty() {
-            return (0, Some(0));
-        }
-        let entries = self.rest.len().div_ceil(self.minimum_entry_bytes);
-        (1, Some(entries))
-    }
 }
-
-impl core::iter::FusedIterator for InterruptMap<'_> {}
 
 /// One entry's width in cells: the two child parts, the parent's handle, and the parent's two
 /// parts, as the specification's section 2.4.3 divides them.
@@ -363,7 +381,7 @@ pub(crate) struct ParentCells {
 }
 
 /// Split one entry's child half and parent handle from `rest`, or refuse at `entry_at` when the
-/// value ends first. `InterruptMap::new` has checked both counts.
+/// value ends first. `Entries::new` has checked both counts.
 pub(crate) fn split_prefix(
     rest: &[u8],
     entry_at: usize,
@@ -445,7 +463,7 @@ fn required_cell_count(node: &Node<'_>, name: &[u8]) -> Option<u32> {
 }
 
 impl<'a> Node<'a> {
-    /// The entries of this node's `interrupt-map`, read one at a time; `Ok(None)` without one.
+    /// The entries of this node's `interrupt-map`; `Ok(None)` without one.
     ///
     /// The node is an interrupt nexus: its own `#address-cells` and `#interrupt-cells` give the
     /// child unit address and child interrupt specifier their widths. Each entry's handle names a
@@ -454,12 +472,18 @@ impl<'a> Node<'a> {
     /// says a nexus and an interrupt parent declare both counts, and a parent that omits
     /// `#address-cells` takes 0, as Linux and FreeBSD read it.
     ///
+    /// The call decodes every entry before it answers, and refuses a map that does not decode
+    /// whole. An entry's width depends on the parent it names, so an entry written with the wrong
+    /// width shows only in the entries after it, or at the end of the value; a map refused at its
+    /// fifth entry may have misread its first. Neither the iterator nor
+    /// [`interrupt_map_lookup`](Self::interrupt_map_lookup) answers from such a map.
+    ///
     /// # Errors
     ///
     /// - [`ErrorKind::BadValue`] at the `interrupt-map` value for a missing count, a count that
     ///   is not one cell or is out of range, or a value that is not whole cells.
-    /// - Each item: [`ErrorKind::BadValue`] at the entry when it ends before all five parts, the
-    ///   parent handle names no node, or the parent's counts cannot read the parent half.
+    /// - [`ErrorKind::BadValue`] at the first entry that ends before all five parts, whose parent
+    ///   handle names no node, or whose parent's counts cannot read the parent half.
     ///
     /// # Examples
     ///
@@ -476,7 +500,7 @@ impl<'a> Node<'a> {
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let bridge = tree.find_node("/soc/pci").expect("QEMU's PCI bridge");
     /// let mut entries = bridge.interrupt_map()?.expect("the bridge maps its pins");
-    /// let entry = entries.next().expect("an entry")?;
+    /// let entry = entries.next().expect("an entry");
     /// assert_eq!(entry.child_unit_address(), [0, 0, 0]);
     /// assert_eq!(entry.child_specifier(), [1]);
     /// assert_eq!(entry.parent().name(), b"plic@c000000");
@@ -500,7 +524,9 @@ impl<'a> Node<'a> {
         let Some(interrupt_cells) = self.own_cells(b"#interrupt-cells") else {
             return Err(refused);
         };
-        InterruptMap::new(self.tree, value, value_at, unit_cells, interrupt_cells).map(Some)
+        let entries = Entries::new(self.tree, value, value_at, unit_cells, interrupt_cells)?;
+        let remaining = entries.count_whole()?;
+        Ok(Some(InterruptMap { entries, remaining }))
     }
 
     /// The entry of this node's `interrupt-map` that `child_unit_address` and `child_specifier`
@@ -514,11 +540,11 @@ impl<'a> Node<'a> {
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::BadValue`] as [`interrupt_map`](Self::interrupt_map) reports it, and at the
-    ///   `interrupt-map` value when the pair's widths do not match the nexus's counts.
+    /// - [`ErrorKind::BadValue`] as [`interrupt_map`](Self::interrupt_map) reports it, so a map
+    ///   that does not decode whole answers no entry, and at the `interrupt-map` value when the
+    ///   pair's widths do not match the nexus's counts.
     /// - [`ErrorKind::BadValue`] at the `interrupt-map-mask` value when it is not exactly the
     ///   child's cells long.
-    /// - [`ErrorKind::BadValue`] at an entry, as the walk reports it; the lookup never skips one.
     ///
     /// # Examples
     ///
@@ -546,13 +572,12 @@ impl<'a> Node<'a> {
         child_unit: &[u32],
         child_specifier: &[u32],
     ) -> Result<Option<InterruptMapEntry<'a>>, Error> {
-        let Some(map) = self.interrupt_map()? else {
+        let Some(mut map) = self.interrupt_map()? else {
             return Ok(None);
         };
-        let value_at = map.value_at();
-        let refused = Error::new(ErrorKind::BadValue, value_at);
-        if child_unit.len() != map.unit_cells as usize
-            || child_specifier.len() != map.interrupt_cells as usize
+        let refused = Error::new(ErrorKind::BadValue, map.entries.value_at);
+        if child_unit.len() != map.entries.unit_cells as usize
+            || child_specifier.len() != map.entries.interrupt_cells as usize
         {
             return Err(refused);
         }
@@ -571,13 +596,7 @@ impl<'a> Node<'a> {
             }
         }
 
-        for entry in map {
-            let entry = entry?;
-            if entry.matches(child_unit, child_specifier, &mask[..child_cells]) {
-                return Ok(Some(entry));
-            }
-        }
-        Ok(None)
+        Ok(map.find(|entry| entry.matches(child_unit, child_specifier, &mask[..child_cells])))
     }
 }
 

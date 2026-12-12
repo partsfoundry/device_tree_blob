@@ -287,9 +287,16 @@ toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
   first cell of flags, and does not read `dma-ranges`.
-- `Node::interrupt_map_lookup` answers the first entry whose masked child cells match, and it
-  does not check the parent's `status`, which Linux's `of_irq_parse_raw` does. It reads one
+- `Node::interrupt_map_lookup` answers the first entry whose masked child cells match, and
+  it does not check the parent's `status`, which Linux's `of_irq_parse_raw` does. It reads one
   nexus; a map that chains through another nexus needs the lookup again at `parent()`.
+- `Node::interrupt_map` refuses a map that does not decode whole, but it cannot tell a map
+  written with the wrong entry width when the misread entries happen to end on the value's last
+  cell and every handle they read names a node. The known case is an `interrupt-controller`
+  whose `interrupt-map` leaves out its parent's unit address, as the NXP Layerscape external
+  interrupt controllers do against a GICv3 that declares `#address-cells = <2>`. Linux does not
+  read those maps generically: `of_irq_parse_raw` stops at the compatibles listed in
+  `of_irq_imap_abusers`, and their own driver reads the map with fixed widths.
 
 ## Minimum Rust version
 
