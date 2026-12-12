@@ -23,6 +23,10 @@ sentence beside it.
   bound sets one. A cap above `isize::MAX` reads as `isize::MAX`, so a corrupt `totalsize` on a
   32-bit target never reaches `from_raw_parts`. The options also carry the missing-cell-counts mode
   into the tree read.
+- `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
+  hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
+  against either without a conversion. `{:#?}` still prints one field per line.
+  `tests/interface.rs` pins the output.
 
 ## 0.1.0
 
