@@ -126,8 +126,9 @@ impl<'t, 'a> Ancestry<'t, 'a> {
             token_at: begin_at,
             depth: depth - 1,
         };
+        // A walk that starts one level up meets the node's begin token at the node's own depth.
         match tokens.step() {
-            Ok(Some((found, Token::BeginNode { name }))) if found == depth => Some(Node {
+            Ok(Some((_, Token::BeginNode { name }))) => Some(Node {
                 tree: *self.tree,
                 name,
                 contents_at: tokens.at,
