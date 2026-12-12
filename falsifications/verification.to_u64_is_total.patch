@@ -5,9 +5,11 @@ Falsifies `device_tree_blob::verification::to_u64_is_total`.
 Expected to fail: a panic from `try_into().unwrap()`, at the `Ok(...)` line, for any length Kani picks other than eight.
 
 diff --git a/src/node.rs b/src/node.rs
+index 055c3d5..dc61020 100644
 --- a/src/node.rs
 +++ b/src/node.rs
-@@ -323,7 +323,4 @@
+@@ -508,9 +508,6 @@ impl<'a> Property<'a> {
+     /// # Ok::<(), device_tree_blob::Error>(())
      /// ```
      pub fn to_u64(&self) -> Result<u64, Error> {
 -        if self.value.len() != 8 {
@@ -15,3 +17,4 @@ diff --git a/src/node.rs b/src/node.rs
 -        }
          Ok(u64::from_be_bytes(self.value.try_into().unwrap()))
      }
+ 
