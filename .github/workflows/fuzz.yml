@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fuzz:
-    uses: partsfoundry/crate-workflows/.github/workflows/fuzz.yml@a3522a4e874536aed29c4d0f2b01c5ad38831bd1
+    uses: partsfoundry/crate-workflows/.github/workflows/fuzz.yml@7409e7a8078b61ba431ea9aa7e59d3df2bd272c3
     with:
       # Crash inputs are public. The crate's one `unsafe` item, `from_pointer`, is an `unsafe fn`
       # that only `unsafe` code can call, and the fuzz target holds no `unsafe`, so every path the
