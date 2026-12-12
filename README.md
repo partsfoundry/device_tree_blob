@@ -165,11 +165,12 @@ A few behaviors a stranger may not expect:
 ## What it does not do
 
 The crate reads a blob and never writes one: writing, editing, overlays and an owned tree are out
-of scope. `dtoolkit` edits a blob in place without an allocator, and offers an owned tree and
-overlays behind its `write` and `overlay` features. `vm-fdt` writes a new blob with an allocator.
-A caller with no allocator that must add or resize a property, such as `/chosen`'s
-`linux,initrd-start`, writes the new blob into its own buffer and reads the result back with this
-crate.
+of scope. `dtoolkit` edits a blob in place, growing it into the buffer's spare room, without an
+allocator, and offers an owned tree and overlays behind its `write` and `overlay` features.
+`vm-fdt` writes a new blob with an allocator. A caller with no allocator can add or resize a
+property, such as `/chosen`'s `linux,initrd-start`, with `dtoolkit`'s `FdtMut::from_slice` over a
+buffer with spare room. That does not add a node. The caller can then read the result back with
+this crate.
 
 ## What the proofs cover
 
