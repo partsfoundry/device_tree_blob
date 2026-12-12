@@ -23,7 +23,6 @@ sentence beside it.
   bound sets one. A cap above `isize::MAX` reads as `isize::MAX`, so a corrupt `totalsize` on a
   32-bit target never reaches `from_raw_parts`. The options also carry the missing-cell-counts mode
   into the tree read.
-  Provisional names: `from_pointer_with_options` and `maximum_total_size_bytes`.
 
 ## 0.1.0
 
