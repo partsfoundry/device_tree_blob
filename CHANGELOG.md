@@ -16,6 +16,10 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
+  hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
+  against either without a conversion. `{:#?}` still prints one field per line.
+  `tests/interface.rs` pins the output.
 - `Property` reads its value as a typed value: `to_u32`, `to_u64`, `to_str`, `to_str_list` and
   `to_cells`, each refusing a value of the wrong shape at its own offset. `tests/typed_values.rs`
   reads every reader from the fixtures and pins each refusal.
