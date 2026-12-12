@@ -5,10 +5,10 @@ Falsifies `device_tree_blob::verification::to_u32_is_total`.
 Expected to fail: `attempt to index with a value of size ...` / a panic from `try_into().unwrap()`, at the `Ok(...)` line, for any length Kani picks other than four.
 
 diff --git a/src/node.rs b/src/node.rs
-index 055c3d5..454195b 100644
+index 7c455d7..7e8bb98 100644
 --- a/src/node.rs
 +++ b/src/node.rs
-@@ -474,9 +474,6 @@ impl<'a> Property<'a> {
+@@ -534,9 +534,6 @@ impl<'a> Property<'a> {
      /// # Ok::<(), device_tree_blob::Error>(())
      /// ```
      pub fn to_u32(&self) -> Result<u32, Error> {
