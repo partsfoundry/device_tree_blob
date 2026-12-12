@@ -5,3 +5,5 @@
 
 # Mutation census row carried from the source tree, as counts: caught 389, missed 1, timeout 29, unviable 25.
 # The 1 missed mutant(s) are not listed here because the census did not record which; the first weekly mutation run names each, and each goes below as `<file>:<line> # <reason>`.
+
+src/ancestry.rs: replace - with / in Ancestry<'t, 'a>::node # depth is an ancestor's depth, at most 63, since the walk stops one level below the node it began at, and the walker refuses a begin token only when its own depth is 64, so depth / 1 never reaches the refusal that depth - 1 avoids

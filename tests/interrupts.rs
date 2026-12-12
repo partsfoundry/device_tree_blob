@@ -757,3 +757,33 @@ fn an_ancestor_with_an_interrupt_cell_count_wins_over_a_higher_interrupt_parent(
         [(b"bridge".to_vec(), vec![8, 9])]
     );
 }
+
+#[test]
+fn an_interrupt_controller_one_level_above_the_deepest_node_is_found() {
+    // The root is depth 1 and the deepest node a tree may hold is depth 64. The controller sits at
+    // depth 63 and the device at 64, so the search reads a node whose parent walk is one step from
+    // the depth ceiling.
+    let mut blob = Blob::new();
+    blob.begin_node(b"");
+    for _ in 2..63 {
+        blob.begin_node(b"n");
+    }
+    blob.begin_node(b"controller");
+    blob.prop(b"#interrupt-cells", &cells(1));
+    blob.begin_node(b"device");
+    blob.prop(b"interrupts", &cells(7));
+    blob.end_node();
+    blob.end_node();
+    for _ in 2..63 {
+        blob.end_node();
+    }
+    blob.end_node();
+    let blob = blob.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let path = format!("{}controller/device", "/n".repeat(61) + "/");
+    let device = tree.find_node(path.as_bytes()).unwrap();
+    assert_eq!(
+        interrupts(device).unwrap(),
+        [(b"controller".to_vec(), vec![7])]
+    );
+}
