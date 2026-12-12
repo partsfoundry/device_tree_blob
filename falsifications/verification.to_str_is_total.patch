@@ -5,10 +5,10 @@ Falsifies `device_tree_blob::verification::to_str_is_total`.
 Expected to fail: `assertion failed: !text.as_bytes().contains(&0)` in the harness's `Ok` arm, for a value Kani picks with a NUL before its last byte.
 
 diff --git a/src/node.rs b/src/node.rs
-index 7c455d7..dc8cb2c 100644
+index d34f2b7..ab54e41 100644
 --- a/src/node.rs
 +++ b/src/node.rs
-@@ -604,10 +604,6 @@ impl<'a> Property<'a> {
+@@ -611,10 +611,6 @@ impl<'a> Property<'a> {
              return Err(Error::new(ErrorKind::BadValue, self.value_at));
          };
          let text = &self.value[..self.value.len() - 1];

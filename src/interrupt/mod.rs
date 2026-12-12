@@ -9,7 +9,8 @@
 //! `#interrupt-cells` is no interrupt parent, so the search goes on from it.
 //!
 //! This module holds what every reader of interrupts shares: the cell bound, the cell reader,
-//! the `#interrupt-cells` check and that search. The specifier walk is in `specifier`.
+//! the `#interrupt-cells` check and that search. The specifier walk is in `specifier`, and a
+//! nexus's `interrupt-map` is in `map`.
 //!
 //! Prior art: OpenBSD's `arm_intr_get_parent` (`sys/arch/arm64/arm64/intr.c`) runs the same
 //! search, stopping at a node with `interrupt-controller`, and `arm_intr_establish_fdt_idx_cpu`
@@ -18,8 +19,12 @@
 //! `ofw_bus_search_iparent` (`sys/dev/ofw/ofw_bus_subr.c`) does. FreeBSD's `ofw_bus_intr_to_rl`
 //! reads `interrupts` first and falls back to `interrupts-extended`, the other order.
 
+mod map;
 mod specifier;
 
+#[cfg(kani)]
+pub(crate) use map::{EntryWidths, split_parent, split_prefix};
+pub use map::{InterruptMap, InterruptMapEntry};
 #[cfg(kani)]
 pub(crate) use specifier::next_specifier;
 pub use specifier::{Interrupt, Interrupts};

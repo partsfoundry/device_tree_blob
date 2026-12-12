@@ -9,7 +9,7 @@ Expected to fail: the subtraction overflow check on `depth - 1`, for any accepte
 structure block starts with token 2.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index be001bf..86db396 100644
+index 48ef1f6..ca26d73 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -1707,9 +1707,7 @@ impl<'a> Tokens<'a> {

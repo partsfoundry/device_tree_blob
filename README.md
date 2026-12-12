@@ -84,7 +84,8 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
-| A node's interrupts, each with the interrupt parent it belongs to | `Node::interrupts` |
+| A node's interrupts and their parents | `Node::interrupts` |
+| The interrupts a nexus node maps, its `interrupt-map`, and the parent one maps to | `Node::interrupt_map`, `Node::find_interrupt_map_entry` |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with `DeviceTreeBlob::from_pointer` or
 `from_pointer_with_options`, the crate's `unsafe` functions, when firmware hands over only an
@@ -137,20 +138,10 @@ A few behaviors a stranger may not expect:
   A root that declares only an `#address-cells` of 2 reads the same in every mode.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
-- `Node::interrupts` reads `interrupts-extended` in preference to `interrupts`, as the
-  specification's section 2.4.1 says. Each entry of `interrupts-extended` pairs an interrupt
-  parent's `phandle` with a specifier whose width that parent's `#interrupt-cells` gives, so two
-  entries of one value can differ.
-- A plain `interrupts` belongs to the node its own `interrupt-parent` names. Without one, the
-  search goes up from the devicetree parent to the first node with `#interrupt-cells`, as section
-  2.4.1 says.
-- The call refuses an `interrupt-parent` that names a node without `#interrupt-cells`, where
-  Linux and FreeBSD search on from the named node. It also refuses a value that is not a whole
-  number of specifiers and a missing or out-of-range `#interrupt-cells`, each `ErrorKind::BadValue`.
-  A handle that names no node is `ErrorKind::NotFound`, at the same place.
-- `Interrupt::interrupt_parent` may be a nexus, such as a PCI host bridge, rather than a
-  controller. A nexus's `interrupt-map` translates the specifier further, and this call does not
-  read it.
+- `Node::interrupts` prefers `interrupts-extended`, and finds a plain `interrupts`' parent from
+  `interrupt-parent` or the nearest ancestor with `#interrupt-cells`. It refuses a named parent
+  without `#interrupt-cells` and an empty `interrupts` when no parent is usable. A handle that
+  names no node is `ErrorKind::NotFound`.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the
   processor's physical one: the memory lookups, `initial_ramdisk` and `Node::translate_to_root`
   make one. A register lookup makes a `BusRegion`, whose start is a `BusAddress` on the bus the
@@ -247,13 +238,13 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
   the cell.
 - A PCI host bridge's `ranges` is accepted exactly when both cell counts lie in 1 to 4 and the
   value is a whole, nonempty number of entries, for any value of up to 48 bytes.
-- An interrupt specifier of one to four cells is accepted exactly when the value holds that many
-  cells, takes exactly its cells' bytes, and decodes each big-endian; a value that ends first is
-  `BadValue`.
+- An interrupt specifier is accepted exactly when the value holds its cells, read big-endian.
+- An `interrupt-map` entry's child and parent halves each consume exactly the cells their counts
+  declare, or refuse `BadValue` at the entry, and no entry runs past its value.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
-turns the harness red. The walkers are not proved. The hostile tests in `tests/hostile.rs` and
-`tests/interrupts.rs` pin the behavior of each lookup on hand-built blobs, and a fuzz target covers
+turns the harness red. The walkers are not proved. The tests in `tests/interrupt_map.rs` and
+`tests/hostile.rs` pin the behavior of each lookup on hand-built blobs, and a fuzz target covers
 the walkers.
 
 ## Building and testing
@@ -278,10 +269,11 @@ cargo kani
 ```
 
 Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fifteen harnesses take
-about 16 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
+about 17 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
 Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 seconds and
 `a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
-takes about 90 seconds, and each of the other twelve takes under 15.
+takes about 90 seconds, `interrupt_map_entries_stay_inside_their_value` about 60, and each of the
+other twelve takes under 15.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
@@ -385,13 +377,21 @@ To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` 
   other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
   root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
   that it needs.
-- `Node::interrupts` refuses an empty `interrupts` value when the node has no interrupt parent
-  with a usable `#interrupt-cells`, though the value names no interrupt, because it resolves the
-  parent before it reads the value's length.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
   first cell of flags, and does not read `dma-ranges`.
+- `Node::find_interrupt_map_entry` answers the first entry whose masked child cells match, and
+  it does not check the parent's `status`, which Linux's `of_irq_parse_raw` does. It reads one
+  nexus; a map that chains through another nexus needs the lookup again at `interrupt_parent()`.
+- `Node::interrupt_map` refuses a map that does not decode whole. It cannot tell a map written
+  with the wrong entry width when the misread entries happen to end on the value's last cell and
+  every handle they read names a node. The known case is an `interrupt-controller` whose
+  `interrupt-map` leaves out its parent's unit address, as the Layerscape external interrupt
+  controllers do against a version 3 generic interrupt controller that declares
+  `#address-cells = <2>`. Linux does not
+  read those maps generically: `of_irq_parse_raw` stops at the compatibles listed in
+  `of_irq_imap_abusers`, and their own driver reads the map with fixed widths.
 
 ## Minimum Rust version
 

@@ -8,7 +8,7 @@ Expected to fail: the assertion that the offset is where the refused token start
 structure block whose first token is not one the specification defines.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index be001bf..45c0ab9 100644
+index 48ef1f6..6d56e37 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -1735,7 +1735,7 @@ impl<'a> Tokens<'a> {

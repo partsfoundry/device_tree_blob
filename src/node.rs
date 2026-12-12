@@ -431,6 +431,13 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The node's own one-cell property `name`; `None` when it has none or the value is not one
+    /// cell long.
+    pub(crate) fn own_cells(&self, name: &[u8]) -> Option<u32> {
+        let cell = <[u8; 4]>::try_from(self.property_bytes(name)?).ok()?;
+        Some(u32::from_be_bytes(cell))
+    }
+
     /// Whether the node's pointer handle is `pointer_handle`. The handle is the `phandle` cell;
     /// the legacy `linux,phandle` is read only when `phandle` is absent or not exactly one cell,
     /// as libfdt's `fdt_get_phandle` and OpenBSD's `fdt_find_phandle` do.

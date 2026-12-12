@@ -1607,7 +1607,7 @@ pub use node::{Cells, Children, CompatibleNodes, Node, Nodes, Properties, Proper
 
 mod interrupt;
 
-pub use interrupt::{Interrupt, Interrupts};
+pub use interrupt::{Interrupt, InterruptMap, InterruptMapEntry, Interrupts};
 
 mod pci;
 
