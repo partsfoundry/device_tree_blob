@@ -259,9 +259,9 @@ cargo run --release --manifest-path benchmarks/Cargo.toml
 The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes. The target is each
 fixture's serial port. The `pointer_handle_property` column reads `compatible` of the first node
 that declares a handle and a `compatible`, which is not the serial port, so compare it with the
-other columns only on the large tree. The large tree is timed at both the first device and the last, so a lookup that
+other columns only on the large tree. The benchmark times the large tree at both the first device and the last, so a lookup that
 stops at the node shows its cost beside one that walks the whole tree. The numbers are nanoseconds
-per call, the fastest of seven samples. They were taken on an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon
+per call, the fastest of seven samples. They come from an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon
 Platinum 8160 hosts at 2.10 gigahertz (GHz). The build was rustc
 1.100.1 in release mode, with fat link-time optimization and one code-generation unit.
 
