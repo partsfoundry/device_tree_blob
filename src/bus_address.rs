@@ -345,8 +345,8 @@ impl<'a> Node<'a> {
     }
 }
 
-/// A region type [`decode_regions`](crate::decode_regions) writes: [`Region`] for a node of the root's address space,
-/// [`BusRegion`] for a node's `reg` on its own bus.
+/// A region type the `reg` pair decoder hands out: [`Region`] for a node of the root's address
+/// space, [`BusRegion`] for a node's `reg` on its own bus.
 pub(crate) trait FromPair {
     fn from_pair(start: u64, size_bytes: u64) -> Self;
 }

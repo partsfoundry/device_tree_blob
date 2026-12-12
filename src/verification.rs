@@ -1,5 +1,5 @@
 use super::*;
-use crate::regions::{RegionPairs, read_into};
+use crate::regions::{RegionIterator, RegionPairs};
 
 /// Enough bytes to place a `be64` read at a few different offsets.
 const N: usize = 12;
@@ -103,25 +103,51 @@ fn cells_refuses_a_value_wider_than_64_bits() {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.decode_regions_stays_inside_its_output.patch`
-/// **The region decoder never panics and never writes past `out`.** For any `reg` value of up to
-/// 8 bytes, any cell counts and an empty `out`, `RegionPairs` with `read_into` returns a count no
-/// larger than `out`, or refuses.
+/// Falsification: replayable `falsifications/verification.region_pairs_stay_inside_their_value.patch`
+/// **The `reg` pair decoder never panics, reads only whole pairs of its value, and stops at a
+/// refusal.** For any value of up to 16 bytes (two pairs of one-cell addresses and sizes, four of a
+/// one-cell field alone, or one pair with four cells on a side) and any cell counts, `RegionPairs` either refuses to start or hands out
+/// items that each name a whole pair inside the value, every one past the one before. A region it
+/// hands out is nonempty and does not wrap, nothing follows a refusal, and it hands out no more
+/// items than the value holds pairs.
 #[kani::proof]
-#[kani::unwind(4)]
-fn decode_regions_stays_inside_its_output() {
-    let bytes: [u8; 8] = kani::any();
+#[kani::unwind(5)]
+fn region_pairs_stay_inside_their_value() {
+    let bytes: [u8; 16] = kani::any();
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
-    let mut out = [Region {
-        start: 0,
-        size_bytes: 0,
-    }; 0];
-    if let Ok(pairs) = RegionPairs::new(&bytes[..length], 0, kani::any(), kani::any())
-        && let Ok(found) = read_into(pairs, &mut out)
-    {
-        assert!(found <= out.len());
+    let bus_address_cells: u32 = kani::any();
+    let bus_size_cells: u32 = kani::any();
+    let Ok(mut pairs) =
+        RegionPairs::<Region>::new(&bytes[..length], 0, bus_address_cells, bus_size_cells)
+    else {
+        return;
+    };
+    // `new` accepted the counts, so each is at most `MAXIMUM_CELLS` and this cannot overflow.
+    let pair_size_bytes = (bus_address_cells + bus_size_cells) as usize * 4;
+    let mut previous: Option<usize> = None;
+    let mut items = 0;
+    while let Some((item, at)) = pairs.step() {
+        items += 1;
+        assert!(pair_size_bytes > 0);
+        assert!(at.is_multiple_of(pair_size_bytes));
+        assert!(at + pair_size_bytes <= length);
+        if let Some(previous) = previous {
+            assert!(at > previous);
+        }
+        previous = Some(at);
+        match item {
+            Ok(region) => {
+                assert!(region.size_bytes != 0);
+                assert!(region.start.checked_add(region.size_bytes).is_some());
+            }
+            Err(_) => {
+                assert!(pairs.step().is_none());
+                break;
+            }
+        }
     }
+    assert!(items * pair_size_bytes <= length);
 }
 
 /// Falsification: replayable `falsifications/verification.the_header_checks_are_total.patch`

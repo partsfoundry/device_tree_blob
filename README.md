@@ -179,8 +179,9 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - The alignment helper rounds up to a multiple of four, and the cursor skip never wraps, on a 64-bit
   or a 32-bit `usize`.
 - One token step is total and advances, so a walk ends.
-- A cell value wider than 64 bits is `BadValue`, and the region decoder never writes past its
-  output.
+- A cell value wider than 64 bits is `BadValue`. The `reg` pair decoder takes any value of up to
+  16 bytes and any cell counts. It reads only whole pairs inside the value, each past the one
+  before, hands out only nonempty regions that do not wrap, and stops at a refusal.
 - The header checks give a tree or an error for any buffer of up to 64 bytes, and the tree lies
   inside the buffer. An error from them names one of the header's 4-byte fields. A tree they
   return has its blocks after the header, aligned, in the specification's order and apart. The walk that
@@ -219,10 +220,10 @@ cargo kani
 ```
 
 Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fourteen harnesses take
-about 16 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
-Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 seconds and
-`a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
-takes about 45 seconds, and each of the other eleven takes under 15.
+about 26 minutes of wall time together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
+Three harnesses take most of that: `region_pairs_stay_inside_their_value` about 660 seconds,
+`a_token_refusal_names_its_token` about 400 and `a_token_step_is_total_and_moves_forward` about
+370. Each of the other eleven takes under 15. CI runs them in two shards.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000

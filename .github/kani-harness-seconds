@@ -1,0 +1,5 @@
+# Seconds each slow harness took, measured one at a time on an x86_64 Linux machine with Kani
+# 0.68.0. They balance the proof shards and prove nothing; a harness without a line is short.
+verification::region_pairs_stay_inside_their_value 660
+verification::a_token_refusal_names_its_token 400
+verification::a_token_step_is_total_and_moves_forward 370

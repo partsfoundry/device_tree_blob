@@ -1856,7 +1856,7 @@ mod tests {
 /// Machine-checked proofs, with Kani, of the device-tree parser's readers.
 ///
 /// The device tree is untrusted boot input. The leaves are proved for every input: the big-endian
-/// readers every field goes through, the padding helper, `cells` and `decode_regions`. `align4` is
+/// readers every field goes through, the padding helper, `cells` and the `reg` pair decoder. `align4` is
 /// proved for every `usize`, and overflows only within 3 of `usize::MAX`, where no caller reaches:
 /// every length it is given comes from a blob, which is at most `MAXIMUM_TOTAL_SIZE_BYTES` through
 /// `from_pointer` and at most `u32::MAX` bytes of header-declared length otherwise. Above the leaves,

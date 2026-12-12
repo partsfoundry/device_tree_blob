@@ -24,6 +24,10 @@ sentence beside it.
   the iterators, so the two forms answer the same regions and the same refusals, offsets included.
   `tests/iterators.rs` holds the two to each other on every fixture, and pins each refusal by kind
   and offset on hand-built trees. The `iter_` names are provisional.
+- The Kani proof of the `reg` pair decoder follows the whole walk of a value of up to 16 bytes, and
+  checks more. Each item is a whole pair inside the value, past the one before. A region it hands
+  out is nonempty and does not wrap, and nothing follows a refusal. The 0.1.0 proof took 24 bytes
+  but stopped after two regions; the whole walk over 24 bytes runs the model checker out of memory.
 
 ## 0.1.0
 
