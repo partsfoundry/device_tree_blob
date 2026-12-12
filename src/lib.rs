@@ -1555,6 +1555,51 @@ impl<'a> DeviceTreeBlob<'a> {
         }
     }
 
+    /// The node at `path`, such as `"/soc/serial@10000000"`; `None` when no node is there.
+    ///
+    /// A path starts with `/`, which alone names the root, and names one node per component below
+    /// it. Each component names a child as the lookups by name do: its whole name, or, when the
+    /// component carries no unit address, its name before one, so `"/soc/serial"` finds
+    /// `/soc/serial@10000000`. The first child that matches is taken. A path that does not start
+    /// with `/`, or has an empty component (`"//soc"`, `"/soc/"`), names no node. Aliases are
+    /// not resolved.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let serial = tree.find_node("/soc/serial@10000000").expect("QEMU's UART");
+    /// assert_eq!(serial.property("compatible"), Some(&b"ns16550a\0"[..]));
+    /// assert_eq!(tree.find_node("/soc/serial").map(|node| node.name()), Some(serial.name()));
+    /// assert!(tree.find_node("/").is_some());
+    /// assert!(tree.find_node("soc").is_none());
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn find_node(&self, path: impl AsRef<[u8]>) -> Option<Node<'a>> {
+        self.find_node_bytes(path.as_ref())
+    }
+
+    /// The body of [`find_node`](Self::find_node), with `path` as bytes.
+    fn find_node_bytes(&self, path: &[u8]) -> Option<Node<'a>> {
+        let below_root = path.strip_prefix(b"/")?;
+        let mut node = self.root();
+        if below_root.is_empty() {
+            return Some(node);
+        }
+        for component in below_root.split(|&b| b == b'/') {
+            node = node
+                .children()
+                .find(|child| names_node(component, child.name))?;
+        }
+        Some(node)
+    }
+
     /// Where `value`, a property value the walk handed out, starts in the blob. The value is a
     /// slice of `structure`, which starts at the blob's first byte, so the distance between the two
     /// addresses is the offset. The walk hands out values without it, since only a refusal reads it.

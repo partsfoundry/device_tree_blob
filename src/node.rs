@@ -1,6 +1,6 @@
 //! The node handle and the walks over nodes, children and properties.
 
-use crate::{DeviceTreeBlob, Token, Tokens, lists_entry, names_node};
+use crate::{DeviceTreeBlob, Token, Tokens, lists_entry};
 
 /// One node of the tree: a handle to where it lies in the blob, which reads nothing until asked.
 ///
@@ -80,67 +80,6 @@ impl<'a> DeviceTreeBlob<'a> {
             nodes: self.nodes(),
             compatible: compatible.as_ref(),
         }
-    }
-
-    /// The node at `path`, such as `"/soc/serial@10000000"`; `None` when no node is there.
-    ///
-    /// A path that starts with `/` names the root alone, or one node per component below it. Each
-    /// component names a child as the lookups by name do: its whole name, or, when the component
-    /// carries no unit address, its name before one, so `"/soc/serial"` finds
-    /// `/soc/serial@10000000`. The first child that matches is taken. A path with an empty
-    /// component (`"//soc"`, `"/soc/"`) names no node.
-    ///
-    /// A path that does not start with `/` begins with an alias name, which section 3.3 of the
-    /// Devicetree Specification lets a client program use as all or part of a device path:
-    /// `"serial0"` is the node [`alias_path`](Self::alias_path) names, and `"serial0/port"` one of
-    /// that node's children. A tree with no `/aliases` node, no alias of that name, or a malformed
-    /// value for it names no node. The colon and what follows it in a `/chosen` `stdout-path` value
-    /// such as `"serial0:115200n8"` are the caller's to cut off, since section 3.5 says the `:`
-    /// ends the path; this reads a path and nothing else.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use device_tree_blob::DeviceTreeBlob;
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node("/soc/serial@10000000").expect("QEMU's UART");
-    /// assert_eq!(serial.property("compatible"), Some(&b"ns16550a\0"[..]));
-    /// assert_eq!(tree.find_node("/soc/serial").map(|node| node.name()), Some(serial.name()));
-    /// assert!(tree.find_node("/").is_some());
-    /// assert_eq!(tree.find_node("serial0").map(|node| node.name()), Some(serial.name()));
-    /// assert!(tree.find_node("soc").is_none());
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    #[doc(alias = "fdt_path_offset")]
-    pub fn find_node(&self, path: impl AsRef<[u8]>) -> Option<Node<'a>> {
-        self.find_node_bytes(path.as_ref())
-    }
-
-    /// The body of [`find_node`](Self::find_node), with `path` as bytes.
-    ///
-    /// An alias is resolved through [`alias_path`](Self::alias_path) and the path it hands back is
-    /// absolute, so the two lookups take the other's branch and can never call each other in a
-    /// loop.
-    fn find_node_bytes(&self, path: &[u8]) -> Option<Node<'a>> {
-        let Some(below_root) = path.strip_prefix(b"/") else {
-            // No leading `/`, so the first component is an alias name, and whatever follows it
-            // names nodes below the one the alias names.
-            let (alias, rest) = split_first_component(path);
-            let node = self.find_node_bytes(self.alias_path(alias).ok()??)?;
-            return match rest {
-                None => Some(node),
-                Some(rest) => descend(node, rest),
-            };
-        };
-        if below_root.is_empty() {
-            return Some(self.root());
-        }
-        descend(self.root(), below_root)
     }
 }
 
@@ -464,23 +403,3 @@ impl<'a> Iterator for CompatibleNodes<'a, '_> {
 }
 
 impl core::iter::FusedIterator for CompatibleNodes<'_, '_> {}
-
-/// A path's first component, and the rest of the path after the `/` that ends it; `None` when the
-/// component is the whole path.
-fn split_first_component(path: &[u8]) -> (&[u8], Option<&[u8]>) {
-    match path.iter().position(|&b| b == b'/') {
-        Some(end) => (&path[..end], Some(&path[end + 1..])),
-        None => (path, None),
-    }
-}
-
-/// The node the components of `below` name, walking down from `node`; `None` when one names no
-/// child. An empty component names nothing, so a rest that ends in `/` finds nothing.
-fn descend<'a>(mut node: Node<'a>, below: &[u8]) -> Option<Node<'a>> {
-    for component in below.split(|&b| b == b'/') {
-        node = node
-            .children()
-            .find(|child| names_node(component, child.name))?;
-    }
-    Some(node)
-}

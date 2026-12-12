@@ -1,5 +1,5 @@
 //! The `/aliases` node: the name firmware gives a device, the path it stands for, and finding the
-//! node by the name.
+//! node a device path that starts with the name names.
 //!
 //! Section 3.3 of the Devicetree Specification makes every property of `/aliases` an alias, and
 //! says a client program reading a device path must detect one there and use it. The JH7110
@@ -24,8 +24,8 @@ const ALIASES: [(&str, &str); 9] = [
     ("serial0", "/soc/serial@10000000"),
 ];
 
-/// **Every alias of the board's tree reads back as the path it names, and `find_node` finds that
-/// node by the alias alone.**
+/// **Every alias of the board's tree reads back as the path it names, and `find_device_path` finds
+/// that node by the alias alone, while `find_node` keeps to absolute paths.**
 #[test]
 fn every_alias_of_the_visionfive_names_its_node() {
     let tree = DeviceTreeBlob::from_bytes(VISIONFIVE_2).unwrap();
@@ -35,22 +35,28 @@ fn every_alias_of_the_visionfive_names_its_node() {
             Some(path.as_bytes()),
             "alias_path({alias:?})"
         );
-        let by_alias = tree.find_node(alias).expect("the alias names a node");
+        let by_alias = tree
+            .find_device_path(alias)
+            .unwrap()
+            .expect("the alias names a node");
         let by_path = tree.find_node(path).expect("the path names a node");
         // `Debug` prints a node's name, depth and where its contents start, so two handles print
         // alike exactly when they name one node.
         assert_eq!(
             format!("{by_alias:?}"),
             format!("{by_path:?}"),
-            "find_node({alias:?}) is not {path}"
+            "find_device_path({alias:?}) is not {path}"
         );
+        // `find_node` resolves no alias, as 0.1.0 documents.
+        assert!(tree.find_node(alias).is_none(), "find_node({alias:?})");
     }
     assert_eq!(tree.alias_path("no-such-alias").unwrap(), None);
-    assert!(tree.find_node("no-such-alias").is_none());
+    assert!(tree.find_device_path("no-such-alias").unwrap().is_none());
 }
 
 /// **The board's `/chosen` names its console by alias, so the console is found by cutting the
-/// options off at the colon and resolving the name, as section 3.5 reads the value.**
+/// options off at the colon and reading the rest as a device path, as section 3.5 reads the
+/// value.**
 #[test]
 fn the_chosen_console_is_found_through_its_alias() {
     let tree = DeviceTreeBlob::from_bytes(VISIONFIVE_2).unwrap();
@@ -69,23 +75,74 @@ fn the_chosen_console_is_found_through_its_alias() {
         tree.alias_path(alias).unwrap(),
         Some(&b"/soc/serial@10000000"[..])
     );
-    let serial = tree.find_node(alias).expect("the alias names the console");
+    let serial = tree
+        .find_device_path(alias)
+        .unwrap()
+        .expect("the alias names the console");
     assert_eq!(serial.name(), b"serial@10000000");
-    // The options are no part of the path, so the value as written names no node.
-    assert!(tree.find_node(console).is_none());
+    // The options are no part of the path, so the value as written names no alias.
+    assert!(tree.find_device_path(console).unwrap().is_none());
+}
+
+/// **A path that starts at the root reads as `find_node` reads it, aliases or not.**
+#[test]
+fn an_absolute_path_is_read_as_find_node_reads_it() {
+    let blob = tree_with_aliases(&[(b"console", b"/soc/serial@1000\0"), (b"bad", b"soc\0")]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    for path in ["/", "/soc", "/soc/serial@1000", "/soc/serial/port"] {
+        let found = tree.find_device_path(path).unwrap().expect(path);
+        assert_eq!(
+            format!("{found:?}"),
+            format!("{:?}", tree.find_node(path).unwrap()),
+            "{path}"
+        );
+    }
+    for path in ["/console", "/soc/", "//soc", "/no-such-node"] {
+        assert!(tree.find_device_path(path).unwrap().is_none(), "{path}");
+    }
 }
 
 /// **An alias names a node, not a leaf, so the rest of a path continues below it.**
 #[test]
 fn the_rest_of_a_path_continues_below_the_aliased_node() {
+    let blob = tree_with_aliases(&[(b"console", b"/soc/serial@1000\0"), (b"bus", b"/soc\0")]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let found = |path: &str| tree.find_device_path(path).unwrap().map(|node| node.name());
+    assert_eq!(found("console"), Some(&b"serial@1000"[..]));
+    assert_eq!(found("console/port"), Some(&b"port"[..]));
+    assert_eq!(found("bus/serial@1000/port"), Some(&b"port"[..]));
+    // A component names a child as the lookups by name do, unit address or not.
+    assert_eq!(found("bus/serial"), Some(&b"serial@1000"[..]));
+    // An empty component names nothing, as it does in a path that starts at the root.
+    assert_eq!(found("console/"), None);
+    assert_eq!(found("bus//serial@1000"), None);
+    assert_eq!(found("console/no-such-child"), None);
+    // `find_node` keeps to paths from the root.
+    assert!(tree.find_node("console/port").is_none());
+}
+
+/// **A path that starts with neither `/` nor an alias the tree declares names no node, and is no
+/// error: an unknown alias is absent, not malformed.**
+#[test]
+fn a_relative_path_without_an_alias_names_no_node() {
     let blob = tree_with_aliases(&[(b"console", b"/soc/serial@1000\0")]);
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
-    assert_eq!(tree.find_node("console").unwrap().name(), b"serial@1000");
-    assert_eq!(tree.find_node("console/port").unwrap().name(), b"port");
-    // An empty component names nothing, as it does in a path that starts at the root.
-    assert!(tree.find_node("console/").is_none());
-    assert!(tree.find_node("console/no-such-child").is_none());
+    for path in [
+        "soc",
+        "soc/serial@1000",
+        "serial@1000",
+        "no-such-alias/port",
+        "",
+    ] {
+        assert!(tree.find_device_path(path).unwrap().is_none(), "{path:?}");
+        assert!(tree.find_node(path).is_none(), "{path:?}");
+    }
+    // An alias name is the whole first component, never a prefix of it.
+    assert!(tree.find_device_path("cons").unwrap().is_none());
+    assert!(tree.find_device_path("console0").unwrap().is_none());
 }
 
 /// **A tree with no `/aliases` node has no alias paths and no nodes by alias, wherever it keeps a
@@ -104,11 +161,12 @@ fn without_an_aliases_node_no_alias_resolves() {
 
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     assert_eq!(tree.alias_path("console").unwrap(), None);
-    assert!(tree.find_node("console").is_none());
+    assert!(tree.find_device_path("console").unwrap().is_none());
+    assert!(tree.find_device_path("/soc/aliases").unwrap().is_some());
 }
 
 /// **A value that is not one path from the root, ending in a zero byte, is refused at the value,
-/// never handed out as a path and never taken for a missing alias.**
+/// never handed out as a path and never taken for a missing alias, by both calls that read it.**
 #[test]
 fn a_value_that_is_not_an_absolute_path_is_refused() {
     let cases: [(&[u8], &str); 7] = [
@@ -133,7 +191,13 @@ fn a_value_that_is_not_an_absolute_path_is_refused() {
             value,
             "{why}"
         );
-        // `find_node` has no error to report, so an unusable alias names no node.
+        // The device-path lookup reports the same refusal, alone or with a path below the alias.
+        for path in ["bad", "bad/port"] {
+            let by_path = tree
+                .find_device_path(path)
+                .expect_err(&format!("{why}: {path}"));
+            assert_eq!(by_path, error, "{why}: {path}");
+        }
         assert!(tree.find_node("bad").is_none(), "{why}");
     }
 }
@@ -145,8 +209,26 @@ fn an_alias_may_name_the_root() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     assert_eq!(tree.alias_path("top").unwrap(), Some(&b"/"[..]));
-    assert_eq!(tree.find_node("top").unwrap().name(), b"");
-    assert_eq!(tree.find_node("top/soc").unwrap().name(), b"soc");
+    assert_eq!(tree.find_device_path("top").unwrap().unwrap().name(), b"");
+    assert_eq!(
+        tree.find_device_path("top/soc").unwrap().unwrap().name(),
+        b"soc"
+    );
+}
+
+/// **An alias whose path names no node is absent, not malformed: the value is a path, and a stale
+/// one is the firmware's to fix.**
+#[test]
+fn an_alias_naming_no_node_finds_none() {
+    let blob = tree_with_aliases(&[(b"stale", b"/soc/serial@2000\0")]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    assert_eq!(
+        tree.alias_path("stale").unwrap(),
+        Some(&b"/soc/serial@2000"[..])
+    );
+    assert!(tree.find_device_path("stale").unwrap().is_none());
+    assert!(tree.find_device_path("stale/port").unwrap().is_none());
 }
 
 /// **A property named with an empty string is no alias: section 3.3 gives an alias name one
@@ -157,7 +239,8 @@ fn an_empty_name_names_no_alias() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     assert_eq!(tree.alias_path("").unwrap(), None);
-    assert!(tree.find_node("").is_none());
+    assert!(tree.find_device_path("").unwrap().is_none());
+    assert!(tree.find_device_path("/port").unwrap().is_none());
 }
 
 /// A device tree assembled from parts: a 40-byte header, an empty reservation block, the structure

@@ -7,7 +7,7 @@
 //! each lookup takes `impl AsRef<[u8]>` and compares the same bytes; these tests pin that, so a
 //! later change to one form alone turns up here.
 
-use device_tree_blob::{BusRegion, CompatibleNodes, DeviceTreeBlob, Node, Region};
+use device_tree_blob::{BusRegion, CompatibleNodes, DeviceTreeBlob, Error, Node, Region};
 use std::collections::BTreeSet;
 
 const FIXTURES: [&[u8]; 3] = [
@@ -311,15 +311,17 @@ fn every_form_of_an_alias_answers_alike() {
             tree.alias_path(alias.as_bytes().to_vec()).unwrap(),
         ],
     );
+    fn name<'a>(found: Result<Option<Node<'a>>, Error>) -> Option<&'a [u8]> {
+        found.unwrap().map(|node| node.name())
+    }
     answers(
-        "find_node by alias",
-        tree.find_node(alias).map(|node| node.name()),
+        "find_device_path",
+        name(tree.find_device_path(alias)),
         [
-            tree.find_node(alias.as_bytes()).map(|node| node.name()),
-            tree.find_node(b"serial0").map(|node| node.name()),
-            tree.find_node(String::from(alias)).map(|node| node.name()),
-            tree.find_node(alias.as_bytes().to_vec())
-                .map(|node| node.name()),
+            name(tree.find_device_path(alias.as_bytes())),
+            name(tree.find_device_path(b"serial0")),
+            name(tree.find_device_path(String::from(alias))),
+            name(tree.find_device_path(alias.as_bytes().to_vec())),
         ],
     );
 }
