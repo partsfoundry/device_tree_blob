@@ -1448,6 +1448,7 @@ impl<'a> DeviceTreeBlob<'a> {
             name: self.root_name,
             contents_at: self.root_at,
             depth: 1,
+            parent_begin_at: None,
         }
     }
 
@@ -1478,6 +1479,7 @@ impl<'a> DeviceTreeBlob<'a> {
     pub fn nodes(&self) -> Nodes<'a> {
         Nodes {
             tokens: Some(self.tokens()),
+            depth_two_begin_at: None,
         }
     }
 

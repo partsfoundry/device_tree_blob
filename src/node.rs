@@ -18,6 +18,9 @@ pub struct Node<'a> {
     pub(crate) contents_at: usize,
     /// The node's own depth: 1 for the root.
     pub(crate) depth: usize,
+    /// Where its parent's begin token starts, in the units of [`Tokens::token_at`], when the way
+    /// the node was found passed through the parent; `None` otherwise, and always for the root.
+    pub(crate) parent_begin_at: Option<u32>,
 }
 
 impl<'a> DeviceTreeBlob<'a> {
@@ -419,7 +422,16 @@ impl<'a> Node<'a> {
         Children {
             tokens: Some(self.walk()),
             depth: self.depth,
+            parent_begin_at: self.begin_at(),
         }
+    }
+
+    /// Where the node's own begin token starts, in the units of [`Tokens::token_at`]. The name
+    /// starts right after the four-byte begin token, so on a tree `from_bytes` accepted the
+    /// subtraction never underflows; a surprise gives `None`, which makes a lookup walk instead.
+    pub(crate) fn begin_at(&self) -> Option<u32> {
+        let name_at = self.tree.offset_of(self.name);
+        u32::try_from(name_at.checked_sub(4)?).ok()
     }
 
     /// A walk over the node's contents, from its first property.
@@ -754,6 +766,9 @@ impl core::iter::FusedIterator for StringList<'_> {}
 pub struct Nodes<'a> {
     /// `None` once the walk has ended.
     pub(crate) tokens: Option<Tokens<'a>>,
+    /// Where the begin token of the depth-two node last met starts: the parent of a depth-three
+    /// node that follows.
+    pub(crate) depth_two_begin_at: Option<u32>,
 }
 
 impl<'a> Iterator for Nodes<'a> {
@@ -764,11 +779,22 @@ impl<'a> Iterator for Nodes<'a> {
         loop {
             match tokens.step() {
                 Ok(Some((depth, Token::BeginNode { name }))) => {
+                    // The blob is under `MAXIMUM_TOTAL_SIZE_BYTES`, which fits 32 bits.
+                    let begin_at = u32::try_from(tokens.token_at).ok();
+                    if depth == 2 {
+                        self.depth_two_begin_at = begin_at;
+                    }
+                    let parent_begin_at = match depth {
+                        2 => tokens.tree.root().begin_at(),
+                        3 => self.depth_two_begin_at,
+                        _ => None,
+                    };
                     return Some(Node {
                         tree: tokens.tree,
                         name,
                         contents_at: tokens.at,
                         depth,
+                        parent_begin_at,
                     });
                 }
                 Ok(Some(_)) => {}
@@ -793,6 +819,8 @@ pub struct Children<'a> {
     pub(crate) tokens: Option<Tokens<'a>>,
     /// The parent's depth.
     pub(crate) depth: usize,
+    /// Where the parent's begin token starts; each child carries it.
+    pub(crate) parent_begin_at: Option<u32>,
 }
 
 impl<'a> Iterator for Children<'a> {
@@ -808,6 +836,7 @@ impl<'a> Iterator for Children<'a> {
                         name,
                         contents_at: tokens.at,
                         depth,
+                        parent_begin_at: self.parent_begin_at,
                     });
                 }
                 Ok(Some((depth, Token::EndNode))) if depth == self.depth => break,
