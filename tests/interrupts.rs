@@ -36,8 +36,12 @@ fn value_offset(blob: &[u8], node: Node<'_>, name: &[u8]) -> usize {
 /// **The lookup is refused as `BadValue` at `offset`.** The error type's fields are private, so a
 /// test reads the kind and the place rather than building one.
 fn assert_bad_value_at<T>(result: Result<T, Error>, offset: usize) {
+    assert_refused_at(result, ErrorKind::BadValue, offset);
+}
+
+fn assert_refused_at<T>(result: Result<T, Error>, kind: ErrorKind, offset: usize) {
     let error = result.err().expect("the lookup refused");
-    assert_eq!(error.kind(), ErrorKind::BadValue);
+    assert_eq!(error.kind(), kind);
     assert_eq!(error.offset(), offset);
 }
 
@@ -379,10 +383,14 @@ fn a_missing_interrupt_parent_is_refused_at_the_value() {
 }
 
 #[test]
-fn a_malformed_interrupt_parent_is_refused_at_its_own_value() {
-    // A two-cell value, and a one-cell handle that names no node.
-    let cases = [vec![2u8, 0, 0, 0, 0, 0, 0, 0], cells(9).to_vec()];
-    for parent in &cases {
+fn a_malformed_or_dangling_interrupt_parent_is_refused_at_its_own_value() {
+    // A two-cell value is malformed; a one-cell handle that names no node is well formed and
+    // dangles.
+    let cases = [
+        (vec![2u8, 0, 0, 0, 0, 0, 0, 0], ErrorKind::BadValue),
+        (cells(9).to_vec(), ErrorKind::NotFound),
+    ];
+    for (parent, kind) in &cases {
         let mut blob = Blob::new();
         blob.begin_node(b"");
         blob.begin_node(b"intc");
@@ -397,8 +405,9 @@ fn a_malformed_interrupt_parent_is_refused_at_its_own_value() {
         let blob = blob.finish();
         let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
         let dev = tree.find_node("/dev").unwrap();
-        assert_bad_value_at(
+        assert_refused_at(
             dev.interrupts(),
+            *kind,
             value_offset(&blob, dev, b"interrupt-parent"),
         );
     }
@@ -472,14 +481,15 @@ fn an_interrupts_extended_value_that_is_not_whole_cells_is_refused() {
 
 #[test]
 fn an_interrupts_extended_entry_is_refused_where_it_starts() {
-    // A handle that names no node, a controller without a count, and a specifier cut short.
-    let cases: [(Option<u32>, Vec<u32>); 4] = [
-        (None, vec![9, 5]),
-        (None, vec![1, 5]),
-        (Some(1), vec![1]),
-        (Some(2), vec![1, 5]),
+    // A handle that names no node dangles; a controller without a count and a specifier cut short
+    // are malformed.
+    let cases: [(Option<u32>, Vec<u32>, ErrorKind); 4] = [
+        (None, vec![9, 5], ErrorKind::NotFound),
+        (None, vec![1, 5], ErrorKind::BadValue),
+        (Some(1), vec![1], ErrorKind::BadValue),
+        (Some(2), vec![1, 5], ErrorKind::BadValue),
     ];
-    for (intc_count, value) in cases {
+    for (intc_count, value, kind) in cases {
         let mut blob = Blob::new();
         blob.begin_node(b"");
         blob.begin_node(b"intc");
@@ -498,7 +508,7 @@ fn an_interrupts_extended_entry_is_refused_where_it_starts() {
         let mut found = dev.interrupts().unwrap().unwrap();
         match found.next() {
             Some(Err(error)) => {
-                assert_eq!(error.kind(), ErrorKind::BadValue);
+                assert_eq!(error.kind(), kind);
                 assert_eq!(
                     error.offset(),
                     value_offset(&blob, dev, b"interrupts-extended")

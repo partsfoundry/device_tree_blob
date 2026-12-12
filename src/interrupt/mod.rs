@@ -68,8 +68,8 @@ impl<'a> Node<'a> {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::BadValue`] at an `interrupt-parent` value on the way that is not one cell long
-    /// or whose handle names no node.
+    /// [`ErrorKind::BadValue`] at an `interrupt-parent` value on the way that is not one cell long,
+    /// and [`ErrorKind::NotFound`] at one whose handle names no node.
     pub(crate) fn interrupt_parent(&self) -> Result<Option<Node<'a>>, Error> {
         if let Some(value) = self.property_bytes(b"interrupt-parent") {
             return self.node_named_by(value).map(Some);
@@ -89,15 +89,16 @@ impl<'a> Node<'a> {
         Ok(None)
     }
 
-    /// The node whose pointer handle is the one `value` holds, or [`ErrorKind::BadValue`] at the
-    /// value when it is not one cell or names no node.
+    /// The node whose pointer handle is the one `value` holds, or an error at the value:
+    /// [`ErrorKind::BadValue`] when it is not one cell, [`ErrorKind::NotFound`] when the handle
+    /// names no node.
     fn node_named_by(&self, value: &'a [u8]) -> Result<Node<'a>, Error> {
-        let refused = Error::new(ErrorKind::BadValue, self.tree.offset_of(value));
+        let at = self.tree.offset_of(value);
         let Ok(cell) = <[u8; 4]>::try_from(value) else {
-            return Err(refused);
+            return Err(Error::new(ErrorKind::BadValue, at));
         };
         self.tree
             .find_pointer_handle(u32::from_be_bytes(cell))
-            .ok_or(refused)
+            .ok_or(Error::new(ErrorKind::NotFound, at))
     }
 }

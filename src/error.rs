@@ -214,6 +214,13 @@ pub enum ErrorKind {
     /// no node on the path declares one, the root's children included. The table on
     /// [`MissingCellCounts`](crate::MissingCellCounts) lists the other readers.
     AmbiguousCellCounts,
+    /// A reference that is well formed names no node: an `interrupt-parent` or an
+    /// `interrupts-extended` entry whose handle is the `phandle` of no node. Reported at the offset
+    /// of the value that refers, so the caller sees which property points nowhere.
+    ///
+    /// A reference that is not well formed, such as an `interrupt-parent` value that is not one
+    /// cell, is [`ErrorKind::BadValue`] instead.
+    NotFound,
 }
 
 /// Prints the magic and the token in hexadecimal, as `Display` does; the other fields stay decimal.
@@ -249,6 +256,7 @@ impl core::fmt::Debug for ErrorKind {
             ErrorKind::BadLayout => formatter.write_str("BadLayout"),
             ErrorKind::Untranslatable => formatter.write_str("Untranslatable"),
             ErrorKind::AmbiguousCellCounts => formatter.write_str("AmbiguousCellCounts"),
+            ErrorKind::NotFound => formatter.write_str("NotFound"),
         }
     }
 }
@@ -290,6 +298,7 @@ impl core::fmt::Display for ErrorKind {
             ErrorKind::AmbiguousCellCounts => formatter.write_str(
                 "cell counts undeclared: the readings differ, or no node on the path declares them",
             ),
+            ErrorKind::NotFound => formatter.write_str("reference names no device tree node"),
         }
     }
 }
@@ -336,6 +345,7 @@ mod tests {
             ErrorKind::BadLayout,
             ErrorKind::Untranslatable,
             ErrorKind::AmbiguousCellCounts,
+            ErrorKind::NotFound,
         ];
         let shown: Vec<String> = all.iter().map(|kind| kind.to_string()).collect();
         for (index, text) in shown.iter().enumerate() {

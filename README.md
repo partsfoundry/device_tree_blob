@@ -142,13 +142,12 @@ A few behaviors a stranger may not expect:
   parent's `phandle` with a specifier whose width that parent's `#interrupt-cells` gives, so two
   entries of one value can differ.
 - A plain `interrupts` belongs to the node its own `interrupt-parent` names. Without one, the
-  devicetree parent is the interrupt parent when it has `#interrupt-cells`, and otherwise the
-  search goes on up from it, as section 2.4.1 says. A device under a bus that is an interrupt
-  controller belongs to the bus, even when the root names another `interrupt-parent`.
+  search goes up from the devicetree parent to the first node with `#interrupt-cells`, as section
+  2.4.1 says.
 - The call refuses an `interrupt-parent` that names a node without `#interrupt-cells`, where
   Linux and FreeBSD search on from the named node. It also refuses a value that is not a whole
-  number of specifiers, a missing or out-of-range `#interrupt-cells`, or a parent that names no
-  node. Each refusal is `ErrorKind::BadValue` at the value that refuses.
+  number of specifiers and a missing or out-of-range `#interrupt-cells`, each `ErrorKind::BadValue`.
+  A handle that names no node is `ErrorKind::NotFound`, at the same place.
 - `Interrupt::interrupt_parent` may be a nexus, such as a PCI host bridge, rather than a
   controller. A nexus's `interrupt-map` translates the specifier further, and this call does not
   read it.
@@ -253,10 +252,9 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
   `BadValue`.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
-turns the harness red. The walkers are not proved. The hostile tests in `tests/hostile.rs` and the
-hand-built trees in `tests/interrupts.rs` pin the behavior of each lookup on blobs no firmware would
-write. The fixture tests read the trees QEMU and the JH7110 hand over, and a fuzz target covers the
-walkers.
+turns the harness red. The walkers are not proved. The hostile tests in `tests/hostile.rs` and
+`tests/interrupts.rs` pin the behavior of each lookup on hand-built blobs, and a fuzz target covers
+the walkers.
 
 ## Building and testing
 

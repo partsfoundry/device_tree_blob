@@ -138,7 +138,7 @@ impl<'a> Iterator for Interrupts<'a> {
                 let handle = u32::from_be_bytes(handle.try_into().expect("one cell"));
                 let Some(interrupt_parent) = self.tree.find_pointer_handle(handle) else {
                     self.rest = &[];
-                    return Some(Err(refused));
+                    return Some(Err(Error::new(ErrorKind::NotFound, entry_at)));
                 };
                 let Some(cell_count) = interrupt_cell_count(&interrupt_parent) else {
                     self.rest = &[];
@@ -221,11 +221,12 @@ impl<'a> Node<'a> {
     /// - [`ErrorKind::BadValue`] at the `interrupts` value when it is not whole specifiers, no
     ///   interrupt parent is found, or the parent's `#interrupt-cells` is missing or outside 1 to
     ///   [`MAXIMUM_CELLS`]; a named parent without one is refused, where Linux searches on.
-    /// - [`ErrorKind::BadValue`] at an `interrupt-parent` value that is not one cell or names
-    ///   no node.
+    /// - [`ErrorKind::BadValue`] at an `interrupt-parent` value that is not one cell, and
+    ///   [`ErrorKind::NotFound`] at one whose handle names no node.
     /// - [`ErrorKind::BadValue`] at the `interrupts-extended` value when it is not whole
     ///   cells, and at an item whose entry ends early or names an interrupt parent with no
-    ///   usable `#interrupt-cells`.
+    ///   usable `#interrupt-cells`; [`ErrorKind::NotFound`] at an item whose handle names no
+    ///   node.
     ///
     /// # Examples
     ///
