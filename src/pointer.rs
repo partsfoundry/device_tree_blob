@@ -7,14 +7,14 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// Reads the first 8 bytes alone, the magic and `totalsize`, and builds a slice over the
     /// whole blob only once the magic matches and the size is at most
-    /// [`MAXIMUM_TOTAL_SIZE_BYTES`]. Every read is byte-wise, so `pointer` needs no alignment.
+    /// [`MAXIMUM_TOTAL_SIZE_BYTES`](crate::MAXIMUM_TOTAL_SIZE_BYTES). Every read is byte-wise, so `pointer` needs no alignment.
     ///
     /// # Safety
     ///
     /// `pointer` must point at a device tree blob, and for the whole of `'a`:
     ///
     /// - the blob's first 8 bytes, and then the `totalsize` bytes its header declares (at most
-    ///   [`MAXIMUM_TOTAL_SIZE_BYTES`]), must be readable memory, one allocation or mapping from
+    ///   [`MAXIMUM_TOTAL_SIZE_BYTES`](crate::MAXIMUM_TOTAL_SIZE_BYTES)), must be readable memory, one allocation or mapping from
     ///   `pointer` on;
     /// - nothing may write to those bytes, neither this program nor a device nor other firmware,
     ///   since the tree hands out `&'a [u8]` borrows of them.
@@ -25,7 +25,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Errors
     ///
     /// Those of [`from_bytes`](Self::from_bytes), and [`ErrorKind::TooLarge`] when the header's
-    /// `totalsize` is above [`MAXIMUM_TOTAL_SIZE_BYTES`].
+    /// `totalsize` is above [`MAXIMUM_TOTAL_SIZE_BYTES`](crate::MAXIMUM_TOTAL_SIZE_BYTES).
     ///
     /// # Examples
     ///
