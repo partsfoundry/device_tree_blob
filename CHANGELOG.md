@@ -30,6 +30,8 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- The README and the crate documentation state the scope: writing, editing, overlays and an owned
+  tree are out of scope, and `dtoolkit` and `vm-fdt` cover them.
 - New: `DeviceTreeBlob::from_pointer_with_options` reads a blob behind a pointer with a caller's
   `ReadOptions`, whose `maximum_total_size_bytes` is the largest `totalsize` to believe. The cap
   used to be the constant 2 MiB, and that constant is now the default. A tree with many overlays
