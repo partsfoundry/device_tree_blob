@@ -342,3 +342,290 @@ fn pci_ranges_refuse_a_short_or_misaligned_value() {
         }
     }
 }
+
+/// Enough bytes for a property value of up to three cells.
+const VALUE_N: usize = 12;
+
+/// Falsification: replayable `falsifications/verification.to_u32_is_total.patch`
+/// **`to_u32` is total: no offset panics.** For any value and offset, `to_u32` returns `Ok` or
+/// `Err(BadValue)`, never panicking; an `Ok` means the value was exactly four big-endian bytes and
+/// the error carries the value's own offset.
+#[kani::proof]
+fn to_u32_is_total() {
+    let bytes: [u8; VALUE_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_u32() {
+        Ok(value_read) => {
+            assert_eq!(length, 4);
+            assert_eq!(value_read, u32::from_be_bytes(value.try_into().unwrap()));
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.to_u64_is_total.patch`
+/// **`to_u64` is total: no offset panics.** As `to_u32`, for the 8-byte read.
+#[kani::proof]
+fn to_u64_is_total() {
+    let bytes: [u8; VALUE_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_u64() {
+        Ok(value_read) => {
+            assert_eq!(length, 8);
+            assert_eq!(value_read, u64::from_be_bytes(value.try_into().unwrap()));
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.to_cells_is_total.patch`
+/// **`to_cells` is total: no offset panics.** For any value and offset, `to_cells` returns `Ok` or
+/// `Err(BadValue)`, never panicking; an `Ok` means the value is a whole number of cells and the
+/// iterator yields exactly those big-endian cells.
+#[kani::proof]
+#[kani::unwind(8)]
+fn to_cells_is_total() {
+    let bytes: [u8; VALUE_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_cells() {
+        Ok(cells) => {
+            assert!(length.is_multiple_of(4));
+            let mut count = 0;
+            for cell in cells {
+                let cell_bytes = &value[count * 4..count * 4 + 4];
+                assert_eq!(cell, u32::from_be_bytes(cell_bytes.try_into().unwrap()));
+                count += 1;
+            }
+            assert_eq!(count, length / 4);
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Enough bytes for every shape the string readers tell apart: an interior NUL with text on
+/// both sides (`a\0b\0`), an empty entry (`\0\0`), three entries (`a\0\0\0`) and a two-byte
+/// UTF-8 character before a NUL. Each harness finishes in under two minutes at this bound.
+const STRING_N: usize = 5;
+
+/// Falsification: replayable `falsifications/verification.to_str_is_total.patch`
+/// **`to_str` is total and returns exactly one string.** For any value and offset, `to_str`
+/// returns `Ok` or `Err(BadValue)` at the value's offset, never panicking. An `Ok` means the value
+/// ended with its only NUL byte and the string is every byte before it.
+#[kani::proof]
+#[kani::unwind(7)]
+fn to_str_is_total() {
+    let bytes: [u8; STRING_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_str() {
+        Ok(text) => {
+            assert_eq!(text.len() + 1, length);
+            assert_eq!(text.as_bytes(), &value[..length - 1]);
+            assert_eq!(value[length - 1], 0);
+            assert!(!text.as_bytes().contains(&0));
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.to_str_list_is_total.patch`
+/// **`to_str_list` is total and its entries rebuild the value.** For any value and offset,
+/// `to_str_list` returns `Ok` or `Err(BadValue)` at the value's offset, never panicking. On `Ok`,
+/// walking the list never panics either, yields one entry per NUL byte, and the entries, each
+/// followed by a NUL, are the value byte for byte.
+#[kani::proof]
+#[kani::unwind(7)]
+fn to_str_list_is_total() {
+    let bytes: [u8; STRING_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_str_list() {
+        Ok(entries) => {
+            assert_eq!(value.last(), Some(&0));
+            let mut at = 0;
+            let mut count = 0;
+            for entry in entries {
+                let end = at + entry.len();
+                assert_eq!(entry.as_bytes(), &value[at..end]);
+                assert_eq!(value[end], 0);
+                at = end + 1;
+                count += 1;
+            }
+            assert_eq!(at, length);
+            assert_eq!(count, value.iter().filter(|&&b| b == 0).count());
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Falsification: replayable
+/// `falsifications/verification.interrupt_map_entries_stay_inside_their_value.patch`
+/// **An `interrupt-map` entry splits only inside its value, and its width is bounded.** For any
+/// four cell counts and any value of up to 68 bytes, the widths are valid exactly when every
+/// address count is at most `MAXIMUM_CELLS` and both interrupt counts lie in 1 to
+/// `MAXIMUM_CELLS`; each half consumes exactly its counts' cells or refuses `BadValue` at the
+/// entry, and a whole entry never runs past the value.
+#[kani::proof]
+#[kani::unwind(12)]
+fn interrupt_map_entries_stay_inside_their_value() {
+    let child_unit_cells: u32 = kani::any();
+    let child_interrupt_cells: u32 = kani::any();
+    let parent_unit_cells: u32 = kani::any();
+    let parent_interrupt_cells: u32 = kani::any();
+    let bytes: [u8; 68] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value = &bytes[..length];
+
+    let widths = interrupt::EntryWidths::new(
+        child_unit_cells,
+        child_interrupt_cells,
+        parent_unit_cells,
+        parent_interrupt_cells,
+    );
+
+    match widths {
+        Some(widths) => {
+            assert!(child_unit_cells <= MAXIMUM_CELLS);
+            assert!((1..=MAXIMUM_CELLS).contains(&child_interrupt_cells));
+            assert!(parent_unit_cells <= MAXIMUM_CELLS);
+            assert!((1..=MAXIMUM_CELLS).contains(&parent_interrupt_cells));
+            assert!(widths.bytes() <= (4 + 4 + 1 + 4 + 4) * 4);
+            assert_eq!(widths.bytes() % 4, 0);
+
+            match interrupt::split_prefix(value, 0, child_unit_cells, child_interrupt_cells) {
+                Ok((prefix, prefix_bytes)) => {
+                    let prefix_cells =
+                        child_unit_cells as usize + child_interrupt_cells as usize + 1;
+                    assert_eq!(prefix_bytes, prefix_cells * 4);
+                    assert!(prefix_bytes <= length);
+                    assert_eq!(prefix.child_unit_cells, child_unit_cells as usize);
+                    assert_eq!(prefix.child_specifier_cells, child_interrupt_cells as usize);
+                    match interrupt::split_parent(
+                        &value[prefix_bytes..],
+                        0,
+                        parent_unit_cells,
+                        parent_interrupt_cells,
+                    ) {
+                        Ok((parent, parent_bytes)) => {
+                            let parent_cells =
+                                parent_unit_cells as usize + parent_interrupt_cells as usize;
+                            assert_eq!(parent_bytes, parent_cells * 4);
+                            assert_eq!(prefix_bytes + parent_bytes, widths.bytes());
+                            assert!(widths.bytes() <= length);
+                            assert_eq!(parent.unit_cells, parent_unit_cells as usize);
+                            assert_eq!(parent.specifier_cells, parent_interrupt_cells as usize);
+                        }
+                        Err(error) => {
+                            assert_eq!(error, Error::new(ErrorKind::BadValue, 0));
+                            assert!(length < widths.bytes());
+                        }
+                    }
+                }
+                Err(error) => {
+                    assert_eq!(error, Error::new(ErrorKind::BadValue, 0));
+                    let prefix_cells =
+                        child_unit_cells as usize + child_interrupt_cells as usize + 1;
+                    assert!(length < prefix_cells * 4);
+                }
+            }
+        }
+        None => assert!(
+            child_unit_cells > MAXIMUM_CELLS
+                || child_interrupt_cells == 0
+                || child_interrupt_cells > MAXIMUM_CELLS
+                || parent_unit_cells > MAXIMUM_CELLS
+                || parent_interrupt_cells == 0
+                || parent_interrupt_cells > MAXIMUM_CELLS
+        ),
+    }
+}
+
+/// Falsification: replayable
+/// `falsifications/verification.interrupt_specifiers_stay_inside_their_value.patch`
+/// **An interrupt specifier splits only inside its value, and its width is the count's cells.**
+/// For any cell count and any value of up to four cells, `next_specifier` accepts exactly when
+/// the count lies in 1 to `MAXIMUM_CELLS` and the value holds that many cells; an accepted
+/// specifier takes exactly its count's bytes, lies inside the value, and decodes each cell
+/// big-endian.
+#[kani::proof]
+#[kani::unwind(6)]
+fn interrupt_specifiers_stay_inside_their_value() {
+    let cell_count: u32 = kani::any();
+    let bytes: [u8; 16] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value = &bytes[..length];
+    let valid = (1..=MAXIMUM_CELLS).contains(&cell_count);
+
+    match interrupt::next_specifier(value, 0, cell_count) {
+        Ok((specifier, consumed)) => {
+            assert!(valid);
+            assert_eq!(consumed, cell_count as usize * 4);
+            assert!(consumed <= length);
+            for (index, cell) in specifier[..cell_count as usize].iter().enumerate() {
+                let at = index * 4;
+                let expected =
+                    u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+                assert_eq!(*cell, expected);
+            }
+        }
+        Err(error) => {
+            assert_eq!(error, Error::new(ErrorKind::BadValue, 0));
+            assert!(!valid || length < cell_count as usize * 4);
+        }
+    }
+}

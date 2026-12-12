@@ -203,8 +203,12 @@ fn header_field(bytes: &[u8], at: usize) -> Result<u32, Error> {
 
 /// A parsed, borrowed device tree blob.
 ///
-/// Each lookup walks the structure block from its first token, so a lookup costs one pass over the
-/// tree and holds nothing between calls. Every walk refuses the same faults when it reaches them:
+/// Each lookup on the tree walks the structure block from its first token, so a lookup costs one
+/// pass over the tree and holds nothing between calls. `Node::property`, `Node::properties` and
+/// `Node::children` walk from that node's first property instead, so reading several properties of
+/// one node does not search from the root again. `Node::register_regions` and
+/// `Node::translate_to_root` still walk from the root, to read the cell counts and `ranges` above
+/// the node. Every walk refuses the same faults when it reaches them:
 /// a tree whose nesting does not balance ([`ErrorKind::BadStructure`]), one nested deeper than
 /// [`MAXIMUM_DEPTH`] ([`ErrorKind::TooDeep`]), and a structure block that ends before its end token
 /// ([`ErrorKind::Truncated`]). A lookup that finds its answer first returns it without walking on.
@@ -654,7 +658,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         )?;
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     // A node's properties precede its children, so by the time a memory node
                     // closes the root's counts are known.
                     counts.property(depth, name, value);
@@ -748,7 +752,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(0);
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     counts.property(depth, name, value);
                     if target_at == Some(depth) && name.is(b"reg") {
                         // A node's own `reg` uses its parent's cells, one level up.
@@ -1263,7 +1267,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(found);
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     counts.property(depth, name, value);
                     if depth == 3 && in_reserved_memory && name.is(b"reg") {
                         // `/reserved-memory`'s own counts, or the defaults where the root agrees.
@@ -1336,7 +1340,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets
                 // `in_chosen` afresh, so closing a node needs no step of its own.
                 Token::EndNode => {}
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     if depth == 2 && in_chosen {
                         if name.is(b"linux,initrd-start") {
                             start = Some(integer(value, self.offset_of(value))?);
@@ -1595,9 +1599,17 @@ impl<'a> DeviceTreeBlob<'a> {
     }
 }
 
+mod cpus;
+
+pub use cpus::{Cpu, Cpus, EnableMethods, HardwareIds};
+
 mod node;
 
-pub use node::{Children, CompatibleNodes, Node, Nodes, Properties, Property};
+pub use node::{Cells, Children, CompatibleNodes, Node, Nodes, Properties, Property, StringList};
+
+mod interrupt;
+
+pub use interrupt::{Interrupt, InterruptMap, InterruptMapEntry, Interrupts};
 
 mod pci;
 
@@ -1619,6 +1631,8 @@ enum Token<'a> {
     Property {
         name: PropertyName<'a>,
         value: &'a [u8],
+        /// Where the value starts in the blob, so a typed read can name its offset on refusal.
+        value_at: usize,
     },
 }
 
@@ -1710,7 +1724,14 @@ impl<'a> Tokens<'a> {
                     // `property_header` checked the value lies inside the structure block.
                     let value = &self.tree.structure
                         [header.value_at..header.value_at + header.length_bytes];
-                    return Ok(Some((self.depth, Token::Property { name, value })));
+                    return Ok(Some((
+                        self.depth,
+                        Token::Property {
+                            name,
+                            value,
+                            value_at: header.value_at,
+                        },
+                    )));
                 }
                 FDT_NOP => {}
                 FDT_END if self.depth == 0 => return Ok(None),

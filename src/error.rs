@@ -24,11 +24,22 @@ use crate::{
 /// assert_eq!(error.offset(), 0);
 /// assert_eq!(error.to_string(), "bad device tree magic 0x00000000 at byte offset 0x0");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Error {
     kind: ErrorKind,
     offset: usize,
+}
+
+/// Prints the offset in hexadecimal, as `Display` does and as a hex dump numbers its bytes.
+impl core::fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Error")
+            .field("kind", &self.kind)
+            .field("offset", &format_args!("{:#x}", self.offset))
+            .finish()
+    }
 }
 
 impl Error {
@@ -62,8 +73,11 @@ impl Error {
     /// - A fault in the structure block's tokens, names or nesting: the token. A block that ends
     ///   before its end token reports where the next token would start.
     /// - A value of the wrong shape: the value. A `reg` pair that wraps the address space, or
-    ///   holds a cell value wider than 64 bits, reports the pair, and a `ranges` entry of a
-    ///   Peripheral Component Interconnect (PCI) host bridge reports the entry.
+    ///   holds a cell value wider than 64 bits, reports the pair; a `reg` of a CPU node that
+    ///   holds no hardware ID or is not a whole number of them reports the value; and a `ranges`
+    ///   entry of a Peripheral Component Interconnect (PCI) host bridge reports the entry. An
+    ///   `interrupt-map` entry reports the entry, and a mask of the wrong width reports the mask.
+    /// - A CPU node with no `reg`: where the node's contents start.
     /// - A bus address with no translation: the ancestor with no `ranges`, or the `ranges` value
     ///   with no window that holds the region.
     /// - A full output slice: the reservation entry, `reg` pair or node that found no room.
@@ -106,7 +120,7 @@ impl core::error::Error for Error {}
 /// The enum is `#[non_exhaustive]`: a later fault gets its own variant without breaking a caller.
 /// So is each variant with fields, so a later field breaks no caller either; match one with
 /// `{ .. }`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ErrorKind {
     /// The first four bytes were not `0xd00dfeed`. Either the pointer is wrong or the
@@ -132,10 +146,13 @@ pub enum ErrorKind {
     Truncated,
     /// A value has the wrong shape for what it holds: an integer property that is neither 4 nor 8
     /// bytes long, a node or property name with no terminating zero byte inside its block, a `reg`
-    /// that does not fit a [`Region`], or a PCI host bridge's `ranges` that does not fit a
-    /// [`PciRange`]. A `reg` does not fit for a cell count above [`MAXIMUM_CELLS`], a nonzero cell
-    /// above the low two (a value wider than 64 bits), or a length that is not a whole number of
-    /// (address, size) pairs. [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not.
+    /// that does not fit a [`Region`] or a CPU node's hardware IDs, or a PCI host bridge's `ranges`
+    /// that does not fit a [`PciRange`]. A `reg` does not fit for a cell count above
+    /// [`MAXIMUM_CELLS`], a nonzero cell above the low two (a value wider than 64 bits), or a
+    /// length that is not a whole number of (address, size) pairs, or of IDs on a CPU node; a CPU
+    /// node's `reg` also does not fit for a zero cell count or an empty value.
+    /// [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not, and [`Node::interrupt_map`]
+    /// how an `interrupt-map` entry does not.
     BadValue,
     /// A token this parser does not recognize. The structure block is malformed.
     #[non_exhaustive]
@@ -185,10 +202,6 @@ pub enum ErrorKind {
     /// and so does [`Node::pci_host_bridge_ranges`] for a bridge that is the root, which has no
     /// parent bus whose address count could read its `ranges`.
     Untranslatable,
-    /// A well-formed reference names no node. Reported at the offset of the value that refers:
-    /// a `/chosen` `stdout-path` whose device path leads nowhere, for
-    /// [`stdout`](DeviceTreeBlob::stdout).
-    NotFound,
     /// A node declares no `#address-cells` or no `#size-cells`, and either the readings of that in
     /// use differ on what its children's addresses or sizes take, or no node on the path declares
     /// the count at all, so its children's `reg` or `ranges` cannot be read with confidence.
@@ -203,6 +216,53 @@ pub enum ErrorKind {
     /// no node on the path declares one, the root's children included. The table on
     /// [`MissingCellCounts`](crate::MissingCellCounts) lists the other readers.
     AmbiguousCellCounts,
+    /// A reference that is well formed names no node: an `interrupt-parent`, an
+    /// `interrupts-extended` entry or an `interrupt-map` entry whose handle is the `phandle` of no
+    /// node, or a `/chosen` `stdout-path` whose device path leads nowhere
+    /// ([`stdout`](DeviceTreeBlob::stdout)). Reported at the offset
+    /// of the value that refers, so the caller sees which property points nowhere.
+    ///
+    /// A reference that is not well formed, such as an `interrupt-parent` value that is not one
+    /// cell, is [`ErrorKind::BadValue`] instead.
+    NotFound,
+}
+
+/// Prints the magic and the token in hexadecimal, as `Display` does; the other fields stay decimal.
+impl core::fmt::Debug for ErrorKind {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            ErrorKind::BadMagic { found } => formatter
+                .debug_struct("BadMagic")
+                .field("found", &format_args!("{found:#x}"))
+                .finish(),
+            ErrorKind::UnsupportedVersion {
+                version,
+                last_compatible_version,
+            } => formatter
+                .debug_struct("UnsupportedVersion")
+                .field("version", version)
+                .field("last_compatible_version", last_compatible_version)
+                .finish(),
+            ErrorKind::Truncated => formatter.write_str("Truncated"),
+            ErrorKind::BadValue => formatter.write_str("BadValue"),
+            ErrorKind::BadToken { token } => formatter
+                .debug_struct("BadToken")
+                .field("token", &format_args!("{token:#x}"))
+                .finish(),
+            ErrorKind::BufferTooSmall => formatter.write_str("BufferTooSmall"),
+            ErrorKind::BadStructure => formatter.write_str("BadStructure"),
+            ErrorKind::TooDeep => formatter.write_str("TooDeep"),
+            ErrorKind::TooLarge { total_size_bytes } => formatter
+                .debug_struct("TooLarge")
+                .field("total_size_bytes", total_size_bytes)
+                .finish(),
+            ErrorKind::RegionOverflow => formatter.write_str("RegionOverflow"),
+            ErrorKind::BadLayout => formatter.write_str("BadLayout"),
+            ErrorKind::Untranslatable => formatter.write_str("Untranslatable"),
+            ErrorKind::AmbiguousCellCounts => formatter.write_str("AmbiguousCellCounts"),
+            ErrorKind::NotFound => formatter.write_str("NotFound"),
+        }
+    }
 }
 
 impl core::fmt::Display for ErrorKind {
@@ -239,10 +299,10 @@ impl core::fmt::Display for ErrorKind {
             ErrorKind::Untranslatable => {
                 formatter.write_str("bus address has no translation to the root")
             }
-            ErrorKind::NotFound => formatter.write_str("reference names no node"),
             ErrorKind::AmbiguousCellCounts => formatter.write_str(
                 "cell counts undeclared: the readings differ, or no node on the path declares them",
             ),
+            ErrorKind::NotFound => formatter.write_str("reference names no device tree node"),
         }
     }
 }
@@ -288,8 +348,8 @@ mod tests {
             ErrorKind::RegionOverflow,
             ErrorKind::BadLayout,
             ErrorKind::Untranslatable,
-            ErrorKind::NotFound,
             ErrorKind::AmbiguousCellCounts,
+            ErrorKind::NotFound,
         ];
         let shown: Vec<String> = all.iter().map(|kind| kind.to_string()).collect();
         for (index, text) in shown.iter().enumerate() {

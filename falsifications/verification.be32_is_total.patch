@@ -10,7 +10,7 @@ Kani picks near `usize::MAX`. The harness's own body is nothing but the call, so
 nothing else in it that could fail first.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index 1446ee2..b227f28 100644
+index cd98720..76bbc8f 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -185,7 +185,7 @@ fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {

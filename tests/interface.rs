@@ -140,3 +140,39 @@ fn a_pci_range_prints_no_decimal() {
         "{printed}"
     );
 }
+
+/// **An error prints its offset, and a bad magic or a bad token its value, in hexadecimal.**
+///
+/// `Display` already prints these in hexadecimal; `Debug` agrees, so a logged error reads the
+/// same either way. Fields that are not addresses or raw words stay decimal.
+#[test]
+fn an_error_prints_its_offset_and_raw_words_in_hexadecimal() {
+    let error = DeviceTreeBlob::from_bytes(&[0xde, 0xad, 0xbe, 0xef, 0, 0, 0, 0]).unwrap_err();
+    assert_eq!(
+        format!("{error:?}"),
+        "Error { kind: BadMagic { found: 0xdeadbeef }, offset: 0x0 }"
+    );
+    assert_eq!(
+        format!("{error:#?}"),
+        "Error {\n    kind: BadMagic {\n        found: 0xdeadbeef,\n    },\n    offset: 0x0,\n}"
+    );
+
+    let mut blob = RISCV.to_vec();
+    blob[24..28].copy_from_slice(&18u32.to_be_bytes());
+    let error = DeviceTreeBlob::from_bytes(&blob).unwrap_err();
+    assert_eq!(
+        format!("{error:?}"),
+        "Error { kind: UnsupportedVersion { version: 17, last_compatible_version: 18 }, offset: 0x18 }"
+    );
+
+    let word = |at: usize| u32::from_be_bytes(RISCV[at..at + 4].try_into().unwrap()) as usize;
+    let last_word = word(8) + word(36) - 4;
+    let mut blob = RISCV.to_vec();
+    blob[last_word..last_word + 4].copy_from_slice(&0x2a_u32.to_be_bytes());
+    let error = DeviceTreeBlob::from_bytes(&blob).unwrap_err();
+    assert_eq!(error.offset(), last_word);
+    assert_eq!(
+        format!("{error:?}"),
+        format!("Error {{ kind: BadToken {{ token: 0x2a }}, offset: {last_word:#x} }}")
+    );
+}

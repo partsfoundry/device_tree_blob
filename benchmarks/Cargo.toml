@@ -1,0 +1,19 @@
+[package]
+name = "device_tree_blob_benchmarks"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Times the lookups of device_tree_blob on the repository's fixtures and a generated large tree"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+device_tree_blob = { path = ".." }
+
+[workspace]
+members = ["."]
+
+# The crate is built as a kernel builds it: one code-generation unit and fat link-time
+# optimization, so a lookup is timed with its callees inlined.
+[profile.release]
+lto = "fat"
+codegen-units = 1

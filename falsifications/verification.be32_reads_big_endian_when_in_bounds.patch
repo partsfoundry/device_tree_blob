@@ -12,7 +12,7 @@ red: `be32_is_total` and `be64_is_total` assert only that the call returns witho
 `align4_rounds_up_to_a_multiple_of_four` never calls `be32` at all.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index 1446ee2..03d28f0 100644
+index cd98720..45d45a4 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -187,7 +187,7 @@ fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {

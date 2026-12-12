@@ -11,7 +11,8 @@
 #![no_main]
 
 use device_tree_blob::{
-    BusRegion, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, ReadOptions, Region,
+    BusRegion, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, MissingCellCounts, ReadOptions,
+    Region,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -60,6 +61,40 @@ fuzz_target!(|data: &[u8]| {
     let _ = dtb.pointer_handle_property(1, b"#interrupt-cells");
     let _ = dtb.find_pointer_handle(0);
     let _ = dtb.find_pointer_handle(u32::MAX);
+
+    // Every node's interrupts, from `interrupts` or `interrupts-extended`. The walk ends after its
+    // last specifier or first refusal, the hint holds before each item, each refusal is `BadValue`
+    // inside the blob, and every accepted specifier is as wide as its interrupt parent declares.
+    for node in dtb.nodes() {
+        let Ok(Some(mut found)) = node.interrupts() else {
+            continue;
+        };
+        let mut refused: Option<Error> = None;
+        loop {
+            let (lower, upper) = found.size_hint();
+            assert!(lower <= 1 && upper.is_none_or(|upper| lower <= upper));
+            let Some(interrupt) = found.next() else {
+                assert_eq!(found.size_hint(), (0, Some(0)));
+                break;
+            };
+            assert!(refused.is_none(), "the walk went on after a refusal");
+            match interrupt {
+                Ok(interrupt) => {
+                    let declared = interrupt
+                        .interrupt_parent()
+                        .property(b"#interrupt-cells")
+                        .and_then(|value| <[u8; 4]>::try_from(value).ok())
+                        .map(u32::from_be_bytes);
+                    assert_eq!(declared, Some(interrupt.specifier().len() as u32));
+                }
+                Err(error) => {
+                    assert_eq!(error.kind(), ErrorKind::BadValue);
+                    assert!(error.offset() < data.len());
+                    refused = Some(error);
+                }
+            }
+        }
+    }
     for compat in [
         &b""[..],
         b"arm,pl031",
@@ -203,6 +238,45 @@ fuzz_target!(|data: &[u8]| {
                     assert!(error.offset() < data.len());
                     refused = Some(error);
                 }
+            }
+        }
+    }
+
+    // Every node read as an interrupt nexus. A refused map is `BadValue` inside the blob; an
+    // accepted one hands out exactly as many entries as its hint says, and a lookup of an entry's
+    // own child pair runs the mask over the same entries and answers.
+    for node in dtb.nodes() {
+        let mut map = match node.interrupt_map() {
+            Ok(Some(map)) => map,
+            Ok(None) => continue,
+            Err(error) => {
+                assert_eq!(error.kind(), ErrorKind::BadValue);
+                assert!(error.offset() < data.len());
+                continue;
+            }
+        };
+        let mut address = [0u32; MAXIMUM_CELLS as usize];
+        let mut specifier = [0u32; MAXIMUM_CELLS as usize];
+        loop {
+            let (lower, upper) = map.size_hint();
+            assert_eq!(Some(lower), upper);
+            let Some(entry) = map.next() else {
+                assert_eq!(lower, 0);
+                break;
+            };
+            assert!(lower >= 1);
+            let found = entry.child_unit_address();
+            address[..found.len()].copy_from_slice(found);
+            let found = entry.child_specifier();
+            specifier[..found.len()].copy_from_slice(found);
+            if let Ok(answer) = node.find_interrupt_map_entry(
+                &address[..entry.child_unit_address().len()],
+                &specifier[..entry.child_specifier().len()],
+            ) {
+                assert!(
+                    answer.is_some(),
+                    "an entry's own child pair matches an entry"
+                );
             }
         }
     }
