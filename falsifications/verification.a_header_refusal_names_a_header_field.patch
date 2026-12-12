@@ -9,10 +9,10 @@ Expected to fail: the assertion that the offset lies inside the header, for any 
 strings block starts past the header and runs past the blob.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index fde1b99..7d9334b 100644
+index 789ef16..a2a051b 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -453,7 +453,7 @@ impl<'a> DeviceTreeBlob<'a> {
+@@ -397,7 +397,7 @@ impl<'a> DeviceTreeBlob<'a> {
          let strings_end = strings_offset
              .checked_add(header_field(bytes, 32)? as usize)
              .filter(|&end| end <= total)

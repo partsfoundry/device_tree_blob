@@ -8,10 +8,10 @@ Expected to fail: `attempt to add with overflow`, at the `let end = at + 8;` lin
 Kani picks near `usize::MAX`.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index fde1b99..ebdce21 100644
+index 46253c0..18f0930 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -183,7 +183,7 @@ fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {
+@@ -189,7 +189,7 @@ fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {
  }
  
  fn be64(bytes: &[u8], at: usize) -> Result<u64, ErrorKind> {

@@ -7,7 +7,7 @@
 //! each lookup takes `impl AsRef<[u8]>` and compares the same bytes; these tests pin that, so a
 //! later change to one form alone turns up here.
 
-use device_tree_blob::{BusRegion, CompatibleNodes, DeviceTreeBlob, Node, Region};
+use device_tree_blob::{BusRegion, CompatibleNodes, DeviceTreeBlob, Error, Node, Region};
 use std::collections::BTreeSet;
 
 const FIXTURES: [&[u8]; 3] = [
@@ -291,6 +291,37 @@ fn every_form_of_a_path_answers_alike() {
             serial.property(b"compatible"),
             serial.property(String::from(property)),
             serial.property(property.as_bytes().to_vec()),
+        ],
+    );
+}
+
+#[allow(clippy::unnecessary_to_owned)]
+#[test]
+fn every_form_of_an_alias_answers_alike() {
+    let tree = DeviceTreeBlob::from_bytes(FIXTURES[0]).unwrap();
+    let alias = "serial0";
+
+    answers(
+        "alias_path",
+        tree.alias_path(alias).unwrap(),
+        [
+            tree.alias_path(alias.as_bytes()).unwrap(),
+            tree.alias_path(b"serial0").unwrap(),
+            tree.alias_path(String::from(alias)).unwrap(),
+            tree.alias_path(alias.as_bytes().to_vec()).unwrap(),
+        ],
+    );
+    fn name<'a>(found: Result<Option<Node<'a>>, Error>) -> Option<&'a [u8]> {
+        found.unwrap().map(|node| node.name())
+    }
+    answers(
+        "find_device_path",
+        name(tree.find_device_path(alias)),
+        [
+            name(tree.find_device_path(alias.as_bytes())),
+            name(tree.find_device_path(b"serial0")),
+            name(tree.find_device_path(String::from(alias))),
+            name(tree.find_device_path(alias.as_bytes().to_vec())),
         ],
     );
 }

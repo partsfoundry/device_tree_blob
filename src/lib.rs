@@ -8,7 +8,8 @@
 //! the host against trees dumped from QEMU's `virt` machines and against hand-built hostile blobs.
 //!
 //! The format is the flattened one that chapter 5 of the Devicetree Specification (release 0.4)
-//! defines, and the one libfdt reads.
+//! defines, and the one libfdt reads. The crate never writes one: writing, editing, overlays and an
+//! owned tree are out of scope. `dtoolkit` edits a blob and applies overlays; `vm-fdt` writes one.
 //!
 //! # Examples
 //!
@@ -121,10 +122,12 @@ impl Region {
     }
 }
 
+mod aliases;
 mod ancestry;
 mod bus_address;
 mod cell_counts;
 mod error;
+mod pointer;
 mod read_options;
 
 use bus_address::FromPair;
@@ -134,6 +137,7 @@ use cell_counts::OpenCounts;
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
 pub use read_options::ReadOptions;
+use read_options::check_total_size;
 
 // Structure-block tokens.
 const FDT_BEGIN_NODE: u32 = 0x1;
@@ -149,13 +153,15 @@ const VERSION: u32 = 17;
 /// One memory reservation entry: a 64-bit address and a 64-bit size.
 const RESERVATION_ENTRY_BYTES: usize = 16;
 
-/// The largest `totalsize` [`DeviceTreeBlob::from_pointer`] will believe, 2 MiB.
+/// The default ceiling on a pointer read's `totalsize`, 2 MiB, and the initial value of
+/// [`ReadOptions::maximum_total_size_bytes`].
 ///
-/// `from_pointer` trusts the header's length before anything is validated, and the magic says only
+/// A pointer read trusts the header's length before anything is validated, and the magic says only
 /// that the pointer is at a blob. Without this ceiling a `totalsize` of `0xffff_ffff` becomes a
 /// 4 GiB slice read past the end of RAM, a fault on the boot path before any handler can say why.
 /// The specification states no maximum, so 2 MiB is this crate's own choice; QEMU's `virt` blobs are
-/// under 64 KiB.
+/// under 64 KiB. A caller that knows its tree is larger raises the cap with
+/// [`DeviceTreeBlob::from_pointer_with_options`].
 #[doc(alias = "MAX_FDT_SIZE")]
 #[doc(alias = "totalsize")]
 pub const MAXIMUM_TOTAL_SIZE_BYTES: usize = 2 * 1024 * 1024;
@@ -195,8 +201,12 @@ fn header_field(bytes: &[u8], at: usize) -> Result<u32, Error> {
 
 /// A parsed, borrowed device tree blob.
 ///
-/// Each lookup walks the structure block from its first token, so a lookup costs one pass over the
-/// tree and holds nothing between calls. Every walk refuses the same faults when it reaches them:
+/// Each lookup on the tree walks the structure block from its first token, so a lookup costs one
+/// pass over the tree and holds nothing between calls. `Node::property`, `Node::properties` and
+/// `Node::children` walk from that node's first property instead, so reading several properties of
+/// one node does not search from the root again. `Node::register_regions` and
+/// `Node::translate_to_root` still walk from the root, to read the cell counts and `ranges` above
+/// the node. Every walk refuses the same faults when it reaches them:
 /// a tree whose nesting does not balance ([`ErrorKind::BadStructure`]), one nested deeper than
 /// [`MAXIMUM_DEPTH`] ([`ErrorKind::TooDeep`]), and a structure block that ends before its end token
 /// ([`ErrorKind::Truncated`]). A lookup that finds its answer first returns it without walking on.
@@ -242,78 +252,12 @@ impl core::fmt::Debug for DeviceTreeBlob<'_> {
 }
 
 impl<'a> DeviceTreeBlob<'a> {
-    /// Parse the blob at `pointer`, whose length the blob's own header gives.
-    ///
-    /// Reads the first 8 bytes alone, the magic and `totalsize`, and builds a slice over the
-    /// whole blob only once the magic matches and the size is at most
-    /// [`MAXIMUM_TOTAL_SIZE_BYTES`]. Every read is byte-wise, so `pointer` needs no alignment.
-    ///
-    /// # Safety
-    ///
-    /// `pointer` must point at a device tree blob, and for the whole of `'a`:
-    ///
-    /// - the blob's first 8 bytes, and then the `totalsize` bytes its header declares (at most
-    ///   [`MAXIMUM_TOTAL_SIZE_BYTES`]), must be readable memory, one allocation or mapping from
-    ///   `pointer` on;
-    /// - nothing may write to those bytes, neither this program nor a device nor other firmware,
-    ///   since the tree hands out `&'a [u8]` borrows of them.
-    ///
-    /// The 8 bytes are read before anything is validated, which is the one leap of faith: a wrong
-    /// pointer almost certainly fails the magic check that follows, but an unreadable one faults.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`from_bytes`](Self::from_bytes), and [`ErrorKind::TooLarge`] when the header's
-    /// `totalsize` is above [`MAXIMUM_TOTAL_SIZE_BYTES`].
-    ///
-    /// # Examples
-    ///
-    /// A blob in this program's own memory stands in for the one firmware hands over:
-    ///
-    /// ```
-    /// use device_tree_blob::DeviceTreeBlob;
-    ///
-    /// let blob: &'static [u8] = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// // SAFETY: `blob` is a whole device tree blob, readable and never written for the whole program.
-    /// let tree = unsafe { DeviceTreeBlob::from_pointer(blob.as_ptr()) }?;
-    /// assert_eq!(tree.total_size_bytes(), blob.len());
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    #[doc(alias = "from_ptr")]
-    pub unsafe fn from_pointer(pointer: *const u8) -> Result<Self, Error> {
-        // Read just enough to learn how long the thing claims to be.
-        // SAFETY: the caller's contract is that `pointer` points at a blob valid for `'a`. This reads only the magic and the size, the deliberate leap of faith the magic check on the next line exists to catch.
-        let header = unsafe { core::slice::from_raw_parts(pointer, 8) };
-        let magic = header_field(header, 0)?;
-        if magic != MAGIC {
-            return Err(Error::new(ErrorKind::BadMagic { found: magic }, 0));
-        }
-        let total = header_field(header, 4)? as usize;
-        if total > MAXIMUM_TOTAL_SIZE_BYTES {
-            return Err(Error::new(
-                ErrorKind::TooLarge {
-                    total_size_bytes: total,
-                },
-                4,
-            ));
-        }
-
-        // SAFETY: the magic checked out, so `pointer` really is a blob, and `total` is the length it
-        // declares for itself, now bounded by `MAXIMUM_TOTAL_SIZE_BYTES`; the caller's contract covers the
-        // whole of it for `'a`.
-        let bytes = unsafe { core::slice::from_raw_parts(pointer, total) };
-        Self::from_bytes(bytes)
-    }
-
-    /// Parse a blob already in hand as a safe slice. [`from_pointer`](Self::from_pointer) builds
-    /// one once it has trusted the header, and calls this.
+    /// Parse a blob already in hand as a safe slice. The pointer reads build one once they have
+    /// trusted the header, and call [`from_bytes_with_options`](Self::from_bytes_with_options).
     ///
     /// A `bytes` longer than the header's `totalsize` is accepted and trimmed to it, so a blob
-    /// read into a larger buffer parses as itself. [`MAXIMUM_TOTAL_SIZE_BYTES`] bounds
-    /// [`from_pointer`](Self::from_pointer) only: a slice in hand is already as long as it is.
+    /// read into a larger buffer parses as itself. The pointer reads' cap bounds them only: a
+    /// slice in hand is already as long as it is.
     ///
     /// It checks the header at least as strictly as libfdt's `fdt_check_header`, though it does not
     /// read `boot_cpuid_phys`, then walks the memory reservation block and the whole structure
@@ -712,7 +656,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         )?;
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     // A node's properties precede its children, so by the time a memory node
                     // closes the root's counts are known.
                     counts.property(depth, name, value);
@@ -806,7 +750,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(0);
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     counts.property(depth, name, value);
                     if target_at == Some(depth) && name.is(b"reg") {
                         // A node's own `reg` uses its parent's cells, one level up.
@@ -1321,7 +1265,7 @@ impl<'a> DeviceTreeBlob<'a> {
                         return Ok(found);
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     counts.property(depth, name, value);
                     if depth == 3 && in_reserved_memory && name.is(b"reg") {
                         // `/reserved-memory`'s own counts, or the defaults where the root agrees.
@@ -1394,7 +1338,7 @@ impl<'a> DeviceTreeBlob<'a> {
                 // A property at depth 2 always follows a depth-2 BEGIN_NODE, which sets
                 // `in_chosen` afresh, so closing a node needs no step of its own.
                 Token::EndNode => {}
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     if depth == 2 && in_chosen {
                         if name.is(b"linux,initrd-start") {
                             start = Some(integer(value, self.offset_of(value))?);
@@ -1653,9 +1597,13 @@ impl<'a> DeviceTreeBlob<'a> {
     }
 }
 
+mod cpus;
+
+pub use cpus::{Cpu, Cpus, EnableMethods, HardwareIds};
+
 mod node;
 
-pub use node::{Children, CompatibleNodes, Node, Nodes, Properties, Property};
+pub use node::{Cells, Children, CompatibleNodes, Node, Nodes, Properties, Property, StringList};
 
 mod pci;
 
@@ -1681,6 +1629,8 @@ enum Token<'a> {
     Property {
         name: PropertyName<'a>,
         value: &'a [u8],
+        /// Where the value starts in the blob, so a typed read can name its offset on refusal.
+        value_at: usize,
     },
 }
 
@@ -1772,7 +1722,14 @@ impl<'a> Tokens<'a> {
                     // `property_header` checked the value lies inside the structure block.
                     let value = &self.tree.structure
                         [header.value_at..header.value_at + header.length_bytes];
-                    return Ok(Some((self.depth, Token::Property { name, value })));
+                    return Ok(Some((
+                        self.depth,
+                        Token::Property {
+                            name,
+                            value,
+                            value_at: header.value_at,
+                        },
+                    )));
                 }
                 FDT_NOP => {}
                 FDT_END if self.depth == 0 => return Ok(None),
@@ -1945,11 +1902,10 @@ mod tests {
 /// The device tree is untrusted boot input. The leaves are proved for every input: the big-endian
 /// readers every field goes through, the padding helper, `cells` and `decode_regions`. `align4` is
 /// proved for every `usize`, and overflows only within 3 of `usize::MAX`, where no caller reaches:
-/// every length it is given comes from a blob, which is at most `MAXIMUM_TOTAL_SIZE_BYTES` through
-/// `from_pointer` and at most `u32::MAX` bytes of header-declared length otherwise. Above the leaves,
-/// the header checks of `from_bytes` and one step of the token walk are proved total over blobs of
-/// a bounded size, which is as far as bounded model checking reaches; the model checker runs out
-/// of memory on the whole walk even over 8 bytes of structure. The fuzz target
-/// `device_tree_blob_walk` covers the whole walk from the other side.
+/// every length it is given comes from a blob, whose header-declared length is at most `u32::MAX`
+/// bytes. Above the leaves, the header checks of `from_bytes` and one step of the token walk are
+/// proved total over blobs of a bounded size, which is as far as bounded model checking reaches;
+/// the model checker runs out of memory on the whole walk even over 8 bytes of structure. The
+/// fuzz target `device_tree_blob_walk` covers the whole walk from the other side.
 #[cfg(kani)]
 mod verification;
