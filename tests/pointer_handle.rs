@@ -95,7 +95,7 @@ fn a_pointer_handle_names_the_node_that_carries_it() {
         (4, "/soc/test@100000"),
     ] {
         let node = tree
-            .node_by_pointer_handle(handle)
+            .find_pointer_handle(handle)
             .unwrap_or_else(|| panic!("handle {handle}"));
         assert_eq!(node.name(), tree.find_node(path).unwrap().name(), "{path}");
         assert_eq!(node.property("phandle"), Some(&handle.to_be_bytes()[..]));
@@ -107,7 +107,7 @@ fn a_pointer_handle_names_the_node_that_carries_it() {
             continue;
         };
         let handle = u32::from_be_bytes(value.try_into().expect("one cell"));
-        let found = tree.node_by_pointer_handle(handle).expect("its own handle");
+        let found = tree.find_pointer_handle(handle).expect("its own handle");
         assert_eq!(found.name(), node.name());
     }
 }
@@ -118,7 +118,7 @@ fn a_pointer_handle_names_the_node_that_carries_it() {
 fn an_absent_or_invalid_pointer_handle_names_no_node() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     for handle in [0xdead_beef, 0, u32::MAX] {
-        assert!(tree.node_by_pointer_handle(handle).is_none(), "{handle:#x}");
+        assert!(tree.find_pointer_handle(handle).is_none(), "{handle:#x}");
         assert_eq!(
             tree.pointer_handle_property(handle, "#interrupt-cells"),
             Ok(None),
@@ -149,7 +149,7 @@ fn a_legacy_handle_names_its_node_and_an_invalid_one_names_nothing() {
     let blob = b.finish();
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
-    let legacy = tree.node_by_pointer_handle(5).expect("the legacy handle");
+    let legacy = tree.find_pointer_handle(5).expect("the legacy handle");
     assert_eq!(legacy.name(), b"legacy");
     assert_eq!(
         legacy.property("clock-frequency"),
@@ -161,11 +161,75 @@ fn a_legacy_handle_names_its_node_and_an_invalid_one_names_nothing() {
         "the property read is the node lookup then one property"
     );
 
-    assert!(tree.node_by_pointer_handle(0).is_none());
-    assert!(tree.node_by_pointer_handle(u32::MAX).is_none());
+    assert!(tree.find_pointer_handle(0).is_none());
+    assert!(tree.find_pointer_handle(u32::MAX).is_none());
     assert_eq!(tree.pointer_handle_property(0, "clock-frequency"), Ok(None));
     assert_eq!(
         tree.pointer_handle_property(u32::MAX, "clock-frequency"),
         Ok(None)
+    );
+}
+
+/// **The legacy `linux,phandle` counts only when the node has no `phandle` of one cell.** A node
+/// that carries both with different values is found by the `phandle`, as libfdt's
+/// `fdt_get_phandle` and OpenBSD's `fdt_find_phandle` read it. A `phandle` that is not one cell
+/// does not hide the legacy property.
+#[test]
+fn a_legacy_handle_is_read_only_when_the_phandle_is_missing() {
+    let mut b = Blob::default();
+    b.begin("")
+        .begin("both")
+        .cell(b"phandle", 1)
+        .cell(b"linux,phandle", 2)
+        .cell(b"x", 12);
+    b.end()
+        .begin("short")
+        .prop(b"phandle", &[0, 0, 7])
+        .cell(b"linux,phandle", 8)
+        .cell(b"x", 13);
+    b.end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    assert!(tree.find_pointer_handle(2).is_none());
+    assert_eq!(
+        tree.find_pointer_handle(1).expect("by phandle").name(),
+        b"both"
+    );
+    assert_eq!(tree.pointer_handle_property(2, "x"), Ok(None));
+    assert_eq!(
+        tree.find_pointer_handle(8)
+            .expect("phandle is not one cell")
+            .name(),
+        b"short"
+    );
+    assert!(tree.find_pointer_handle(7).is_none());
+}
+
+/// **A root that carries a handle is found, and the outer of two nodes with one handle wins.**
+/// libfdt searches in pre-order from the root, so a parent comes before its child.
+#[test]
+fn the_root_is_found_and_the_first_in_pre_order_wins() {
+    let mut b = Blob::default();
+    b.begin("").cell(b"phandle", 7).cell(b"x", 70);
+    b.begin("outer").cell(b"phandle", 9).cell(b"x", 90);
+    b.begin("inner").cell(b"phandle", 9).cell(b"x", 91);
+    b.end().end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let root = tree.find_pointer_handle(7).expect("the root's handle");
+    assert_eq!(root.name(), b"");
+    assert_eq!(
+        tree.pointer_handle_property(7, "x"),
+        Ok(Some(&70_u32.to_be_bytes()[..]))
+    );
+    assert_eq!(
+        tree.find_pointer_handle(9).expect("duplicate").name(),
+        b"outer"
+    );
+    assert_eq!(
+        tree.pointer_handle_property(9, "x"),
+        Ok(Some(&90_u32.to_be_bytes()[..]))
     );
 }

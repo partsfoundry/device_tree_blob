@@ -262,12 +262,29 @@ impl core::fmt::Debug for PciBusAddressHighCell {
 /// is no public constructor.
 #[doc(alias = "of_pci_range")]
 #[doc(alias = "ofw_pci_range")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PciRange {
     pci_bus_address_high_cell: PciBusAddressHighCell,
     pci_bus_address: u64,
     parent_bus_address: BusAddress,
     size_bytes: u64,
+}
+
+/// Prints the PCI address and the length in hexadecimal, beside the parent bus address, which
+/// already prints that way.
+impl core::fmt::Debug for PciRange {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("PciRange")
+            .field("pci_bus_address_high_cell", &self.pci_bus_address_high_cell)
+            .field(
+                "pci_bus_address",
+                &format_args!("{:#x}", self.pci_bus_address),
+            )
+            .field("parent_bus_address", &self.parent_bus_address)
+            .field("size_bytes", &format_args!("{:#x}", self.size_bytes))
+            .finish()
+    }
 }
 
 impl PciRange {

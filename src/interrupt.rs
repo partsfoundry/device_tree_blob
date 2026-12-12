@@ -217,7 +217,7 @@ impl<'a> Iterator for InterruptMap<'a> {
             };
         let Some(parent) = self
             .tree
-            .node_by_pointer_handle(prefix.parent_pointer_handle)
+            .find_pointer_handle(prefix.parent_pointer_handle)
         else {
             self.rest = &[];
             return Some(Err(refused));

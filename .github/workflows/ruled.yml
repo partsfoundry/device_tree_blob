@@ -10,4 +10,4 @@ jobs:
     permissions:
       pull-requests: write
       actions: write
-    uses: partsfoundry/crate-workflows/.github/workflows/ruled.yml@f205f03b5bc2901e65d26142f9e1cdfef54ff87f
+    uses: partsfoundry/crate-workflows/.github/workflows/ruled.yml@7409e7a8078b61ba431ea9aa7e59d3df2bd272c3

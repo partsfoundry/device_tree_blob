@@ -52,10 +52,21 @@
 /// [`size_bytes`](Self::size_bytes), so a later check on a decoded value, or a later field (the
 /// node a region came from, say), breaks no caller. Build one with [`Region::new`] or
 /// [`Region::default`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Region {
     start: u64,
     size_bytes: u64,
+}
+
+/// Prints the start and the length in hexadecimal, as the tree and the datasheet write them.
+impl core::fmt::Debug for Region {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Region")
+            .field("start", &format_args!("{:#x}", self.start))
+            .field("size_bytes", &format_args!("{:#x}", self.size_bytes))
+            .finish()
+    }
 }
 
 impl Region {
@@ -1104,10 +1115,10 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// How a property that refers to another node is followed, such as `interrupt-parent` to the
     /// controller's `#interrupt-cells`. This call is
-    /// [`node_by_pointer_handle`](Self::node_by_pointer_handle) then [`Node::property`], so a
+    /// [`find_pointer_handle`](Self::find_pointer_handle) then [`Node::property`], so a
     /// caller that wants more than one property of the provider asks for the node once and reads
     /// them all from it. Handle 0 and `0xffff_ffff` name no node, as for
-    /// [`node_by_pointer_handle`](Self::node_by_pointer_handle).
+    /// [`find_pointer_handle`](Self::find_pointer_handle).
     ///
     /// # Errors
     ///
@@ -1151,7 +1162,7 @@ impl<'a> DeviceTreeBlob<'a> {
         name: &[u8],
     ) -> Result<Option<&'a [u8]>, Error> {
         Ok(self
-            .node_by_pointer_handle(pointer_handle)
+            .find_pointer_handle(pointer_handle)
             .and_then(|node| node.property(name)))
     }
 
