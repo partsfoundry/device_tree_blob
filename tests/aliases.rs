@@ -55,7 +55,7 @@ fn every_alias_of_the_visionfive_names_its_node() {
 }
 
 /// **The board's `/chosen` names its console by alias, so the console is found by cutting the
-/// options off at the colon and reading the rest as a device path, as section 3.5 reads the
+/// options off at the colon and reading the rest as a device path, as section 3.6 reads the
 /// value.**
 #[test]
 fn the_chosen_console_is_found_through_its_alias() {
