@@ -340,7 +340,9 @@ impl<'a> Property<'a> {
     /// The value as one string terminated by a null (NUL) byte, without that byte.
     ///
     /// A `<string>` property is one string followed by its NUL byte; anything else is
-    /// [`ErrorKind::BadValue`] at the value's offset.
+    /// [`ErrorKind::BadValue`] at the value's offset. That includes a value holding a NUL byte
+    /// before its last, such as a `compatible` list of two entries: read one with
+    /// [`as_str_list`](Self::as_str_list).
     ///
     /// # Examples
     ///
@@ -365,6 +367,10 @@ impl<'a> Property<'a> {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
         };
         let text = &self.value[..self.value.len() - 1];
+        // A NUL before the last byte ends the string early: the value is a list, not one string.
+        if text.contains(&0) {
+            return Err(Error::new(ErrorKind::BadValue, self.value_at));
+        }
         core::str::from_utf8(text).map_err(|_| Error::new(ErrorKind::BadValue, self.value_at))
     }
 

@@ -338,3 +338,22 @@ fn as_cells_refuses_a_value_that_is_not_a_whole_number_of_cells() {
         .expect("the property");
     assert_eq!(property.as_cells().unwrap_err().kind(), ErrorKind::BadValue);
 }
+
+#[test]
+fn as_str_refuses_a_list_of_two_strings() {
+    let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
+    let plic = tree.find_node(b"/soc/plic").expect("QEMU's plic");
+    let compatible = plic
+        .properties()
+        .find(|property| property.name() == b"compatible")
+        .expect("the plic says what it is");
+    assert_eq!(compatible.value(), b"sifive,plic-1.0.0\0riscv,plic0\0");
+    let error = compatible.as_str().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::BadValue);
+    assert_eq!(error.offset(), offset_of(RISCV, compatible.value()));
+}
+
+/// Where `value`, a slice of `blob`, starts in it.
+fn offset_of(blob: &[u8], value: &[u8]) -> usize {
+    value.as_ptr() as usize - blob.as_ptr() as usize
+}
