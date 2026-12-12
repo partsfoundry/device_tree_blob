@@ -629,3 +629,34 @@ fn interrupt_specifiers_stay_inside_their_value() {
         }
     }
 }
+
+/// Falsification: replayable
+/// `falsifications/verification.device_path_accepts_exactly_one_absolute_path.patch`
+/// **A device path is one absolute string and nothing else.** For any value of up to six bytes
+/// and any offset, `device_path` accepts exactly when the value is nonempty, ends in a zero byte,
+/// starts with `/` and holds no zero byte before its last; an accepted value comes back without
+/// its terminator, and a refusal is `BadValue` at the value's offset.
+#[kani::proof]
+#[kani::unwind(8)]
+fn device_path_accepts_exactly_one_absolute_path() {
+    let bytes: [u8; 6] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let valid = !value.is_empty()
+        && value[length - 1] == 0
+        && value[0] == b'/'
+        && !value[..length - 1].contains(&0);
+
+    match aliases::device_path(value, value_at) {
+        Ok(path) => {
+            assert!(valid);
+            assert_eq!(path, &value[..length - 1]);
+        }
+        Err(error) => {
+            assert!(!valid);
+            assert_eq!(error, Error::new(ErrorKind::BadValue, value_at));
+        }
+    }
+}
