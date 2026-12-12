@@ -270,12 +270,14 @@ mod tests {
         structure.extend_from_slice(&2u32.to_be_bytes());
     }
 
-    /// A tree five levels deep, with a `FDT_NOP` before a begin token, so a begin token's start is
-    /// not always just after the previous token's end:
+    /// A tree five levels deep, with an `FDT_NOP` before the root's begin token, before `a`'s and
+    /// before `b`'s, so a begin token's start is not always just after the previous token's end:
     /// `/a/b/c/d`, `/a/e`, `/f`.
     fn deep_tree() -> Vec<u8> {
         let mut structure = Vec::new();
+        structure.extend_from_slice(&4u32.to_be_bytes());
         begin(&mut structure, b"");
+        structure.extend_from_slice(&4u32.to_be_bytes());
         begin(&mut structure, b"a");
         structure.extend_from_slice(&4u32.to_be_bytes());
         begin(&mut structure, b"b");
