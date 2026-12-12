@@ -5,6 +5,15 @@ sentence beside it.
 
 ## Unreleased
 
+- `DeviceTreeBlob::cpus` walks `/cpus` and yields each CPU node, the child that says
+  `device_type = "cpu"` as the specification requires. `Cpu::hardware_ids` reads its
+  `reg` as one or more hardware identifiers (IDs) under `/cpus`'s `#address-cells`.
+  `Cpu::status` and `Cpu::enable_method` read how the firmware marks and starts a core.
+  `Cpu::timebase_frequency_hertz` and `Cpu::clock_frequency_hertz` read the node's own value, or
+  `/cpus`'s where the node declares none.
+  `tests/cpus.rs` pins the four-core QEMU aarch64 fixture, the QEMU riscv64 fixture and the
+  `VisionFive` 2 board fixture, the disabled core among them, and hand-built trees for the frequency
+  fallback and the cell-count modes.
 - `alias_path` reads the path an alias in `/aliases` names. `find_device_path` finds the node a
   device path names: a path from the root, or an alias optionally followed by `/` and nodes below
   it, as section 3.3 of the Devicetree Specification tells a client program to read one. An alias
