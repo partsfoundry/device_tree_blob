@@ -84,6 +84,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
+| A node's interrupts, each with the interrupt parent it belongs to | `Node::interrupts` |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with `DeviceTreeBlob::from_pointer` or
 `from_pointer_with_options`, the crate's `unsafe` functions, when firmware hands over only an
@@ -136,6 +137,20 @@ A few behaviors a stranger may not expect:
   A root that declares only an `#address-cells` of 2 reads the same in every mode.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
+- `Node::interrupts` reads `interrupts-extended` in preference to `interrupts`, as the
+  specification's section 2.4.1 says. Each entry of `interrupts-extended` pairs an interrupt
+  parent's `phandle` with a specifier whose width that parent's `#interrupt-cells` gives, so two
+  entries of one value can differ.
+- A plain `interrupts` belongs to the node its own `interrupt-parent` names. Without one, the
+  search goes up from the devicetree parent to the first node with `#interrupt-cells`, as section
+  2.4.1 says.
+- The call refuses an `interrupt-parent` that names a node without `#interrupt-cells`, where
+  Linux and FreeBSD search on from the named node. It also refuses a value that is not a whole
+  number of specifiers and a missing or out-of-range `#interrupt-cells`, each `ErrorKind::BadValue`.
+  A handle that names no node is `ErrorKind::NotFound`, at the same place.
+- `Interrupt::interrupt_parent` may be a nexus, such as a PCI host bridge, rather than a
+  controller. A nexus's `interrupt-map` translates the specifier further, and this call does not
+  read it.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the
   processor's physical one: the memory lookups, `initial_ramdisk` and `Node::translate_to_root`
   make one. A register lookup makes a `BusRegion`, whose start is a `BusAddress` on the bus the
@@ -232,10 +247,14 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
   the cell.
 - A PCI host bridge's `ranges` is accepted exactly when both cell counts lie in 1 to 4 and the
   value is a whole, nonempty number of entries, for any value of up to 48 bytes.
+- An interrupt specifier of one to four cells is accepted exactly when the value holds that many
+  cells, takes exactly its cells' bytes, and decodes each big-endian; a value that ends first is
+  `BadValue`.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
-turns the harness red. The walkers are not proved. The hostile tests in `tests/hostile.rs` pin the
-behavior of each lookup on hand-built blobs, and a fuzz target covers the walkers.
+turns the harness red. The walkers are not proved. The hostile tests in `tests/hostile.rs` and
+`tests/interrupts.rs` pin the behavior of each lookup on hand-built blobs, and a fuzz target covers
+the walkers.
 
 ## Building and testing
 
@@ -258,18 +277,18 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fourteen harnesses take
+Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fifteen harnesses take
 about 16 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
 Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 seconds and
 `a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
-takes about 90 seconds, and each of the other eleven takes under 15.
+takes about 90 seconds, and each of the other twelve takes under 15.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
 lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
 purpose, and a harness that finishes still ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
-is the last line, `Complete - 14 successfully verified harnesses, 0 failures, 14 total.`
+is the last line, `Complete - 15 successfully verified harnesses, 0 failures, 15 total.`
 To run one harness, give its full path:
 
 ```sh
@@ -366,6 +385,9 @@ To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` 
   other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
   root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
   that it needs.
+- `Node::interrupts` refuses an empty `interrupts` value when the node has no interrupt parent
+  with a usable `#interrupt-cells`, though the value names no interrupt, because it resolves the
+  parent before it reads the value's length.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
