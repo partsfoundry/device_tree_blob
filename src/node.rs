@@ -1,12 +1,12 @@
-//! The node handle, the lookups that hand one out, and the walks over nodes, children and
-//! properties.
+//! The node handle and the walks over nodes, children and properties.
 
-use crate::{DeviceTreeBlob, Token, Tokens, lists_entry, names_node};
+use crate::{DeviceTreeBlob, Token, Tokens, lists_entry};
 
 /// One node of the tree: a handle to where it lies in the blob, which reads nothing until asked.
 ///
 /// [`DeviceTreeBlob::root`], [`DeviceTreeBlob::nodes`], [`DeviceTreeBlob::find_node`],
-/// [`DeviceTreeBlob::find_compatible`] and [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
+/// [`DeviceTreeBlob::find_compatible`], [`DeviceTreeBlob::find_pointer_handle`] and
+/// [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
 /// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so no walk from it meets a
 /// malformed token. A method that returns a `Result` fails only on the shape of a value it reads or
 /// on a full output slice.
@@ -21,6 +21,51 @@ pub struct Node<'a> {
 }
 
 impl<'a> DeviceTreeBlob<'a> {
+    /// The node whose pointer handle (`phandle`, the Devicetree Specification's numeric name for a
+    /// node, which other nodes use to refer to it) is `pointer_handle`; `None` when no node
+    /// carries it.
+    ///
+    /// A driver that follows `clocks = <&crg 15>` wants the provider node, not one property of it.
+    /// This returns the node in hand, so the caller reads every property and child from it in
+    /// place. [`pointer_handle_property`](Self::pointer_handle_property) is this lookup followed by
+    /// [`Node::property`](Node::property), for a caller that wants one property.
+    ///
+    /// The first node in the order of [`nodes`](Self::nodes) that carries the handle is the
+    /// answer, the root included. A node's handle is its `phandle`; the legacy `linux,phandle`, which
+    /// old dtc wrote, counts only when the node has no `phandle` of exactly one cell, as libfdt's
+    /// `fdt_get_phandle` reads it. Handle 0 and `0xffff_ffff` name no node, as libfdt's
+    /// `fdt_node_offset_by_phandle` treats them as invalid. The Devicetree Specification does not
+    /// state that rule.
+    ///
+    /// # Examples
+    ///
+    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let plic = tree.find_pointer_handle(3).expect("the PLIC's handle");
+    /// assert_eq!(plic.name(), b"plic@c000000");
+    /// assert_eq!(plic.property("riscv,ndev"), Some(&0x5f_u32.to_be_bytes()[..]));
+    /// assert!(tree.find_pointer_handle(0).is_none());
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "phandle")]
+    #[doc(alias = "fdt_node_offset_by_phandle")]
+    #[doc(alias = "of_find_node_by_phandle")]
+    pub fn find_pointer_handle(&self, pointer_handle: u32) -> Option<Node<'a>> {
+        if pointer_handle == 0 || pointer_handle == u32::MAX {
+            return None;
+        }
+        self.nodes()
+            .find(|node| node.carries_pointer_handle(pointer_handle))
+    }
+
     /// The first node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists
     /// the entry `compatible`; `None` when no node does.
     ///
@@ -81,79 +126,6 @@ impl<'a> DeviceTreeBlob<'a> {
             nodes: self.nodes(),
             compatible: compatible.as_ref(),
         }
-    }
-
-    /// The node at `path`, such as `"/soc/serial@10000000"`; `None` when no node is there.
-    ///
-    /// A path starts with `/`, which alone names the root, and names one node per component below
-    /// it. Each component names a child as the lookups by name do: its whole name, or, when the
-    /// component carries no unit address, its name before one, so `"/soc/serial"` finds
-    /// `/soc/serial@10000000`. The first child that matches is taken. A path that does not start
-    /// with `/`, or has an empty component (`"//soc"`, `"/soc/"`), names no node. Aliases are
-    /// not resolved.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use device_tree_blob::DeviceTreeBlob;
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node("/soc/serial@10000000").expect("QEMU's UART");
-    /// assert_eq!(serial.property("compatible"), Some(&b"ns16550a\0"[..]));
-    /// assert_eq!(tree.find_node("/soc/serial").map(|node| node.name()), Some(serial.name()));
-    /// assert!(tree.find_node("/").is_some());
-    /// assert!(tree.find_node("soc").is_none());
-    /// // An alias (no leading `/`) resolves through /aliases and then descends.
-    /// assert_eq!(tree.find_node("serial0").map(|node| node.name()), Some(serial.name()));
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    pub fn find_node(&self, path: impl AsRef<[u8]>) -> Option<Node<'a>> {
-        self.find_node_bytes(path.as_ref())
-    }
-
-    /// The body of [`find_node`](Self::find_node), with `path` as bytes.
-    ///
-    /// An alias is resolved through [`alias_path`](Self::alias_path) and the path it hands back is
-    /// absolute, so the two lookups take the other's branch and can never call each other in a
-    /// loop.
-    fn find_node_bytes(&self, path: &[u8]) -> Option<Node<'a>> {
-        let Some(below_root) = path.strip_prefix(b"/") else {
-            // No leading `/`, so the first component is an alias name, and whatever follows it
-            // names nodes below the one the alias names.
-            let (alias, rest) = Self::split_first_component(path);
-            let node = self.find_node_bytes(self.alias_path(alias).ok()??)?;
-            return match rest {
-                None => Some(node),
-                Some(rest) => Self::descend(node, rest),
-            };
-        };
-        if below_root.is_empty() {
-            return Some(self.root());
-        }
-        Self::descend(self.root(), below_root)
-    }
-
-    /// Split `path` at the first `/`, returning the first component and the rest (without the leading `/`).
-    /// Returns `None` for the rest if there is no `/`.
-    fn split_first_component(path: &[u8]) -> (&[u8], Option<&[u8]>) {
-        match path.iter().position(|&b| b == b'/') {
-            Some(pos) => (&path[..pos], Some(&path[pos + 1..])),
-            None => (path, None),
-        }
-    }
-
-    /// Descend from `node` through each `/`-separated component of `path`.
-    fn descend<'b>(mut node: Node<'a>, path: &'b [u8]) -> Option<Node<'a>> {
-        for component in path.split(|&b| b == b'/') {
-            node = node
-                .children()
-                .find(|child| names_node(component, child.name))?;
-        }
-        Some(node)
     }
 }
 
@@ -288,6 +260,20 @@ impl<'a> Node<'a> {
             token_at: self.contents_at,
             depth: self.depth,
         }
+    }
+
+    /// Whether the node's pointer handle is `pointer_handle`. The handle is the `phandle` cell;
+    /// the legacy `linux,phandle` is read only when `phandle` is absent or not exactly one cell,
+    /// as libfdt's `fdt_get_phandle` and OpenBSD's `fdt_find_phandle` do.
+    fn carries_pointer_handle(&self, pointer_handle: u32) -> bool {
+        let one_cell = |name: &[u8]| {
+            self.property(name)
+                .and_then(|value| <[u8; 4]>::try_from(value).ok())
+                .map(u32::from_be_bytes)
+        };
+        one_cell(b"phandle")
+            .or_else(|| one_cell(b"linux,phandle"))
+            .is_some_and(|handle| handle == pointer_handle)
     }
 }
 

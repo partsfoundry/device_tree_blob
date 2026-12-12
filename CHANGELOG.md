@@ -5,18 +5,32 @@ sentence beside it.
 
 ## Unreleased
 
-- `find_node` resolves an alias when given a path without a leading `/`: `find_node("serial0")`
-  looks up `serial0` in `/aliases` and descends from there. This covers the path form of
-  section 3.3 of the Devicetree Specification.
-- `alias_path` reads a single alias from `/aliases`, returning its absolute path without the
-  terminating zero byte. It refuses a value that is not one absolute path ending in a zero byte.
-- `stdout_path` finds the console node from `/chosen/stdout-path` (falling back to
-  `linux,stdout-path`), splitting the value at `:` into a path/alias and options. It returns
-  the node and the options (without the colon, but including the terminating zero byte if the
-  value had one). A value without a terminating zero byte, an empty path/alias, or a path/alias
-  that names no node is refused with `ErrorKind::BadValue` or `ErrorKind::NotFound`.
-  `tests/stdout_path.rs` covers the QEMU fixtures (plain paths), the VisionFive 2 fixture (alias
-  with options), and hand-built values with empty options and no terminator.
+- `DeviceTreeBlob::stdout` returns the console that `/chosen`'s `stdout-path` names, as a
+  `Stdout` with `node()` and `options()`. The part before the first `:` is a device path, read by
+  `find_device_path`, and `options()` is the bytes after the `:`, or `None` when the value has no
+  `:`. When `/chosen` has no `stdout-path`, it reads the older `linux,stdout-path`, as FreeBSD
+  does. A value with no terminating zero byte, an empty device path or a zero byte before its end is
+  `ErrorKind::BadValue`. A well-formed value that names no node is `ErrorKind::NotFound`, at the
+  value. `tests/stdout.rs` covers the QEMU fixtures, the VisionFive 2 fixture and hand-built values.
+- `alias_path` reads the path an alias in `/aliases` names. `find_device_path` finds the node a
+  device path names: a path from the root, or an alias optionally followed by `/` and nodes below
+  it, as section 3.3 of the Devicetree Specification tells a client program to read one. An alias
+  value that is not one path from the root, ending in a zero byte, is `ErrorKind::BadValue` at the
+  value, from both. `find_node` still takes paths from the root and resolves no alias.
+- `DeviceTreeBlob::find_pointer_handle` returns the node whose `phandle`, or legacy
+  `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. The legacy
+  `linux,phandle` counts only when the node has no `phandle` of exactly one cell, as libfdt's
+  `fdt_get_phandle` reads it, so a node with `phandle = <1>` and `linux,phandle = <2>` is found by
+  1 and not by 2. A driver that
+  follows `clocks = <&crg 15>` reads the provider node itself, then as many of its properties as
+  it needs. `pointer_handle_property` is now that lookup then `Node::property`. Handle 0 and
+  0xffff_ffff name no node, as libfdt's `fdt_node_offset_by_phandle` treats them. `tests/pointer_handle.rs`
+  covers the fixture's handles, an absent one, both legacy and invalid ones, and the two calls
+  agreeing.
+- `pointer_handle_property` answers differently from 0.1.0 in three cases, each a fix toward
+  libfdt. A root that carries a handle is now found, where 0.1.0 skipped it. Handles 0 and
+  0xffff_ffff now find nothing, where 0.1.0 matched a node that declared them. When two nodes carry
+  the same handle, the outer one, first in pre-order, now wins, where 0.1.0 returned the inner one.
 - Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
   so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,
@@ -28,6 +42,19 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- The README and the crate documentation state the scope: writing, editing, overlays and an owned
+  tree are out of scope, and `dtoolkit` and `vm-fdt` cover them.
+- New: `DeviceTreeBlob::from_pointer_with_options` reads a blob behind a pointer with a caller's
+  `ReadOptions`, whose `maximum_total_size_bytes` is the largest `totalsize` to believe. The cap
+  used to be the constant 2 MiB, and that constant is now the default. A tree with many overlays
+  applied, larger than that, reads without a copy into a slice, and a caller wanting a tighter
+  bound sets one. A cap above `isize::MAX` reads as `isize::MAX`, so a corrupt `totalsize` on a
+  32-bit target never reaches `from_raw_parts`. The options also carry the missing-cell-counts mode
+  into the tree read.
+- `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
+  hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
+  against either without a conversion. `{:#?}` still prints one field per line.
+  `tests/interface.rs` pins the output.
 
 ## 0.1.0
 

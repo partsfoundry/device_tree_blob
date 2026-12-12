@@ -1,34 +1,62 @@
-//! The console: the `stdout-path` of `/chosen` and the aliases it may name it by.
+//! The console that `/chosen` names in its `stdout-path`, and the options a boot program passes it.
 //!
-//! A tree names its console one of two ways. The value is either an absolute path to the node, or
-//! an alias that the root's `/aliases` node maps to one. Both forms are read here, and the alias
-//! form is the one section 3.3 of the Devicetree Specification describes.
+//! The Devicetree Specification (section 3.6) gives `/chosen` a `stdout-path`: a device path, which
+//! section 3.3 lets start with an alias, then optionally `:` and options the console reads, such as
+//! `"serial0:115200n8"`. This module reads that value whole, so no caller cuts it at the `:`,
+//! drops the zero byte and resolves the alias itself.
 
 use crate::{DeviceTreeBlob, Error, ErrorKind, Node};
 
-impl<'a> DeviceTreeBlob<'a> {
-    /// The path the alias `alias` names in the root's `/aliases` node; `Ok(None)` when the tree has
-    /// no `/aliases` node or that node has no property `alias`.
+/// The console that `/chosen`'s `stdout-path` names: its node, and the options after the `:`.
+///
+/// [`DeviceTreeBlob::stdout`] hands one out. It is `Copy` and borrows the blob, as [`Node`] does.
+#[derive(Clone, Copy, Debug)]
+pub struct Stdout<'a> {
+    node: Node<'a>,
+    options: Option<&'a [u8]>,
+}
+
+impl<'a> Stdout<'a> {
+    /// The node the device path before the `:` names.
+    pub fn node(&self) -> Node<'a> {
+        self.node
+    }
+
+    /// The bytes after the first `:`, without the terminating zero byte, such as `b"115200n8"`;
+    /// `None` when the value has no `:`.
     ///
-    /// `alias` is the property name, `"serial0"`, not the path it stands for. The path comes back
-    /// without its terminating zero byte, and is the full path of a node, so a caller hands it to
-    /// [`find_node`](Self::find_node), which reads it as it reads any other path. An alias may name
-    /// a node that has children, as section 3.3 allows: the value is a path, and the node need not
-    /// be a leaf.
+    /// A value that ends in a bare `:` has an empty slice here, so `"serial0"` and `"serial0:"` are
+    /// told apart. The bytes are the console's to read: the specification gives them no format.
+    pub fn options(&self) -> Option<&'a [u8]> {
+        self.options
+    }
+}
+
+impl<'a> DeviceTreeBlob<'a> {
+    /// The console that `/chosen`'s `stdout-path` names, and its options; `Ok(None)` when the tree
+    /// has no `/chosen` node or that node has no `stdout-path`.
+    ///
+    /// The value is a device path, optionally followed by `:` and options, ending in a zero byte,
+    /// such as `"serial0:115200n8"` or `"/soc/serial@10000000"`. The part before the first `:` is
+    /// read by [`find_device_path`](Self::find_device_path), so it may be a path from the root, an
+    /// alias, or an alias followed by `/` and nodes below it, as Linux's `of_find_node_opts_by_path`
+    /// and libfdt's `fdt_path_offset` read it. [`Stdout::options`] holds what follows the `:`.
+    ///
+    /// When `/chosen` has no `stdout-path`, its `linux,stdout-path` is read the same way: older
+    /// firmware wrote the console under that name, and FreeBSD and Linux both fall back to it.
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::BadValue`] at the value when it is not one absolute path ending in a zero byte:
-    /// no terminating zero byte, a second string after the first, or a path that does not start with
-    /// `/`. A value the firmware wrote wrong is an error and not `Ok(None)` because a caller reading
-    /// `/chosen` at boot wants to know the console's alias is unusable rather than absent.
-    ///
-    /// An empty `alias` names no alias and is `Ok(None)`: section 3.3 gives an alias name one
-    /// character or more, and an empty property name is still one the strings block can hold.
+    /// - [`ErrorKind::BadValue`] at the value when it has no terminating zero byte, a zero byte
+    ///   before its end, or an empty device path before the `:`.
+    /// - [`ErrorKind::BadValue`] at an alias's value when the device path starts with an alias whose
+    ///   value [`alias_path`](Self::alias_path) refuses.
+    /// - [`ErrorKind::NotFound`] at the value when it is well formed and names no node: the path
+    ///   leads nowhere, or the alias is undeclared or names no node.
     ///
     /// # Examples
     ///
-    /// The JH7110 board's tree, whose `/chosen` names its console by alias:
+    /// The JH7110 board names its console by alias, with options:
     ///
     /// ```
     /// use device_tree_blob::DeviceTreeBlob;
@@ -38,149 +66,49 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// assert_eq!(tree.alias_path("serial0")?, Some(&b"/soc/serial@10000000"[..]));
-    /// assert_eq!(tree.alias_path("no-such-alias")?, None);
+    /// let console = tree.stdout()?.expect("the board names a console");
+    /// assert_eq!(console.node().name(), b"serial@10000000");
+    /// assert_eq!(console.options(), Some(&b"115200n8"[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    #[doc(alias = "fdt_get_alias")]
-    #[doc(alias = "fdt_get_alias_namelen")]
-    pub fn alias_path(&self, alias: impl AsRef<[u8]>) -> Result<Option<&'a [u8]>, Error> {
-        let alias = alias.as_ref();
-        // Section 3.3 makes an alias name one character or longer, and an empty property name is
-        // still a name the strings block can hold, so the empty name is refused here rather than
-        // matched against one.
-        if alias.is_empty() {
-            return Ok(None);
-        }
-        let Some(aliases) = self.find_node(b"/aliases") else {
-            return Ok(None);
-        };
-        for property in aliases.properties() {
-            if property.name() == alias {
-                return Self::device_path(property.value(), self.offset_of(property.value()))
-                    .map(Some);
-            }
-        }
-        Ok(None)
-    }
-
-    /// The console node and its options, from `/chosen/stdout-path` (or the fallback
-    /// `linux,stdout-path`).
-    ///
-    /// The value is a path or an alias, optionally followed by `:` and options, and ends with a
-    /// zero byte, as in `"serial0:115200n8"` or `"/soc/serial@10000000:115200n8"`. This function
-    /// splits the value at the first `:`, resolves the path or alias to a node, and returns the
-    /// node and the options (without the colon). The options include the terminating zero byte if
-    /// the value had one; a value without a colon has no options.
-    ///
-    /// When `/chosen` or `stdout-path` is absent, this tries `linux,stdout-path`, the name some
-    /// firmware (notably U-Boot before 2014) used. If neither property exists, it returns `Ok(None)`.
-    ///
-    /// # Errors
-    ///
-    /// - [`ErrorKind::BadValue`] at the value when it does not end in a zero byte, or when the
-    ///   path/alias part is empty.
-    /// - [`ErrorKind::BadValue`] from [`alias_path`](Self::alias_path) when an alias value is not a
-    ///   valid absolute path.
-    /// - [`ErrorKind::NotFound`] when the path or resolved alias names no node in the tree.
-    ///
-    /// # Examples
-    ///
-    /// QEMU's riscv64 `virt` machine uses a plain path without options:
-    ///
-    /// ```
-    /// use device_tree_blob::DeviceTreeBlob;
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let (node, options) = tree.stdout_path()?.expect("QEMU has a console");
-    /// assert_eq!(node.name(), b"serial@10000000");
-    /// assert_eq!(options, b"");
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    ///
-    /// The JH7110 board names its console by alias and gives it options; `tests/stdout_path.rs`
-    /// covers both.
     #[doc(alias = "stdout-path")]
     #[doc(alias = "linux,stdout-path")]
+    #[doc(alias = "of_stdout")]
     #[doc(alias = "of_find_node_opts_by_path")]
-    #[doc(alias = "fdt_find_chosen_node")]
-    pub fn stdout_path(&self) -> Result<Option<(Node<'a>, &'a [u8])>, Error> {
-        // First try the standard property name.
-        if let Some((node, options)) = self.read_stdout_path(b"stdout-path")? {
-            return Ok(Some((node, options)));
-        }
-        // Fall back to the older name used by some firmware.
-        self.read_stdout_path(b"linux,stdout-path")
-    }
-
-    /// Read a single `stdout-path` property and parse it into a node and options.
-    fn read_stdout_path(
-        &self,
-        property_name: &[u8],
-    ) -> Result<Option<(Node<'a>, &'a [u8])>, Error> {
+    pub fn stdout(&self) -> Result<Option<Stdout<'a>>, Error> {
         let Some(chosen) = self.find_node(b"/chosen") else {
             return Ok(None);
         };
-        let Some(value) = chosen.property_bytes(property_name) else {
-            return Ok(None);
+        let value = match chosen.property_bytes(b"stdout-path") {
+            Some(value) => value,
+            None => match chosen.property_bytes(b"linux,stdout-path") {
+                Some(value) => value,
+                None => return Ok(None),
+            },
         };
-        let value_at = self.offset_of(value);
-
-        // The value must end in a zero byte (as the spec says "zero-byte terminated string").
-        let Some(path_and_options) = value.strip_suffix(&[0]) else {
-            return Err(Error::new(ErrorKind::BadValue, value_at));
-        };
-
-        // Split at the first ':' to separate path/alias from options.
-        let (path_or_alias, options) = match path_and_options.iter().position(|&b| b == b':') {
-            Some(pos) => (&path_and_options[..pos], &path_and_options[pos + 1..]),
-            None => (path_and_options, &[][..]),
-        };
-
-        // The path/alias part must not be empty.
-        if path_or_alias.is_empty() {
-            return Err(Error::new(ErrorKind::BadValue, value_at));
-        }
-
-        // Resolve the path or alias to a node.
-        let node = if path_or_alias.starts_with(b"/") {
-            // Absolute path: use find_node directly.
-            self.find_node(path_or_alias)
-        } else {
-            // Alias: resolve it through /aliases, then find the node.
-            let path = self
-                .alias_path(path_or_alias)?
-                .ok_or_else(|| Error::new(ErrorKind::NotFound, value_at))?;
-            self.find_node(path)
-        };
-
-        let Some(node) = node else {
-            return Err(Error::new(ErrorKind::NotFound, value_at));
-        };
-
-        Ok(Some((node, options)))
+        self.console(value).map(Some)
     }
 
-    /// `value`, an `/aliases` property value that starts at `value_at` in the blob, as the device path
-    /// it holds.
-    ///
-    /// A path is one string that starts at the root and ends in a zero byte, so a value with no
-    /// terminating zero byte, a second string after the first, or a first byte other than `/` is
-    /// [`ErrorKind::BadValue`] at `value_at`. libfdt's `fdt_get_alias_namelen` refuses the first and
-    /// third as it reads an alias; the second it would read as far as the first `/` of the second
-    /// string, so this crate is the stricter of the two.
-    fn device_path(value: &[u8], value_at: usize) -> Result<&[u8], Error> {
-        let refused = Error::new(ErrorKind::BadValue, value_at);
-        let Some(path) = value.strip_suffix(&[0]) else {
-            return Err(refused);
+    /// The console `value`, a `stdout-path` value the walk handed out, names.
+    fn console(&self, value: &'a [u8]) -> Result<Stdout<'a>, Error> {
+        let value_at = self.offset_of(value);
+        let refused = |kind| Error::new(kind, value_at);
+        let Some(string) = value.strip_suffix(&[0]) else {
+            return Err(refused(ErrorKind::BadValue));
         };
-        if !path.starts_with(b"/") || path.contains(&0) {
-            return Err(refused);
+        if string.contains(&0) {
+            return Err(refused(ErrorKind::BadValue));
         }
-        Ok(path)
+        let (path, options) = match string.iter().position(|&byte| byte == b':') {
+            Some(colon) => (&string[..colon], Some(&string[colon + 1..])),
+            None => (string, None),
+        };
+        if path.is_empty() {
+            return Err(refused(ErrorKind::BadValue));
+        }
+        let node = self
+            .find_device_path(path)?
+            .ok_or_else(|| refused(ErrorKind::NotFound))?;
+        Ok(Stdout { node, options })
     }
 }

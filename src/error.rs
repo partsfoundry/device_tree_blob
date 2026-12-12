@@ -3,7 +3,8 @@
 // The items the documentation below links to.
 #[cfg(doc)]
 use crate::{
-    DeviceTreeBlob, MAXIMUM_CELLS, MAXIMUM_DEPTH, MAXIMUM_TOTAL_SIZE_BYTES, Node, PciRange, Region,
+    DeviceTreeBlob, MAXIMUM_CELLS, MAXIMUM_DEPTH, MAXIMUM_TOTAL_SIZE_BYTES, Node, PciRange,
+    ReadOptions, Region,
 };
 
 /// Why parsing the blob failed, and where.
@@ -152,9 +153,11 @@ pub enum ErrorKind {
     BadStructure,
     /// The structure block nests deeper than [`MAXIMUM_DEPTH`].
     TooDeep,
-    /// The header's `totalsize` is larger than [`MAXIMUM_TOTAL_SIZE_BYTES`], so
-    /// [`from_pointer`](DeviceTreeBlob::from_pointer) refused to build a slice of that length over
-    /// memory nobody has checked.
+    /// The header's `totalsize` is larger than the cap the pointer read was given,
+    /// [`MAXIMUM_TOTAL_SIZE_BYTES`] unless [`ReadOptions::maximum_total_size_bytes`] changes it, so
+    /// [`from_pointer`](DeviceTreeBlob::from_pointer) or
+    /// [`from_pointer_with_options`](DeviceTreeBlob::from_pointer_with_options) refused to build a
+    /// slice of that length over memory nobody has checked.
     #[non_exhaustive]
     TooLarge {
         /// The size the header claims.
@@ -182,8 +185,9 @@ pub enum ErrorKind {
     /// and so does [`Node::pci_host_bridge_ranges`] for a bridge that is the root, which has no
     /// parent bus whose address count could read its `ranges`.
     Untranslatable,
-    /// A path or resolved alias named no node in the tree. Reported at the value of the property
-    /// that held the path (e.g., `/chosen/stdout-path`), or at the alias value in `/aliases`.
+    /// A well-formed reference names no node. Reported at the offset of the value that refers:
+    /// a `/chosen` `stdout-path` whose device path leads nowhere, for
+    /// [`stdout`](DeviceTreeBlob::stdout).
     NotFound,
     /// A node declares no `#address-cells` or no `#size-cells`, and either the readings of that in
     /// use differ on what its children's addresses or sizes take, or no node on the path declares
@@ -235,7 +239,7 @@ impl core::fmt::Display for ErrorKind {
             ErrorKind::Untranslatable => {
                 formatter.write_str("bus address has no translation to the root")
             }
-            ErrorKind::NotFound => formatter.write_str("path or alias names no node"),
+            ErrorKind::NotFound => formatter.write_str("reference names no node"),
             ErrorKind::AmbiguousCellCounts => formatter.write_str(
                 "cell counts undeclared: the readings differ, or no node on the path declares them",
             ),
