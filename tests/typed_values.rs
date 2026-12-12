@@ -4,6 +4,7 @@
 use device_tree_blob::{DeviceTreeBlob, ErrorKind};
 
 const RISCV: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
+const JH7110: &[u8] = include_bytes!("fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb");
 
 /// A small hand-built tree, for values a well-formed tree would not carry.
 ///
@@ -116,14 +117,28 @@ fn as_u32_reads_a_four_byte_cell() {
 }
 
 #[test]
-fn as_u64_reads_an_eight_byte_cell() {
+fn as_u64_reads_an_eight_byte_integer() {
+    let tree = DeviceTreeBlob::from_bytes(JH7110).unwrap();
+    let point = tree
+        .find_node(b"/opp-table-0/opp-1500000000")
+        .expect("the board's fastest operating point");
+    let hertz = point
+        .properties()
+        .find(|property| property.name() == b"opp-hz")
+        .expect("the point names its frequency");
+    assert_eq!(hertz.as_u64(), Ok(1_500_000_000));
+}
+
+#[test]
+fn as_cells_reads_a_bus_range_as_its_two_cells() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let pci = tree.find_node(b"/soc/pci").expect("QEMU's pci bridge");
     let bus_range = pci
         .properties()
         .find(|property| property.name() == b"bus-range")
         .expect("the bridge declares its bus range");
-    assert_eq!(bus_range.as_u64(), Ok(0xff));
+    let buses: Vec<u32> = bus_range.as_cells().expect("whole cells").collect();
+    assert_eq!(buses, [0, 0xff]);
 }
 
 #[test]

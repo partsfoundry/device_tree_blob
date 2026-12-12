@@ -314,20 +314,24 @@ impl<'a> Property<'a> {
     ///
     /// # Examples
     ///
+    /// An operating point's `opp-hz` is a `<u64>` frequency in hertz:
+    ///
     /// ```
     /// use device_tree_blob::{DeviceTreeBlob, Error};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
+    ///     "/tests/fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let pci = tree.find_node(b"/soc/pci").expect("QEMU's pci bridge");
-    /// let bus_range = pci
+    /// let point = tree
+    ///     .find_node(b"/opp-table-0/opp-1500000000")
+    ///     .expect("the board's fastest operating point");
+    /// let hertz = point
     ///     .properties()
-    ///     .find(|property| property.name() == b"bus-range")
-    ///     .expect("the bridge declares its bus range");
-    /// assert_eq!(bus_range.as_u64()?, 0xff);
+    ///     .find(|property| property.name() == b"opp-hz")
+    ///     .expect("the point names its frequency");
+    /// assert_eq!(hertz.as_u64()?, 1_500_000_000);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn as_u64(&self) -> Result<u64, Error> {
