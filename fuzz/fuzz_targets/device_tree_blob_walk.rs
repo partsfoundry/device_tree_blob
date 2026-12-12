@@ -197,7 +197,10 @@ fuzz_target!(|data: &[u8]| {
                 &address[..entry.child_unit_address().len()],
                 &specifier[..entry.child_specifier().len()],
             ) {
-                assert!(answer.is_some(), "an entry's own child pair matches an entry");
+                assert!(
+                    answer.is_some(),
+                    "an entry's own child pair matches an entry"
+                );
             }
         }
     }

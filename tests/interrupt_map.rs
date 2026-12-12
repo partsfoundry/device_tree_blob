@@ -404,9 +404,9 @@ fn a_parent_that_names_no_node_refuses_the_whole_map() {
     assert_eq!(error.kind(), ErrorKind::BadValue);
     assert_eq!(error.offset(), at + 16);
     // The lookup refuses the same entry, and answers not even the first.
-    for child_unit_address in [1, 2] {
+    for child_unit in [1, 2] {
         let error = nexus
-            .find_interrupt_map_entry(&[child_unit_address], &[1])
+            .find_interrupt_map_entry(&[child_unit], &[1])
             .unwrap_err();
         assert_eq!(
             (error.kind(), error.offset()),
@@ -423,7 +423,7 @@ fn a_parent_that_names_no_node_refuses_the_whole_map() {
 /// second, the second reads a handle of 1, and the third reads a handle of 3, which names no node.
 /// A lookup that answered before reading the third would give pins 0 and 1 wrong specifiers.
 #[test]
-fn a_map_that_omits_the_parents_unit_address_answers_no_pin() {
+fn a_map_that_omits_the_parents_unit_cells_answers_no_pin() {
     const GIC: u32 = 1;
     let parents = [Parent {
         name: b"interrupt-controller@6000000",

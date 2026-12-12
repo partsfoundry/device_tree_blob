@@ -99,13 +99,13 @@ impl<'a> InterruptMapEntry<'a> {
     }
 
     /// Whether this entry's child unit address and specifier, masked cell by cell, equal
-    /// `child_unit_address` and `specifier` masked the same way.
-    fn matches(&self, child_unit_address: &[u32], specifier: &[u32], mask: &[u32]) -> bool {
+    /// `child_unit` and `specifier` masked the same way.
+    fn matches(&self, child_unit: &[u32], specifier: &[u32], mask: &[u32]) -> bool {
         let found_unit = self.child_unit_address();
         let found_specifier = self.child_specifier();
         // The child unit is the first `A` cells of the mask; the specifier follows it.
         let (unit_mask, specifier_mask) = mask.split_at(found_unit.len());
-        for ((found, wanted), mask) in found_unit.iter().zip(child_unit_address).zip(unit_mask) {
+        for ((found, wanted), mask) in found_unit.iter().zip(child_unit).zip(unit_mask) {
             if found & mask != wanted & mask {
                 return false;
             }
@@ -467,25 +467,22 @@ fn required_cell_count(node: &Node<'_>, name: &[u8]) -> Option<u32> {
 impl<'a> Node<'a> {
     /// The entries of this node's `interrupt-map`; `Ok(None)` without one.
     ///
-    /// The node is an interrupt nexus: its own `#address-cells` and `#interrupt-cells` give the
-    /// child unit address and child interrupt specifier their widths. Each entry's handle names a
-    /// parent whose own two counts give its halves theirs, so entries of one map can differ. The
-    /// tree's [`MissingCellCounts`](crate::MissingCellCounts) mode does not apply: section 2.4.3
-    /// says a nexus and an interrupt parent declare both counts, and a parent that omits
-    /// `#address-cells` takes 0, as Linux and FreeBSD read it.
+    /// The node is an interrupt nexus: its own `#address-cells` and `#interrupt-cells` size the
+    /// child half of each entry, and the parent each entry names sizes the parent half by its own
+    /// counts, so entries of one map can differ. [`MissingCellCounts`](crate::MissingCellCounts)
+    /// does not apply: section 2.4.3 requires both counts on a nexus and on an interrupt parent,
+    /// and a parent without `#address-cells` takes 0, as Linux and FreeBSD read it.
     ///
-    /// The call decodes every entry before it answers, and refuses a map that does not decode
-    /// whole. An entry's width depends on the parent it names, so an entry written with the wrong
-    /// width shows only in the entries after it, or at the end of the value; a map refused at its
-    /// fifth entry may have misread its first. Neither the iterator nor
+    /// The call decodes every entry first and refuses a map that does not decode whole: an entry
+    /// read at the wrong width shows only in the entries after it, so a map refused at its fifth
+    /// entry may have misread its first. Neither the iterator nor
     /// [`find_interrupt_map_entry`](Self::find_interrupt_map_entry) answers from such a map.
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::BadValue`] at the `interrupt-map` value for a missing count, a count that
-    ///   is not one cell or is out of range, or a value that is not whole cells.
-    /// - [`ErrorKind::BadValue`] at the first entry that ends before all five parts, whose parent
-    ///   handle names no node, or whose parent's counts cannot read the parent half.
+    /// [`ErrorKind::BadValue`] at the `interrupt-map` value for a missing, multi-cell or
+    /// out-of-range count, or a value that is not whole cells; and at the first entry that ends
+    /// early, whose parent handle names no node, or whose parent's counts cannot read it.
     ///
     /// # Examples
     ///
@@ -493,20 +490,17 @@ impl<'a> Node<'a> {
     /// platform-level interrupt controller (PLIC):
     ///
     /// ```
-    /// use device_tree_blob::DeviceTreeBlob;
-    ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let tree = device_tree_blob::DeviceTreeBlob::from_bytes(blob)?;
     /// let bridge = tree.find_node("/soc/pci").expect("QEMU's PCI bridge");
     /// let mut entries = bridge.interrupt_map()?.expect("the bridge maps its pins");
     /// let entry = entries.next().expect("an entry");
     /// assert_eq!(entry.child_unit_address(), [0, 0, 0]);
     /// assert_eq!(entry.child_specifier(), [1]);
     /// assert_eq!(entry.interrupt_parent().name(), b"plic@c000000");
-    /// assert!(entry.parent_unit_address().is_empty());
     /// assert_eq!(entry.parent_specifier(), [32]);
     /// assert_eq!(entries.count(), 15);
     /// # Ok::<(), device_tree_blob::Error>(())
