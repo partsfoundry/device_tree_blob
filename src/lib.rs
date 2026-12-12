@@ -8,9 +8,8 @@
 //! the host against trees dumped from QEMU's `virt` machines and against hand-built hostile blobs.
 //!
 //! The format is the flattened one that chapter 5 of the Devicetree Specification (release 0.4)
-//! defines, and the one libfdt reads. The crate reads a blob and never writes one: writing, editing,
-//! overlays and an owned tree are out of scope. `dtoolkit` edits a blob and applies overlays, and
-//! `vm-fdt` writes one.
+//! defines, and the one libfdt reads. The crate never writes one: writing, editing, overlays and an
+//! owned tree are out of scope. `dtoolkit` edits a blob and applies overlays; `vm-fdt` writes one.
 //!
 //! # Examples
 //!
