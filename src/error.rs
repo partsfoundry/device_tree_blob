@@ -136,7 +136,9 @@ pub enum ErrorKind {
     /// that does not fit a [`Region`] or a CPU node's hardware IDs, or a PCI host bridge's `ranges`
     /// that does not fit a [`PciRange`]. A `reg` does not fit for a cell count above
     /// [`MAXIMUM_CELLS`], a nonzero cell above the low two (a value wider than 64 bits), or a
-    /// length that is not a whole number of (address, size) pairs. [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not.
+    /// length that is not a whole number of (address, size) pairs, or of IDs on a CPU node; a CPU
+    /// node's `reg` also does not fit for a zero cell count or an empty value.
+    /// [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not.
     BadValue,
     /// A token this parser does not recognize. The structure block is malformed.
     #[non_exhaustive]
