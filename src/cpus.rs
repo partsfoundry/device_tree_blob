@@ -132,10 +132,11 @@ impl<'a> Cpu<'a> {
     ///
     /// The number of 32-bit cells a node's `reg` uses is its parent's `#address-cells`, which the
     /// specification requires `/cpus` to declare; a silent `/cpus` is read by the tree's
-    /// [`MissingCellCounts`] mode, as every other count is. A count above [`MAXIMUM_CELLS`], a
-    /// `reg` that is not a whole number of IDs, or an ID wider than 64 bits is
-    /// [`ErrorKind::BadValue`] at the value. A CPU node with no `reg` is refused the same way,
-    /// where its contents start.
+    /// [`MissingCellCounts`] mode, as every other count is. A count of zero or above
+    /// [`MAXIMUM_CELLS`], an empty `reg`, a `reg` that is not a whole number of IDs, or an ID wider
+    /// than 64 bits is [`ErrorKind::BadValue`] at the value. A CPU node with no `reg` is refused
+    /// the same way, where its contents start. So `Ok` always holds at least one ID: a CPU with
+    /// none cannot be started.
     ///
     /// # Examples
     ///
@@ -330,7 +331,7 @@ impl<'a> Iterator for CpuIds<'a> {
 
     fn next(&mut self) -> Option<u64> {
         let width = self.cells as usize * 4;
-        if width == 0 || self.rest.len() < width {
+        if self.rest.len() < width {
             return None;
         }
         let (id, rest) = self.rest.split_at(width);
@@ -339,8 +340,7 @@ impl<'a> Iterator for CpuIds<'a> {
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let width = self.cells as usize * 4;
-        let n = self.rest.len().checked_div(width).unwrap_or(0);
+        let n = self.rest.len() / (self.cells as usize * 4);
         (n, Some(n))
     }
 }
@@ -386,16 +386,14 @@ fn declared_id_cells(node: Node<'_>) -> Option<u32> {
     <[u8; 4]>::try_from(value).ok().map(u32::from_be_bytes)
 }
 
-/// Whether `value` is a whole number of hardware IDs of `cells` 32-bit cells each, and each ID
-/// fits 64 bits; [`ErrorKind::BadValue`] at `value_at` when not.
+/// Whether `value` is one or more hardware IDs of `cells` 32-bit cells each, `cells` is neither
+/// zero nor above [`MAXIMUM_CELLS`], and each ID fits 64 bits; [`ErrorKind::BadValue`] at
+/// `value_at` when not.
 fn check_id_width(value: &[u8], value_at: usize, cells: u32) -> Result<(), Error> {
-    if cells > MAXIMUM_CELLS {
+    if cells == 0 || cells > MAXIMUM_CELLS || value.is_empty() {
         return Err(Error::new(ErrorKind::BadValue, value_at));
     }
     let width = cells as usize * 4;
-    if width == 0 {
-        return Ok(());
-    }
     if !value.len().is_multiple_of(width) {
         return Err(Error::new(ErrorKind::BadValue, value_at));
     }

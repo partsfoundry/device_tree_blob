@@ -285,19 +285,40 @@ fn a_cpu_id_reads_at_the_four_cell_limit_and_not_above_it() {
     ));
 }
 
-/// **A zero-wide ID is no ID at all, not an empty region or a panic.**
+/// **A `reg` that holds no ID is refused, as a missing one is: a CPU with no ID cannot start.**
+///
+/// A zero `#address-cells` gives every ID no width, so even a four-byte `reg` holds none; an
+/// empty `reg` under one cell holds none either. Both are `BadValue` at the value.
 #[test]
-fn a_zero_cell_id_yields_no_ids() {
-    let empty = [0u8; 0];
-    let blob = tree_with(
+fn a_reg_that_holds_no_id_is_refused() {
+    let five = cell(5);
+    let zero_wide = tree_with(
         None,
         &[(b"#address-cells", &cell(0))],
+        &[(b"cpu@0", &[(b"device_type", b"cpu\0"), (b"reg", &five)])],
+    );
+    let empty = [0u8; 0];
+    let empty_reg = tree_with(
+        None,
+        &[(b"#address-cells", &cell(1))],
         &[(b"cpu@0", &[(b"device_type", b"cpu\0"), (b"reg", &empty)])],
     );
-    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    let mut ids = tree.cpus().next().unwrap().hardware_ids().unwrap();
-    assert_eq!(ids.size_hint(), (0, Some(0)));
-    assert_eq!(ids.next(), None);
+
+    for blob in [zero_wide, empty_reg] {
+        let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+        let error = tree.cpus().next().unwrap().hardware_ids().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::BadValue);
+        let reg = tree
+            .find_node("/cpus/cpu@0")
+            .unwrap()
+            .property("reg")
+            .unwrap();
+        assert_eq!(
+            error.offset(),
+            reg.as_ptr() as usize - blob.as_ptr() as usize,
+            "the refusal names the value"
+        );
+    }
 }
 
 /// **The type selects a CPU node, not the name.**

@@ -61,9 +61,9 @@ impl Error {
     /// - A fault in the structure block's tokens, names or nesting: the token. A block that ends
     ///   before its end token reports where the next token would start.
     /// - A value of the wrong shape: the value. A `reg` pair that wraps the address space, or
-    ///   holds a cell value wider than 64 bits, reports the pair; a `reg` of a CPU node that is
-    ///   not a whole number of hardware IDs reports the value; and a `ranges` entry of a
-    ///   Peripheral Component Interconnect (PCI) host bridge reports the entry.
+    ///   holds a cell value wider than 64 bits, reports the pair; a `reg` of a CPU node that
+    ///   holds no hardware ID or is not a whole number of them reports the value; and a `ranges`
+    ///   entry of a Peripheral Component Interconnect (PCI) host bridge reports the entry.
     /// - A CPU node with no `reg`: where the node's contents start.
     /// - A bus address with no translation: the ancestor with no `ranges`, or the `ranges` value
     ///   with no window that holds the region.
