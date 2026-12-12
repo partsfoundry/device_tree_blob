@@ -11,8 +11,7 @@
 #![no_main]
 
 use device_tree_blob::{
-    BusRegion, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, MissingCellCounts, ReadOptions,
-    Region,
+    DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, MissingCellCounts, ReadOptions,
 };
 use libfuzzer_sys::fuzz_target;
 
