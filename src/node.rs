@@ -5,7 +5,7 @@ use crate::{DeviceTreeBlob, Token, Tokens, lists_entry};
 /// One node of the tree: a handle to where it lies in the blob, which reads nothing until asked.
 ///
 /// [`DeviceTreeBlob::root`], [`DeviceTreeBlob::nodes`], [`DeviceTreeBlob::find_node`],
-/// [`DeviceTreeBlob::find_compatible`], [`DeviceTreeBlob::node_by_pointer_handle`] and
+/// [`DeviceTreeBlob::find_compatible`], [`DeviceTreeBlob::find_pointer_handle`] and
 /// [`Node::children`] hand one out. It is `Copy` and borrows the blob, as the tree does, and every
 /// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so no walk from it meets a
 /// malformed token. A method that returns a `Result` fails only on the shape of a value it reads or
@@ -49,16 +49,16 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let plic = tree.node_by_pointer_handle(3).expect("the PLIC's handle");
+    /// let plic = tree.find_pointer_handle(3).expect("the PLIC's handle");
     /// assert_eq!(plic.name(), b"plic@c000000");
     /// assert_eq!(plic.property("riscv,ndev"), Some(&0x5f_u32.to_be_bytes()[..]));
-    /// assert!(tree.node_by_pointer_handle(0).is_none());
+    /// assert!(tree.find_pointer_handle(0).is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "phandle")]
     #[doc(alias = "fdt_node_offset_by_phandle")]
     #[doc(alias = "of_find_node_by_phandle")]
-    pub fn node_by_pointer_handle(&self, pointer_handle: u32) -> Option<Node<'a>> {
+    pub fn find_pointer_handle(&self, pointer_handle: u32) -> Option<Node<'a>> {
         if pointer_handle == 0 || pointer_handle == u32::MAX {
             return None;
         }

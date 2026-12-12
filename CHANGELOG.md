@@ -5,7 +5,7 @@ sentence beside it.
 
 ## Unreleased
 
-- `DeviceTreeBlob::node_by_pointer_handle` returns the node whose `phandle`, or legacy
+- `DeviceTreeBlob::find_pointer_handle` returns the node whose `phandle`, or legacy
   `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. The legacy
   `linux,phandle` counts only when the node has no `phandle` of exactly one cell, as libfdt's
   `fdt_get_phandle` reads it, so a node with `phandle = <1>` and `linux,phandle = <2>` is found by

@@ -65,7 +65,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The children of `/reserved-memory` | `reserved_memory_regions` |
 | The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` |
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
-| The node a pointer handle names, and one property of it | `node_by_pointer_handle`, `pointer_handle_property` |
+| The node a pointer handle names, and one property of it | `find_pointer_handle`, `pointer_handle_property` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |

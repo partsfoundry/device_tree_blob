@@ -1104,10 +1104,10 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// How a property that refers to another node is followed, such as `interrupt-parent` to the
     /// controller's `#interrupt-cells`. This call is
-    /// [`node_by_pointer_handle`](Self::node_by_pointer_handle) then [`Node::property`], so a
+    /// [`find_pointer_handle`](Self::find_pointer_handle) then [`Node::property`], so a
     /// caller that wants more than one property of the provider asks for the node once and reads
     /// them all from it. Handle 0 and `0xffff_ffff` name no node, as for
-    /// [`node_by_pointer_handle`](Self::node_by_pointer_handle).
+    /// [`find_pointer_handle`](Self::find_pointer_handle).
     ///
     /// # Errors
     ///
@@ -1151,7 +1151,7 @@ impl<'a> DeviceTreeBlob<'a> {
         name: &[u8],
     ) -> Result<Option<&'a [u8]>, Error> {
         Ok(self
-            .node_by_pointer_handle(pointer_handle)
+            .find_pointer_handle(pointer_handle)
             .and_then(|node| node.property(name)))
     }
 

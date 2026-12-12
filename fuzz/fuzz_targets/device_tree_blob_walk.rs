@@ -53,13 +53,13 @@ fuzz_target!(|data: &[u8]| {
         && parent.len() >= 4
     {
         let ph = u32::from_be_bytes([parent[0], parent[1], parent[2], parent[3]]);
-        let _ = dtb.node_by_pointer_handle(ph);
+        let _ = dtb.find_pointer_handle(ph);
         let _ = dtb.pointer_handle_property(ph, b"#interrupt-cells");
     }
-    let _ = dtb.node_by_pointer_handle(1);
+    let _ = dtb.find_pointer_handle(1);
     let _ = dtb.pointer_handle_property(1, b"#interrupt-cells");
-    let _ = dtb.node_by_pointer_handle(0);
-    let _ = dtb.node_by_pointer_handle(u32::MAX);
+    let _ = dtb.find_pointer_handle(0);
+    let _ = dtb.find_pointer_handle(u32::MAX);
     for compat in [
         &b""[..],
         b"arm,pl031",
