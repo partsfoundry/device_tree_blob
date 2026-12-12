@@ -48,13 +48,23 @@ fn main() -> Result<(), Error> {
 
     // Translated through every `ranges` above it, it is a processor physical address.
     assert_eq!(serial.translate_to_root(windows[0])?, Region::new(0x1000_0000, 0x100));
+
+    // Every CPU node, with the hardware ID that names it to the firmware and the clock that
+    // times it. On RISC-V the ID is the hart ID.
+    let cpu = tree.cpus().next().expect("QEMU writes /cpus");
+    assert_eq!(cpu.hardware_ids()?.next(), Some(0));
+    assert_eq!(cpu.timebase_frequency_hertz()?, Some(10_000_000));
+    // A node named by an alias from `/aliases` (section 3.3), as `/chosen` may name its console.
+    assert_eq!(tree.alias_path("serial0")?, Some(&b"/soc/serial@10000000"[..]));
+    let console = tree.find_device_path("serial0")?.expect("the alias names the UART");
+    assert_eq!(console.name(), serial.name());
     Ok(())
 }
 ```
 
 `include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`find_compatible` and `Node::translate_to_root`.
+`find_compatible`, `alias_path`, `find_device_path`, `Node::translate_to_root` and `cpus`.
 
 ## What it reads
 
@@ -65,13 +75,21 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The children of `/reserved-memory` | `reserved_memory_regions` |
 | The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` |
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
-| One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
-| The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
+| The node a pointer handle names, and one property of it | `find_pointer_handle`, `pointer_handle_property` |
+| One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `node_properties` |
+| A property's value as a typed value: one cell, one integer, a string, a string list, or cells | `Property::to_u32`, `Property::to_u64`, `Property::to_str`, `Property::to_str_list`, `Property::to_cells` |
+| A node's own property, by name, as a typed value | `Node::property_u32`, `Node::property_u64`, `Node::property_str`, `Node::property_str_list`, `Node::property_cells` |
+| The `/chosen` node, and the console its `stdout-path` names | `initial_ramdisk`, `boot_arguments`, `stdout`, then `Stdout::node`, `Stdout::options` |
+| The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency_hertz`, `Cpu::clock_frequency_hertz` |
+| The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
+| A node's interrupts and their parents | `Node::interrupts` |
+| The interrupts a nexus node maps, its `interrupt-map`, and the parent one maps to | `Node::interrupt_map`, `Node::find_interrupt_map_entry` |
 
-Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
-`DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
+Build a tree with `DeviceTreeBlob::from_bytes`, or with `DeviceTreeBlob::from_pointer` or
+`from_pointer_with_options`, the crate's `unsafe` functions, when firmware hands over only an
+address.
 
 A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
 `&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
@@ -83,7 +101,12 @@ A few behaviors a stranger may not expect:
   that is not whole: an unknown token, unbalanced nesting, no root or two, a property after its
   node's first child, or a name with no terminator. A lookup on an accepted tree fails only on the
   shape of a value it reads or, for `node_properties`, a full output slice.
-- Every lookup walks the structure block from its first token and holds nothing between calls.
+- A lookup on the tree walks the structure block from its first token and holds nothing between
+  calls. A `Node` in hand remembers where its properties start, so `Node::property` walks from that
+  node and not from the root; hold the `Node` from `find_node` or `find_compatible` to read several
+  properties of one node. `Node::register_regions` and `Node::translate_to_root` still walk from
+  the root, to read the cell counts and `ranges` above the node. The benchmark below measures the
+  forms.
 - The five region lookups return iterators, since the crate has no allocator: each hands out one
   `Result<Region, Error>` (or `Result<BusRegion, Error>`) per region and needs no buffer. A
   refusal is the last item, so a caller that skips it (`flatten`) never reads a region from past
@@ -117,6 +140,10 @@ A few behaviors a stranger may not expect:
   A root that declares only an `#address-cells` of 2 reads the same in every mode.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
+- `Node::interrupts` prefers `interrupts-extended`, and finds a plain `interrupts`' parent from
+  `interrupt-parent` or the nearest ancestor with `#interrupt-cells`. It refuses a named parent
+  without `#interrupt-cells` and an empty `interrupts` when no parent is usable. A handle that
+  names no node is `ErrorKind::NotFound`.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the
   processor's physical one: the memory lookups, `initial_ramdisk` and `Node::translate_to_root`
   make one. A register lookup makes a `BusRegion`, whose start is a `BusAddress` on the bus the
@@ -150,6 +177,15 @@ A few behaviors a stranger may not expect:
   `#address-cells` is not 3, a first cell with a reserved bit set, a value wider than 64 bits and a
   window that wraps. Linux's `of_pci_range_parser_one` (`drivers/of/address.c`) instead merges
   adjacent windows of one kind and leaves out a partial entry at the end; this crate does neither.
+- `cpus` yields every child of `/cpus` that says `device_type = "cpu"`, which the Devicetree
+  Specification requires of a CPU node, and not the `cpu-map` node beside them. The name does not
+  select one: it leaves out a `cpu@0` with no type, as FreeBSD and OpenBSD do, and yields a
+  `PowerPC,970@0` with the type. It yields a core marked `status = "disabled"` too, so a caller
+  sees every core the firmware describes and picks the ones to start.
+- A CPU node's `reg` is its hardware ID, as many 32-bit cells as `/cpus` gives an address. The
+  tree's `MissingCellCounts` mode decides that count where `/cpus` declares none, as it decides
+  every other. A CPU node's `timebase-frequency` or `clock-frequency` wins over `/cpus`'s, and
+  `/cpus`'s applies where the node declares none.
 - `initial_ramdisk` returns `Ok(None)` when either property is missing, or when the end is not
   above the start; only a property of the wrong length is an error. `boot_arguments` returns the
   value up to its first zero byte.
@@ -158,11 +194,29 @@ A few behaviors a stranger may not expect:
 - A lookup by name takes the whole name or the name before its unit address: `"serial"` names
   `serial@10000000` and never `serial-bus`. It stops at the first match.
   `find_compatible` is the strict form.
+- `find_node` takes a path from the root and resolves no alias, so `find_node("serial0")` is
+  `None`. `find_device_path` reads a device path as section 3.3 defines one: a path that does not
+  start with `/` begins with an alias name from `/aliases`. On a tree that aliases `serial0` to
+  `/soc/serial@10000000`, `find_device_path("serial0")` is that node, and `"serial0/port"`
+  continues below it. `alias_path` hands out the path itself. Both refuse an alias value that is
+  not one path from the root, ending in a zero byte, with `ErrorKind::BadValue` at the value. An
+  alias the tree does not declare is `Ok(None)`.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
-  length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB.
+  length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB. `from_pointer_with_options` takes that cap from
+  `ReadOptions::maximum_total_size_bytes`, so a known larger tree needs no copy.
 - A tree nested deeper than `MAXIMUM_DEPTH` (64) is refused with `ErrorKind::TooDeep`, and a
   `reg` under more than `MAXIMUM_CELLS` (4) cells is `ErrorKind::BadValue`.
+
+## What it does not do
+
+The crate reads a blob and never writes one: writing, editing, overlays and an owned tree are out
+of scope. `dtoolkit` edits a blob in place, growing it into the buffer's spare room, without an
+allocator, and offers an owned tree and overlays behind its `write` and `overlay` features.
+`vm-fdt` writes a new blob with an allocator. A caller with no allocator can add or resize a
+property, such as `/chosen`'s `linux,initrd-start`, with `dtoolkit`'s `FdtMut::from_slice` over a
+buffer with spare room. That does not add a node. The caller can then read the result back with
+this crate.
 
 ## What the proofs cover
 
@@ -187,10 +241,14 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
   the cell.
 - A PCI host bridge's `ranges` is accepted exactly when both cell counts lie in 1 to 4 and the
   value is a whole, nonempty number of entries, for any value of up to 48 bytes.
+- An interrupt specifier is accepted exactly when the value holds its cells, read big-endian.
+- An `interrupt-map` entry's child and parent halves each consume exactly the cells their counts
+  declare, or refuse `BadValue` at the entry, and no entry runs past its value.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
-turns the harness red. The walkers are not proved. The hostile tests in `tests/hostile.rs` pin the
-behavior of each lookup on hand-built blobs, and a fuzz target covers the walkers.
+turns the harness red. The walkers are not proved. The tests in `tests/interrupt_map.rs` and
+`tests/hostile.rs` pin the behavior of each lookup on hand-built blobs, and a fuzz target covers
+the walkers.
 
 ## Building and testing
 
@@ -213,18 +271,19 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fourteen harnesses take
-about 26 minutes of wall time together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
+Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fifteen harnesses take
+about 27 minutes of wall time together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
 Three harnesses take most of that: `region_pairs_stay_inside_their_value` about 660 seconds,
 `a_token_refusal_names_its_token` about 400 and `a_token_step_is_total_and_moves_forward` about
-370. Each of the other eleven takes under 15. CI runs them in two shards.
+370. `interrupt_map_entries_stay_inside_their_value` takes about 60, and each of the other eleven
+takes under 15. CI runs them in two shards.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
 lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
 purpose, and a harness that finishes still ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
-is the last line, `Complete - 14 successfully verified harnesses, 0 failures, 14 total.`
+is the last line, `Complete - 15 successfully verified harnesses, 0 failures, 15 total.`
 To run one harness, give its full path:
 
 ```sh
@@ -244,6 +303,43 @@ patch -R -p1 --no-backup-if-mismatch < falsifications/verification.be32_is_total
 `patch` may print `Hunk #1 succeeded at 166 (offset 20 lines)`: the patch applied, a few lines from
 where it was cut. The failing run prints `VERIFICATION:- FAILED` and `cargo kani` exits 1.
 
+## Lookup cost
+
+`benchmarks/` times `from_bytes`, `find_node`, `node_property`, `Node::property`,
+`pointer_handle_property`, `node_register_regions` and `Node::register_regions` on the three
+fixtures and on one large tree built in memory. Run it from the repository root:
+
+```sh
+cargo run --release --manifest-path benchmarks/Cargo.toml
+```
+
+The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes. The target is each
+fixture's serial port. The `pointer_handle_property` column reads `compatible` of the first node
+that declares a handle and a `compatible`, which is not the serial port, so compare it with the
+other columns only on the large tree. The benchmark times the large tree at both the first device and the last, so a lookup that
+stops at the node shows its cost beside one that walks the whole tree. The numbers are nanoseconds
+per call, the fastest of seven samples. They come from an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon
+Platinum 8160 hosts at 2.10 gigahertz (GHz). The build was rustc
+1.100.1 in release mode, with fat link-time optimization and one code-generation unit.
+
+| Fixture | `from_bytes` | `find_node` | `node_property` | `Node::property` | `pointer_handle_property` | `node_register_regions` | `Node::register_regions` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| qemu-riscv64-virt | 3,313 | 1,030 | 1,310 | 37 | 636 | 1,370 | 1,337 |
+| qemu-aarch64-virt | 5,434 | 2,393 | 2,999 | 41 | 2,866 | 3,256 | 2,967 |
+| jh7110-starfive-visionfive-2-v1.3b | 32,065 | 3,341 | 4,340 | 9 | 344 | 4,748 | 4,166 |
+| large, first device | 671,921 | 102 | 127 | 9 | 222 | 242 | 296 |
+| large, last device | 671,921 | 344,701 | 482,002 | 9 | 608,816 | 546,500 | 463,394 |
+
+`find_node` and `node_property` stop when they reach the node, so the first device on the large
+tree costs 102 and 127 nanoseconds and the last costs 345 and 482 microseconds. `Node::property`
+holds the `Node` that `find_node` returned and starts at that node's first property, so it stays
+near 9 nanoseconds wherever the node sits: hold the `Node` when reading several properties of one
+node. The register pair is closer because `Node::register_regions` still walks from the root to the
+node for its parent's cell counts, and saves only the walk after it.
+
+These are one run's numbers. Absolute times move with the host, the toolchain and the build, so
+compare rows within one run rather than across machines.
+
 ## Using it
 
 Add it with `cargo add device_tree_blob`, or name it in `Cargo.toml`:
@@ -261,18 +357,22 @@ to move.
 The repository holds one fuzz target, `fuzz/fuzz_targets/device_tree_blob_walk.rs`, which feeds
 arbitrary bytes through `from_bytes` and every lookup. `.github/workflows/fuzz.yml` runs it for five
 minutes every Tuesday at 06:45 UTC and on dispatch, and a crash, hang, out-of-memory or leak turns
-the run red. Its crash inputs are public. The crate's one `unsafe` item, `from_pointer`, is an
-`unsafe fn` that only `unsafe` code can call, and the target holds no `unsafe`. So every path the
-target runs is safe code, and a crash is a panic or a hang. To run it by hand you need a nightly
-toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
+the run red. Its crash inputs are public. The crate's `unsafe` items, `from_pointer` and
+`from_pointer_with_options`, are `unsafe fn`s that only `unsafe` code can call, and the target
+holds no `unsafe`. So every path the target runs is safe code, and a crash is a panic or a hang.
+To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
 
 ## BUGS
 
-- `from_pointer` reads eight bytes through a raw pointer before it validates anything. That is the
-  crate's one `unsafe` function, and the caller must hand it a pointer to a blob.
+- `from_pointer` and `from_pointer_with_options` read eight bytes through a raw pointer before they
+  validate anything. They are the crate's `unsafe` functions, and the caller must hand each a
+  pointer to a blob.
 - Continuous integration builds the crate for a 32-bit target, `thumbv7em-none-eabi`, but runs no
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
+- `Node::register_regions` and `Node::translate_to_root` walk from the root to the node for the
+  cell counts and `ranges` above it, so their cost grows with the node's position in the tree. A
+  `Node` that remembers its ancestry would remove the walk; issue #50 tracks it.
 - The walkers are not proved.
 - The iterators that `DeviceTreeBlob::node_register_regions`, `memory_regions` and
   `reserved_memory_regions` return take about 2,000 bytes of the caller's stack in a `no_std`
@@ -284,6 +384,17 @@ toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
   first cell of flags, and does not read `dma-ranges`.
+- `Node::find_interrupt_map_entry` answers the first entry whose masked child cells match, and
+  it does not check the parent's `status`, which Linux's `of_irq_parse_raw` does. It reads one
+  nexus; a map that chains through another nexus needs the lookup again at `interrupt_parent()`.
+- `Node::interrupt_map` refuses a map that does not decode whole. It cannot tell a map written
+  with the wrong entry width when the misread entries happen to end on the value's last cell and
+  every handle they read names a node. The known case is an `interrupt-controller` whose
+  `interrupt-map` leaves out its parent's unit address, as the Layerscape external interrupt
+  controllers do against a version 3 generic interrupt controller that declares
+  `#address-cells = <2>`. Linux does not
+  read those maps generically: `of_irq_parse_raw` stops at the compatibles listed in
+  `of_irq_imap_abusers`, and their own driver reads the map with fixed widths.
 
 ## Minimum Rust version
 

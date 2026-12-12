@@ -10,7 +10,10 @@
 
 #![no_main]
 
-use device_tree_blob::{DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, ReadOptions};
+use device_tree_blob::{
+    BusRegion, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, MissingCellCounts, ReadOptions,
+    Region,
+};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -39,15 +42,54 @@ fuzz_target!(|data: &[u8]| {
         let _ = dtb.node_property_inherited(node, b"interrupt-parent");
         let _ = dtb.node_property(node, b"interrupts");
     }
-    // The phandle walk: whatever `interrupt-parent` bytes the blob offers, followed, plus a
-    // constant needle so the walk runs even when the property is absent.
+    // The phandle walks: whatever `interrupt-parent` bytes the blob offers, followed to the node
+    // and to one property of it, plus a constant needle so the walk runs even when the property is
+    // absent. The two ends of the range are the handles libfdt refuses.
     if let Ok(Some(parent)) = dtb.node_property_inherited(b"a", b"interrupt-parent")
         && parent.len() >= 4
     {
         let ph = u32::from_be_bytes([parent[0], parent[1], parent[2], parent[3]]);
+        let _ = dtb.find_pointer_handle(ph);
         let _ = dtb.pointer_handle_property(ph, b"#interrupt-cells");
     }
+    let _ = dtb.find_pointer_handle(1);
     let _ = dtb.pointer_handle_property(1, b"#interrupt-cells");
+    let _ = dtb.find_pointer_handle(0);
+    let _ = dtb.find_pointer_handle(u32::MAX);
+
+    // Every node's interrupts, from `interrupts` or `interrupts-extended`. The walk ends after its
+    // last specifier or first refusal, the hint holds before each item, each refusal is `BadValue`
+    // inside the blob, and every accepted specifier is as wide as its interrupt parent declares.
+    for node in dtb.nodes() {
+        let Ok(Some(mut found)) = node.interrupts() else {
+            continue;
+        };
+        let mut refused: Option<Error> = None;
+        loop {
+            let (lower, upper) = found.size_hint();
+            assert!(lower <= 1 && upper.is_none_or(|upper| lower <= upper));
+            let Some(interrupt) = found.next() else {
+                assert_eq!(found.size_hint(), (0, Some(0)));
+                break;
+            };
+            assert!(refused.is_none(), "the walk went on after a refusal");
+            match interrupt {
+                Ok(interrupt) => {
+                    let declared = interrupt
+                        .interrupt_parent()
+                        .property(b"#interrupt-cells")
+                        .and_then(|value| <[u8; 4]>::try_from(value).ok())
+                        .map(u32::from_be_bytes);
+                    assert_eq!(declared, Some(interrupt.specifier().len() as u32));
+                }
+                Err(error) => {
+                    assert_eq!(error.kind(), ErrorKind::BadValue);
+                    assert!(error.offset() < data.len());
+                    refused = Some(error);
+                }
+            }
+        }
+    }
     for compat in [
         &b""[..],
         b"arm,pl031",
@@ -83,6 +125,48 @@ fuzz_target!(|data: &[u8]| {
                 assert!(found.is_some());
             }
         }
+    }
+
+    // The `/aliases` node: every alias it declares read as a path, the path walked as a node
+    // lookup, and the alias read as a device path alone and with a child below it. A value an alias
+    // may not hold is a `BadValue` inside the blob, never a path, and the device-path lookup reports
+    // the same refusal.
+    let refused_inside_the_blob = |error: Error| {
+        assert_eq!(error.kind(), ErrorKind::BadValue);
+        assert!(error.offset() < data.len());
+    };
+    if let Some(aliases) = dtb.find_node(b"/aliases") {
+        for property in aliases.properties() {
+            match dtb.alias_path(property.name()) {
+                Ok(Some(path)) => {
+                    assert!(path.starts_with(b"/"));
+                    assert!(path.iter().all(|&byte| byte != 0));
+                    // The path may name no node, if the firmware's alias is stale.
+                    let by_path = dtb.find_node(path).map(|node| node.name());
+                    let by_alias = dtb.find_device_path(property.name());
+                    assert_eq!(
+                        by_alias.map(|found| found.map(|node| node.name())),
+                        Ok(by_path)
+                    );
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    refused_inside_the_blob(error);
+                    assert_eq!(dtb.find_device_path(property.name()).err(), Some(error));
+                }
+            }
+            let mut below = property.name().to_vec();
+            below.extend_from_slice(b"/a");
+            if let Err(error) = dtb.find_device_path(&below) {
+                refused_inside_the_blob(error);
+            }
+        }
+    }
+    if let Err(error) = dtb.alias_path(b"a") {
+        refused_inside_the_blob(error);
+    }
+    if let Err(error) = dtb.find_device_path(b"a/b") {
+        refused_inside_the_blob(error);
     }
 
     // Every node's own `reg`, translated through every `ranges` above it, under each way of
@@ -150,6 +234,45 @@ fuzz_target!(|data: &[u8]| {
                     assert!(error.offset() < data.len());
                     refused = Some(error);
                 }
+            }
+        }
+    }
+
+    // Every node read as an interrupt nexus. A refused map is `BadValue` inside the blob; an
+    // accepted one hands out exactly as many entries as its hint says, and a lookup of an entry's
+    // own child pair runs the mask over the same entries and answers.
+    for node in dtb.nodes() {
+        let mut map = match node.interrupt_map() {
+            Ok(Some(map)) => map,
+            Ok(None) => continue,
+            Err(error) => {
+                assert_eq!(error.kind(), ErrorKind::BadValue);
+                assert!(error.offset() < data.len());
+                continue;
+            }
+        };
+        let mut address = [0u32; MAXIMUM_CELLS as usize];
+        let mut specifier = [0u32; MAXIMUM_CELLS as usize];
+        loop {
+            let (lower, upper) = map.size_hint();
+            assert_eq!(Some(lower), upper);
+            let Some(entry) = map.next() else {
+                assert_eq!(lower, 0);
+                break;
+            };
+            assert!(lower >= 1);
+            let found = entry.child_unit_address();
+            address[..found.len()].copy_from_slice(found);
+            let found = entry.child_specifier();
+            specifier[..found.len()].copy_from_slice(found);
+            if let Ok(answer) = node.find_interrupt_map_entry(
+                &address[..entry.child_unit_address().len()],
+                &specifier[..entry.child_specifier().len()],
+            ) {
+                assert!(
+                    answer.is_some(),
+                    "an entry's own child pair matches an entry"
+                );
             }
         }
     }

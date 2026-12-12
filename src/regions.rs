@@ -274,7 +274,7 @@ impl Iterator for MemoryRegions<'_> {
                         self.pairs = Some(pairs);
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     // A node's properties precede its children, so by the time a memory node
                     // closes the root's counts are known.
                     self.counts.property(depth, name, value);
@@ -363,7 +363,7 @@ impl Iterator for NodeRegisterRegions<'_, '_> {
                         return None;
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     self.counts.property(depth, name, value);
                     if self.target_at == Some(depth) && name.is(b"reg") {
                         // A node's own `reg` uses its parent's cells, one level up.
@@ -461,7 +461,7 @@ impl Iterator for ReservedMemoryRegions<'_> {
                         return None;
                     }
                 }
-                Token::Property { name, value } => {
+                Token::Property { name, value, .. } => {
                     self.counts.property(depth, name, value);
                     if depth == 3 && self.in_reserved_memory && name.is(b"reg") {
                         // `/reserved-memory`'s own counts, or the defaults where the root agrees.
