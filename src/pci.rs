@@ -533,7 +533,6 @@ impl DeviceTreeBlob<'_> {
         if node.depth == 1 {
             return Err(Error::new(ErrorKind::Untranslatable, node.contents_at));
         }
-
         // A node of this tree is found above; a node of another tree reads as the root does.
         let mut ancestry = Ancestry::new(self);
         if ancestry.walk_to(node)? {
