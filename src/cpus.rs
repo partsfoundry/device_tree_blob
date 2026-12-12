@@ -115,14 +115,10 @@ impl<'a> Cpu<'a> {
         self.node.name()
     }
 
-    /// The CPU node as a plain [`Node`], for anything this handle does not read.
+    /// The CPU node as a plain [`Node`], for anything this handle does not read. A property by
+    /// name is [`Node::property`] on it, such as `cpu.node().property("riscv,isa")`.
     pub fn node(&self) -> Node<'a> {
         self.node
-    }
-
-    /// The raw value of the CPU node's own property `name`; `None` when it has none.
-    pub fn property(&self, name: impl AsRef<[u8]>) -> Option<&'a [u8]> {
-        self.node.property(name)
     }
 
     /// The hardware ID of each CPU the node describes, from its `reg`: a hart ID on RISC-V and the

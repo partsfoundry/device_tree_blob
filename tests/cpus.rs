@@ -56,8 +56,8 @@ fn riscv64_virt_yields_its_hart_and_the_cpus_timebase() {
     assert!(cpus.next().is_none(), "one hart");
     assert_eq!(cpu.name(), b"cpu@0");
     assert_eq!(cpu.node().name(), b"cpu@0");
-    assert_eq!(cpu.property(b"device_type"), Some(&b"cpu\0"[..]));
-    assert_eq!(cpu.property(b"no-such-property"), None);
+    assert_eq!(cpu.node().property(b"device_type"), Some(&b"cpu\0"[..]));
+    assert_eq!(cpu.node().property(b"no-such-property"), None);
     let mut ids = cpu.hardware_ids().unwrap();
     assert_eq!(ids.next(), Some(0));
     assert_eq!(ids.next(), None);
