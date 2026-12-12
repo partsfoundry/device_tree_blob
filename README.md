@@ -62,9 +62,9 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-`include_bytes!` reads a path relative to the source file that names it, so this compiles with the
+`include_bytes!` reads a path relative to the source file naming it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`find_compatible`, `alias_path`, `find_device_path`, `Node::translate_to_root` and `cpus`.
+`find_compatible`, `alias_path`, `aliases`, `find_device_path`, `Node::translate_to_root` and `cpus`.
 
 ## What it reads
 
@@ -81,7 +81,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | A node's own property, by name, as a typed value | `Node::property_u32`, `Node::property_u64`, `Node::property_str`, `Node::property_str_list`, `Node::property_cells` |
 | The `/chosen` node, and the console its `stdout-path` names | `initial_ramdisk`, `boot_arguments`, `stdout`, then `Stdout::node`, `Stdout::options` |
 | The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency_hertz`, `Cpu::clock_frequency_hertz` |
-| The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
+| Every alias in `/aliases`, the path one names, and the node a device path that starts with one names | `aliases`, then `Alias::name`, `Alias::path`, `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 | A node's interrupts and their parents | `Node::interrupts` |

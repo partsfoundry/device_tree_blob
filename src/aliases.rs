@@ -4,7 +4,8 @@
 //! The Devicetree Specification (section 3.3) makes every property of `/aliases` an alias: the
 //! property name is the alias, and its value is the full path of a node. A client program that
 //! reads a device path, the `/chosen` `stdout-path` of section 3.6 included, must detect an alias
-//! there and use it. This module is that read, so no caller writes the walk itself.
+//! there and use it. This module is that read, so no caller writes the walk itself. `aliases` lists
+//! every alias at once.
 //!
 //! A value that is not one path from the root, ending in a zero byte, is refused rather than read,
 //! as libfdt's `fdt_get_alias_namelen` refuses one, because the path it would give is a prefix of
@@ -13,6 +14,7 @@
 //! [`find_node`](DeviceTreeBlob::find_node) takes absolute paths only and resolves no alias; the
 //! device-path lookup here is the call that does.
 
+use crate::node::Properties;
 use crate::{DeviceTreeBlob, Error, ErrorKind, Node, names_node};
 
 impl<'a> DeviceTreeBlob<'a> {
@@ -133,6 +135,146 @@ impl<'a> DeviceTreeBlob<'a> {
             Some(below) => descend(node, below),
         })
     }
+
+    /// Every alias in the root's `/aliases` node, as an iterator of [`Alias`].
+    ///
+    /// The aliases come in the order the blob holds them. A tree with no `/aliases` node, or an
+    /// empty one, lists none. A property with an empty name is skipped, because
+    /// [`alias_path`](Self::alias_path) reads the empty name as naming no alias; every other
+    /// property is listed, and two with one name are both listed, each with its own value. A value
+    /// that is not one absolute path is reported by [`Alias::path`] at that alias, and the walk goes
+    /// on to the next one.
+    ///
+    /// # Examples
+    ///
+    /// The JH7110 board's tree, which declares nine aliases:
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let serial: Vec<&[u8]> = tree
+    ///     .aliases()
+    ///     .map(|alias| alias.name())
+    ///     .filter(|name| name.starts_with(b"serial"))
+    ///     .collect();
+    /// assert_eq!(serial, [b"serial0"]);
+    /// assert_eq!(tree.aliases().count(), 9);
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    #[doc(alias = "of_alias_scan")]
+    pub fn aliases(&self) -> Aliases<'a> {
+        Aliases {
+            properties: self.find_node(b"/aliases").map(|node| node.properties()),
+        }
+    }
+}
+
+/// Every alias of a tree; [`DeviceTreeBlob::aliases`] hands this out.
+#[must_use = "iterators are lazy and do nothing unless consumed"]
+#[derive(Clone, Debug)]
+pub struct Aliases<'a> {
+    /// The properties of `/aliases`; `None` when the tree has no such node.
+    properties: Option<Properties<'a>>,
+}
+
+impl<'a> Iterator for Aliases<'a> {
+    type Item = Alias<'a>;
+
+    fn next(&mut self) -> Option<Alias<'a>> {
+        loop {
+            let property = self.properties.as_mut()?.next()?;
+            if property.name().is_empty() {
+                continue;
+            }
+            return Some(Alias {
+                name: property.name,
+                value: property.value,
+                value_at: property.value_at,
+            });
+        }
+    }
+}
+
+impl core::iter::FusedIterator for Aliases<'_> {}
+
+/// One property of `/aliases`: the alias and the value that names its path.
+///
+/// [`DeviceTreeBlob::aliases`] hands these out. The item is an `Alias` and not a `Result` so that
+/// a malformed value is reported by [`path`](Self::path) while the caller still holds the alias's
+/// name, and the walk goes on to the next property.
+#[derive(Clone, Copy)]
+pub struct Alias<'a> {
+    name: &'a [u8],
+    value: &'a [u8],
+    /// Where the value starts in the blob, so a refusal names it.
+    value_at: usize,
+}
+
+impl core::fmt::Debug for Alias<'_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Alias")
+            .field("name", &format_args!("{}", self.name.escape_ascii()))
+            .field("value", &format_args!("{}", self.value.escape_ascii()))
+            .finish()
+    }
+}
+
+impl<'a> Alias<'a> {
+    /// The alias, the property's name: `b"serial0"`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let first = tree.aliases().next().expect("the board declares aliases");
+    /// assert_eq!(first.name(), b"ethernet0");
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn name(&self) -> &'a [u8] {
+        self.name
+    }
+
+    /// The path the alias names, without its terminating zero byte, read as
+    /// [`alias_path`](DeviceTreeBlob::alias_path) reads it, so the two always agree.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::BadValue`] at the value when it is not one absolute path ending in a zero
+    /// byte: no terminating zero byte, a second string after the first, or a path that does not
+    /// start with `/`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use device_tree_blob::DeviceTreeBlob;
+    ///
+    /// let blob = include_bytes!(concat!(
+    ///     env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb"
+    /// ));
+    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
+    /// let serial = tree
+    ///     .aliases()
+    ///     .find(|alias| alias.name() == b"serial0")
+    ///     .expect("the console's alias");
+    /// assert_eq!(serial.path()?, b"/soc/serial@10000000");
+    /// # Ok::<(), device_tree_blob::Error>(())
+    /// ```
+    pub fn path(&self) -> Result<&'a [u8], Error> {
+        device_path(self.value, self.value_at)
+    }
 }
 
 /// The node the components of `below` name, walking down from `node`; `None` when one names no
@@ -154,7 +296,7 @@ fn descend<'a>(mut node: Node<'a>, below: &[u8]) -> Option<Node<'a>> {
 /// [`ErrorKind::BadValue`] at `value_at`. libfdt's `fdt_get_alias_namelen` refuses the first and
 /// third as it reads an alias; the second it accepts and reads as its first string, up to the first
 /// zero byte, so this crate is the stricter of the two.
-fn device_path(value: &[u8], value_at: usize) -> Result<&[u8], Error> {
+pub(crate) fn device_path(value: &[u8], value_at: usize) -> Result<&[u8], Error> {
     let refused = Error::new(ErrorKind::BadValue, value_at);
     let Some(path) = value.strip_suffix(&[0]) else {
         return Err(refused);
