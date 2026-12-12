@@ -101,7 +101,8 @@ impl<'a> DeviceTreeBlob<'a> {
 
     /// Every node, in the order of [`nodes`](Self::nodes), whose `compatible` property lists the
     /// entry `compatible`, matched as [`find_compatible`](Self::find_compatible) matches one, root
-    /// included. Pass the entry without a trailing zero byte: `"ns16550a"`, not `"ns16550a\0"`.    ///
+    /// included. Pass the entry without a trailing zero byte: `"ns16550a"`, not `"ns16550a\0"`.
+    ///
     /// # Examples
     ///
     /// QEMU's riscv64 `virt` machine has eight `virtio,mmio` transports:
