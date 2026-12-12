@@ -9,10 +9,10 @@ Expected to fail: the harness's `assert!(child_unit_cells <= MAXIMUM_CELLS)` and
 `assert!(widths.bytes() <= (4 + 4 + 1 + 4 + 4) * 4)`.
 
 diff --git a/src/interrupt.rs b/src/interrupt.rs
-index e59c6ad..f05e053 100644
+index bfc6361..dcf8a75 100644
 --- a/src/interrupt.rs
 +++ b/src/interrupt.rs
-@@ -337,7 +337,7 @@ impl EntryWidths {
+@@ -357,7 +357,7 @@ impl EntryWidths {
  /// A count of address cells may be zero: the specification's section 2.4.3 says a nexus or parent
  /// that needs no unit address declares `#address-cells = <0>`.
  fn valid_unit_cells(count: u32) -> bool {
