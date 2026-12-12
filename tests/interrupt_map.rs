@@ -18,7 +18,7 @@ fn flatten(entry: InterruptMapEntry<'_>) -> FlatEntry {
     (
         entry.child_unit_address().to_vec(),
         entry.child_specifier().to_vec(),
-        entry.parent().name().to_vec(),
+        entry.interrupt_parent().name().to_vec(),
         entry.parent_unit_address().to_vec(),
         entry.parent_specifier().to_vec(),
     )
@@ -160,13 +160,13 @@ fn the_jh7110_map_routes_every_pin_and_its_mask_ignores_the_unit() {
     // The mask is <0 0 0 7>: every address cell is ignored, so any device and function reaches the
     // pin's entry.
     let entry = bridge
-        .interrupt_map_lookup(&[0xdead_beef, 0x1234, 0x5678], &[3])
+        .find_interrupt_map_entry(&[0xdead_beef, 0x1234, 0x5678], &[3])
         .unwrap()
         .expect("pin 3");
     assert_eq!(entry.parent_specifier(), [3]);
     assert!(
         bridge
-            .interrupt_map_lookup(&[0, 0, 0], &[5])
+            .find_interrupt_map_entry(&[0, 0, 0], &[5])
             .unwrap()
             .is_none()
     );
@@ -184,39 +184,39 @@ fn the_riscv64_lookup_applies_the_device_and_pin_mask() {
         (0x1800, 4, 34),
     ] {
         let entry = bridge
-            .interrupt_map_lookup(&[device, 0, 0], &[pin])
+            .find_interrupt_map_entry(&[device, 0, 0], &[pin])
             .unwrap()
             .expect("a mapped pin");
         assert_eq!(entry.parent_specifier(), [input], "{device:#x} pin {pin}");
     }
     // The mask keeps only bits 11 and 12 of the first cell; everything else may be anything.
     let entry = bridge
-        .interrupt_map_lookup(&[0xffff_ffff, 0xaaaa, 0xbbbb], &[1])
+        .find_interrupt_map_entry(&[0xffff_ffff, 0xaaaa, 0xbbbb], &[1])
         .unwrap()
         .expect("device 0x1800's pin 1");
     assert_eq!(entry.parent_specifier(), [35]);
     // A pin outside 1 to 4, and pin 0, match no entry.
     assert!(
         bridge
-            .interrupt_map_lookup(&[0, 0, 0], &[5])
+            .find_interrupt_map_entry(&[0, 0, 0], &[5])
             .unwrap()
             .is_none()
     );
     assert!(
         bridge
-            .interrupt_map_lookup(&[0, 0, 0], &[0])
+            .find_interrupt_map_entry(&[0, 0, 0], &[0])
             .unwrap()
             .is_none()
     );
     // A pair of the wrong width is refused at the map's value.
-    let error = bridge.interrupt_map_lookup(&[0, 0], &[1]).unwrap_err();
+    let error = bridge.find_interrupt_map_entry(&[0, 0], &[1]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::BadValue);
     assert_eq!(
         error.offset(),
         value_offset(QEMU_RISCV64_VIRT, bridge, b"interrupt-map")
     );
     let error = bridge
-        .interrupt_map_lookup(&[0, 0, 0], &[1, 2])
+        .find_interrupt_map_entry(&[0, 0, 0], &[1, 2])
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::BadValue);
 }
@@ -243,7 +243,7 @@ fn an_absent_mask_compares_every_child_cell_and_a_zero_mask_compares_none() {
     let nexus = tree.find_node(b"/nexus").unwrap();
     assert_eq!(
         nexus
-            .interrupt_map_lookup(&[1], &[1])
+            .find_interrupt_map_entry(&[1], &[1])
             .unwrap()
             .unwrap()
             .parent_specifier(),
@@ -251,13 +251,18 @@ fn an_absent_mask_compares_every_child_cell_and_a_zero_mask_compares_none() {
     );
     assert_eq!(
         nexus
-            .interrupt_map_lookup(&[2], &[1])
+            .find_interrupt_map_entry(&[2], &[1])
             .unwrap()
             .unwrap()
             .parent_specifier(),
         [11]
     );
-    assert!(nexus.interrupt_map_lookup(&[3], &[1]).unwrap().is_none());
+    assert!(
+        nexus
+            .find_interrupt_map_entry(&[3], &[1])
+            .unwrap()
+            .is_none()
+    );
     // A mask of zeroes makes the first entry match whatever the pair holds.
     let zero = [0, 0];
     let masked = build(&Tree {
@@ -271,7 +276,7 @@ fn an_absent_mask_compares_every_child_cell_and_a_zero_mask_compares_none() {
     let nexus = tree.find_node(b"/nexus").unwrap();
     assert_eq!(
         nexus
-            .interrupt_map_lookup(&[3], &[1])
+            .find_interrupt_map_entry(&[3], &[1])
             .unwrap()
             .unwrap()
             .parent_specifier(),
@@ -290,7 +295,7 @@ fn an_absent_mask_compares_every_child_cell_and_a_zero_mask_compares_none() {
     let nexus = tree.find_node(b"/nexus").unwrap();
     assert_eq!(
         nexus
-            .interrupt_map_lookup(&[2], &[9])
+            .find_interrupt_map_entry(&[2], &[9])
             .unwrap()
             .unwrap()
             .parent_specifier(),
@@ -341,7 +346,7 @@ fn each_entry_reads_its_own_parents_counts() {
     );
     assert_eq!(
         nexus
-            .interrupt_map_lookup(&[], &[2])
+            .find_interrupt_map_entry(&[], &[2])
             .unwrap()
             .unwrap()
             .parent_specifier(),
@@ -401,7 +406,7 @@ fn a_parent_that_names_no_node_refuses_the_whole_map() {
     // The lookup refuses the same entry, and answers not even the first.
     for child_unit_address in [1, 2] {
         let error = nexus
-            .interrupt_map_lookup(&[child_unit_address], &[1])
+            .find_interrupt_map_entry(&[child_unit_address], &[1])
             .unwrap_err();
         assert_eq!(
             (error.kind(), error.offset()),
@@ -442,7 +447,7 @@ fn a_map_that_omits_the_parents_unit_address_answers_no_pin() {
     let error = nexus.interrupt_map().unwrap_err();
     assert_eq!((error.kind(), error.offset()), (ErrorKind::BadValue, at));
     for pin in 0..12 {
-        let error = nexus.interrupt_map_lookup(&[], &[pin, 0]).unwrap_err();
+        let error = nexus.find_interrupt_map_entry(&[], &[pin, 0]).unwrap_err();
         assert_eq!(
             (error.kind(), error.offset()),
             (ErrorKind::BadValue, at),
@@ -499,7 +504,7 @@ fn the_legacy_linux_phandle_names_the_parent() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let nexus = tree.find_node(b"/nexus").unwrap();
     let entry = nexus.interrupt_map().unwrap().unwrap().next().unwrap();
-    assert_eq!(entry.parent().name(), b"intc");
+    assert_eq!(entry.interrupt_parent().name(), b"intc");
     assert_eq!(entry.parent_specifier(), [12]);
 }
 
@@ -642,7 +647,7 @@ fn a_value_that_ends_inside_an_entry_is_refused_at_that_entry() {
         (error.kind(), error.offset()),
         (ErrorKind::BadValue, at + 16)
     );
-    let error = nexus.interrupt_map_lookup(&[1], &[1]).unwrap_err();
+    let error = nexus.find_interrupt_map_entry(&[1], &[1]).unwrap_err();
     assert_eq!(
         (error.kind(), error.offset()),
         (ErrorKind::BadValue, at + 16)
@@ -654,7 +659,7 @@ fn a_node_without_a_map_answers_none() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     let chosen = tree.find_node(b"/chosen").unwrap();
     assert!(chosen.interrupt_map().unwrap().is_none());
-    assert!(chosen.interrupt_map_lookup(&[], &[]).unwrap().is_none());
+    assert!(chosen.find_interrupt_map_entry(&[], &[]).unwrap().is_none());
 }
 
 #[test]
@@ -673,7 +678,12 @@ fn an_empty_map_has_no_entries_and_matches_nothing() {
     let nexus = tree.find_node(b"/nexus").unwrap();
     let mut map = nexus.interrupt_map().unwrap().unwrap();
     assert!(map.next().is_none());
-    assert!(nexus.interrupt_map_lookup(&[0], &[0]).unwrap().is_none());
+    assert!(
+        nexus
+            .find_interrupt_map_entry(&[0], &[0])
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -699,14 +709,14 @@ fn the_full_eight_child_cells_are_compared() {
     let nexus = tree.find_node(b"/nexus").unwrap();
     assert!(
         nexus
-            .interrupt_map_lookup(&[1, 2, 3, 4], &[5, 6, 7, 8])
+            .find_interrupt_map_entry(&[1, 2, 3, 4], &[5, 6, 7, 8])
             .unwrap()
             .is_some()
     );
     // The fourth specifier cell is compared: 9 is not 8.
     assert!(
         nexus
-            .interrupt_map_lookup(&[1, 2, 3, 4], &[5, 6, 7, 9])
+            .find_interrupt_map_entry(&[1, 2, 3, 4], &[5, 6, 7, 9])
             .unwrap()
             .is_none()
     );
@@ -724,7 +734,7 @@ fn an_entry_prints_its_cells_and_parent_name() {
         "{printed}"
     );
     assert!(printed.contains("child_specifier: [1]"), "{printed}");
-    assert!(printed.contains("parent: "), "{printed}");
+    assert!(printed.contains("interrupt_parent: "), "{printed}");
     assert!(printed.contains("plic@c000000"), "{printed}");
     assert!(printed.contains("parent_unit_address: []"), "{printed}");
     assert!(printed.contains("parent_specifier: [32]"), "{printed}");
@@ -750,7 +760,7 @@ fn the_mask_must_match_the_child_width() {
         });
         let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
         let nexus = tree.find_node(b"/nexus").unwrap();
-        let error = nexus.interrupt_map_lookup(&[1], &[1]).unwrap_err();
+        let error = nexus.find_interrupt_map_entry(&[1], &[1]).unwrap_err();
         assert_eq!(
             (error.kind(), error.offset()),
             (

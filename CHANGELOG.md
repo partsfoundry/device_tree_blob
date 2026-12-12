@@ -6,10 +6,10 @@ sentence beside it.
 ## Unreleased
 
 - New: `Node::interrupt_map` iterates a nexus node's `interrupt-map`, each entry's child unit
-  address, child specifier, parent node, parent unit address and parent specifier. Each
+  address, child specifier, interrupt parent, parent unit address and parent specifier. Each
   entry's width comes from the nexus's own two counts and its parent's two.
-  `Node::interrupt_map_lookup` applies `interrupt-map-mask` (all ones when absent) to a child
-  unit address and specifier and answers the first entry that matches. A truncated entry, a
+  `Node::find_interrupt_map_entry` applies `interrupt-map-mask` (all ones when absent) to a
+  child unit address and specifier and answers the first entry that matches. A truncated entry, a
   parent phandle that names no node, and a count outside its range are `ErrorKind::BadValue`.
   Both calls decode the whole map before they answer and refuse one that does not decode whole,
   because a misread entry width shows only in the entries after it.

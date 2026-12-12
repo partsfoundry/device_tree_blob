@@ -70,7 +70,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
-| The interrupts a nexus node maps, its `interrupt-map`, and the parent one maps to | `Node::interrupt_map`, `Node::interrupt_map_lookup` |
+| The interrupts a nexus node maps, its `interrupt-map`, and the parent one maps to | `Node::interrupt_map`, `Node::find_interrupt_map_entry` |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
 `DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
@@ -287,9 +287,9 @@ toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
   first cell of flags, and does not read `dma-ranges`.
-- `Node::interrupt_map_lookup` answers the first entry whose masked child cells match, and
+- `Node::find_interrupt_map_entry` answers the first entry whose masked child cells match, and
   it does not check the parent's `status`, which Linux's `of_irq_parse_raw` does. It reads one
-  nexus; a map that chains through another nexus needs the lookup again at `parent()`.
+  nexus; a map that chains through another nexus needs the lookup again at `interrupt_parent()`.
 - `Node::interrupt_map` refuses a map that does not decode whole, but it cannot tell a map
   written with the wrong entry width when the misread entries happen to end on the value's last
   cell and every handle they read names a node. The known case is an `interrupt-controller`

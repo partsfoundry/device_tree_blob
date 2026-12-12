@@ -193,7 +193,7 @@ fuzz_target!(|data: &[u8]| {
             address[..found.len()].copy_from_slice(found);
             let found = entry.child_specifier();
             specifier[..found.len()].copy_from_slice(found);
-            if let Ok(answer) = node.interrupt_map_lookup(
+            if let Ok(answer) = node.find_interrupt_map_entry(
                 &address[..entry.child_unit_address().len()],
                 &specifier[..entry.child_specifier().len()],
             ) {

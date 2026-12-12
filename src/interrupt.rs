@@ -78,8 +78,10 @@ impl<'a> InterruptMapEntry<'a> {
         &self.child_specifier[..self.child_specifier_cells]
     }
 
-    /// The interrupt parent the entry names, the node its `phandle` cell points at.
-    pub fn parent(&self) -> Node<'a> {
+    /// **Interrupt parent** (Devicetree Specification section 2.4): the node the entry's `phandle`
+    /// cell points at. It may be a controller, or another nexus whose own map translates the
+    /// parent specifier further.
+    pub fn interrupt_parent(&self) -> Node<'a> {
         self.parent
     }
 
@@ -97,13 +99,13 @@ impl<'a> InterruptMapEntry<'a> {
     }
 
     /// Whether this entry's child unit address and specifier, masked cell by cell, equal
-    /// `child_unit` and `specifier` masked the same way.
-    fn matches(&self, child_unit: &[u32], specifier: &[u32], mask: &[u32]) -> bool {
+    /// `child_unit_address` and `specifier` masked the same way.
+    fn matches(&self, child_unit_address: &[u32], specifier: &[u32], mask: &[u32]) -> bool {
         let found_unit = self.child_unit_address();
         let found_specifier = self.child_specifier();
         // The child unit is the first `A` cells of the mask; the specifier follows it.
         let (unit_mask, specifier_mask) = mask.split_at(found_unit.len());
-        for ((found, wanted), mask) in found_unit.iter().zip(child_unit).zip(unit_mask) {
+        for ((found, wanted), mask) in found_unit.iter().zip(child_unit_address).zip(unit_mask) {
             if found & mask != wanted & mask {
                 return false;
             }
@@ -124,7 +126,7 @@ impl core::fmt::Debug for InterruptMapEntry<'_> {
             .field("child_unit_address", &self.child_unit_address())
             .field("child_specifier", &self.child_specifier())
             .field(
-                "parent",
+                "interrupt_parent",
                 &format_args!("{}", self.parent.name().escape_ascii()),
             )
             .field("parent_unit_address", &self.parent_unit_address())
@@ -476,7 +478,7 @@ impl<'a> Node<'a> {
     /// whole. An entry's width depends on the parent it names, so an entry written with the wrong
     /// width shows only in the entries after it, or at the end of the value; a map refused at its
     /// fifth entry may have misread its first. Neither the iterator nor
-    /// [`interrupt_map_lookup`](Self::interrupt_map_lookup) answers from such a map.
+    /// [`find_interrupt_map_entry`](Self::find_interrupt_map_entry) answers from such a map.
     ///
     /// # Errors
     ///
@@ -503,7 +505,7 @@ impl<'a> Node<'a> {
     /// let entry = entries.next().expect("an entry");
     /// assert_eq!(entry.child_unit_address(), [0, 0, 0]);
     /// assert_eq!(entry.child_specifier(), [1]);
-    /// assert_eq!(entry.parent().name(), b"plic@c000000");
+    /// assert_eq!(entry.interrupt_parent().name(), b"plic@c000000");
     /// assert!(entry.parent_unit_address().is_empty());
     /// assert_eq!(entry.parent_specifier(), [32]);
     /// assert_eq!(entries.count(), 15);
@@ -560,23 +562,23 @@ impl<'a> Node<'a> {
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let bridge = tree.find_node("/soc/pci").expect("QEMU's PCI bridge");
     /// let entry = bridge
-    ///     .interrupt_map_lookup(&[0x1800, 0, 0], &[4])?
+    ///     .find_interrupt_map_entry(&[0x1800, 0, 0], &[4])?
     ///     .expect("device 0x1800's pin 4");
-    /// assert_eq!(entry.parent().name(), b"plic@c000000");
+    /// assert_eq!(entry.interrupt_parent().name(), b"plic@c000000");
     /// assert_eq!(entry.parent_specifier(), [34]);
-    /// assert!(bridge.interrupt_map_lookup(&[0, 0, 0], &[5])?.is_none());
+    /// assert!(bridge.find_interrupt_map_entry(&[0, 0, 0], &[5])?.is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn interrupt_map_lookup(
+    pub fn find_interrupt_map_entry(
         &self,
-        child_unit: &[u32],
+        child_unit_address: &[u32],
         child_specifier: &[u32],
     ) -> Result<Option<InterruptMapEntry<'a>>, Error> {
         let Some(mut map) = self.interrupt_map()? else {
             return Ok(None);
         };
         let refused = Error::new(ErrorKind::BadValue, map.entries.value_at);
-        if child_unit.len() != map.entries.unit_cells as usize
+        if child_unit_address.len() != map.entries.unit_cells as usize
             || child_specifier.len() != map.entries.interrupt_cells as usize
         {
             return Err(refused);
@@ -584,7 +586,7 @@ impl<'a> Node<'a> {
 
         // An absent mask leaves every bit set.
         let mut mask = [u32::MAX; MAXIMUM_CHILD_CELLS];
-        let child_cells = child_unit.len() + child_specifier.len();
+        let child_cells = child_unit_address.len() + child_specifier.len();
         if let Some(value) = self.property_bytes(b"interrupt-map-mask") {
             let mask_at = self.tree.offset_of(value);
             if value.len() != child_cells * 4 {
@@ -596,7 +598,8 @@ impl<'a> Node<'a> {
             }
         }
 
-        Ok(map.find(|entry| entry.matches(child_unit, child_specifier, &mask[..child_cells])))
+        Ok(map
+            .find(|entry| entry.matches(child_unit_address, child_specifier, &mask[..child_cells])))
     }
 }
 
