@@ -231,8 +231,8 @@ impl<'a> Node<'a> {
             .transpose()
     }
 
-    /// The node's own property `name` read as one `<string>`, without its NUL byte; `Ok(None)`
-    /// when the node has no such property.
+    /// The node's own property `name` read as one `<string>`, without its null (NUL) byte;
+    /// `Ok(None)` when the node has no such property.
     ///
     /// A value that is not one UTF-8 string followed by its only NUL byte is
     /// [`ErrorKind::BadValue`] at the value's offset, as [`Property::to_str`] refuses it. A list
