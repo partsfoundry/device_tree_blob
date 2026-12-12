@@ -141,9 +141,11 @@ impl<'a> DeviceTreeBlob<'a> {
     /// The aliases come in the order the blob holds them. A tree with no `/aliases` node, or an
     /// empty one, lists none. A property with an empty name is skipped, because
     /// [`alias_path`](Self::alias_path) reads the empty name as naming no alias; every other
-    /// property is listed, and two with one name are both listed, each with its own value. A value
-    /// that is not one absolute path is reported by [`Alias::path`] at that alias, and the walk goes
-    /// on to the next one.
+    /// property is listed, and two with one name are both listed, each with its own value; for the
+    /// second, [`alias_path`](Self::alias_path) gives the first one's path. A `phandle` property in
+    /// `/aliases` is listed like any other, and its four-byte value makes [`Alias::path`] return
+    /// [`ErrorKind::BadValue`], as `alias_path("phandle")` does. A value that is not one absolute
+    /// path is reported by [`Alias::path`] at that alias, and the walk goes on to the next one.
     ///
     /// # Examples
     ///
@@ -246,8 +248,9 @@ impl<'a> Alias<'a> {
         self.name
     }
 
-    /// The path the alias names, without its terminating zero byte, read as
-    /// [`alias_path`](DeviceTreeBlob::alias_path) reads it, so the two always agree.
+    /// The path the alias names, without its terminating zero byte, checked as
+    /// [`alias_path`](DeviceTreeBlob::alias_path) checks a value. For an alias whose name an earlier
+    /// property already holds, `alias_path` gives the earlier one's path.
     ///
     /// # Errors
     ///
