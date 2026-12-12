@@ -9,10 +9,10 @@ Expected to fail: the bounds check on `out[n]`, for any value of three nonempty,
 under one-cell addresses and sizes (24 bytes, two slots).
 
 diff --git a/src/lib.rs b/src/lib.rs
-index 81aee60..1808f1b 100644
+index 4dcd387..e65cda2 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1870,8 +1870,7 @@ fn decode_regions<R: FromPair>(
+@@ -1823,8 +1823,7 @@ fn decode_regions<R: FromPair>(
              return Err(Error::new(ErrorKind::RegionOverflow, pair_at));
          }
  
