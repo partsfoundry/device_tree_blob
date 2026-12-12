@@ -268,19 +268,19 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fifteen harnesses take
+Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the twenty-three harnesses take
 about 17 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
-Two harnesses take most of that: `a_token_refusal_names_its_token` about 400 seconds and
-`a_token_step_is_total_and_moves_forward` about 370. `decode_regions_stays_inside_its_output`
-takes about 90 seconds, `interrupt_map_entries_stay_inside_their_value` about 60, and each of the
-other twelve takes under 15.
+Two harnesses take most of that: `a_token_step_is_total_and_moves_forward` about 360 seconds and
+`a_token_refusal_names_its_token` about 350. `decode_regions_stays_inside_its_output`
+takes about 100 seconds, `to_str_list_is_total` about 60, `interrupt_map_entries_stay_inside_their_value`
+about 45, and each of the other eighteen under 25.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
-`register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
+`register_tool`, and `Found the following unsupported constructs`. It also prints about 5,700
 lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
-purpose, and a harness that finishes still ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
+purpose, and each harness ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
-is the last line, `Complete - 15 successfully verified harnesses, 0 failures, 15 total.`
+is the last line, `Complete - 23 successfully verified harnesses, 0 failures, 23 total.`
 To run one harness, give its full path:
 
 ```sh
