@@ -1,9 +1,7 @@
 //! The `/cpus` node and the CPU nodes under it.
 
-use crate::{
-    Children, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, MissingCellCounts, Node, Token,
-    integer,
-};
+use crate::cell_counts::{SPECIFICATION_DEFAULTS, children_count};
+use crate::{Children, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Token, integer};
 
 impl<'a> DeviceTreeBlob<'a> {
     /// Every CPU node, in the order the blob holds them: each child of `/cpus` that says
@@ -132,11 +130,11 @@ impl<'a> Cpu<'a> {
     ///
     /// The number of 32-bit cells a node's `reg` uses is its parent's `#address-cells`, which the
     /// specification requires `/cpus` to declare; a silent `/cpus` is read by the tree's
-    /// [`MissingCellCounts`] mode, as every other count is. A count of zero or above
-    /// [`MAXIMUM_CELLS`], an empty `reg`, a `reg` that is not a whole number of IDs, or an ID wider
-    /// than 64 bits is [`ErrorKind::BadValue`] at the value. A CPU node with no `reg` is refused
-    /// the same way, where its contents start. So `Ok` always holds at least one ID: a CPU with
-    /// none cannot be started.
+    /// [`MissingCellCounts`](crate::MissingCellCounts) mode, as every other count is. A count of
+    /// zero or above [`MAXIMUM_CELLS`], an empty `reg`, a `reg` that is not a whole number of IDs,
+    /// or an ID wider than 64 bits is [`ErrorKind::BadValue`] at the value. A CPU node with no
+    /// `reg` is refused the same way, where its contents start. So `Ok` always holds at least one
+    /// ID: a CPU with none cannot be started.
     ///
     /// # Examples
     ///
@@ -294,22 +292,18 @@ impl<'a> Cpu<'a> {
     /// ID.
     ///
     /// `/cpus` is a child of the root, so where it declares none the root's declaration is the
-    /// nearest one and the tree's [`MissingCellCounts`] mode decides exactly as it does for any
-    /// other `reg`.
+    /// nearest one. The tree's [`MissingCellCounts`](crate::MissingCellCounts) mode then decides
+    /// through the same rule every other `reg` is read by, so a change to a mode reaches both.
     fn id_cells(&self) -> Result<u32, Error> {
-        if let Some(cells) = declared_id_cells(self.cpus) {
-            return Ok(cells);
-        }
-        let root = declared_id_cells(self.node.tree.root());
-        match self.node.tree.missing_cell_counts {
-            MissingCellCounts::Strict if root == Some(2) => Ok(2),
-            MissingCellCounts::Strict => Err(Error::new(
-                ErrorKind::AmbiguousCellCounts,
-                self.cpus_begin_at(),
-            )),
-            MissingCellCounts::Inherited => Ok(root.unwrap_or(1)),
-            MissingCellCounts::SpecificationDefaults => Ok(2),
-        }
+        let declared = declared_id_cells(self.cpus);
+        let nearest = declared.or_else(|| declared_id_cells(self.node.tree.root()));
+        children_count(
+            declared.is_some(),
+            nearest,
+            SPECIFICATION_DEFAULTS.0,
+            self.node.tree.missing_cell_counts,
+        )
+        .ok_or_else(|| Error::new(ErrorKind::AmbiguousCellCounts, self.cpus_begin_at()))
     }
 }
 
