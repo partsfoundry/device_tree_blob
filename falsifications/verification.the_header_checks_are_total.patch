@@ -9,10 +9,10 @@ Expected to fail: the bounds check on `&bytes[..total]`, for any buffer whose he
 `totalsize` larger than the buffer.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index 46253c0..7e431aa 100644
+index 1446ee2..9aea5ba 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -334,7 +334,7 @@ impl<'a> DeviceTreeBlob<'a> {
+@@ -336,7 +336,7 @@ impl<'a> DeviceTreeBlob<'a> {
          }
  
          let total = header_field(bytes, 4)? as usize;
