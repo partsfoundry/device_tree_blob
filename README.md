@@ -100,19 +100,17 @@ A few behaviors a stranger may not expect:
 - `from_bytes` walks the reservation block and the whole structure block once. It refuses a blob
   that is not whole: an unknown token, unbalanced nesting, no root or two, a property after its
   node's first child, or a name with no terminator. A lookup on an accepted tree fails only on the
-  shape of a value it reads or, for `node_properties`, a full output slice.
+  shape of a value it reads or a full output slice.
 - A lookup on the tree walks the structure block from its first token and holds nothing between
   calls. A `Node` in hand remembers where its properties start, so `Node::property` walks from that
   node and not from the root; hold the `Node` from `find_node` or `find_compatible` to read several
   properties of one node. `Node::register_regions` and `Node::translate_to_root` still walk from
   the root, to read the cell counts and `ranges` above the node. The benchmark below measures the
   forms.
-- The five region lookups return iterators, since the crate has no allocator: each hands out one
-  `Result<Region, Error>` (or `Result<BusRegion, Error>`) per region and needs no buffer. A
-  refusal is the last item, so a caller that skips it (`flatten`) never reads a region from past
-  the fault as if it were the whole answer.
-- `node_properties` writes into a caller's slice of values and returns the count. A slice too short
-  is `ErrorKind::BufferTooSmall`, never a silent truncation.
+- The five region lookups need no buffer: each returns an iterator of `Result`, one region per
+  item, and a refusal is the last.
+- `node_properties` fills a caller's slice and returns the count; a slice too short is
+  `ErrorKind::BufferTooSmall`, never a silent truncation.
 - An `Error` carries the kind of fault, `Error::kind`, and the byte offset into the blob where the
   walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
   the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
@@ -227,9 +225,8 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - The alignment helper rounds up to a multiple of four, and the cursor skip never wraps, on a 64-bit
   or a 32-bit `usize`.
 - One token step is total and advances, so a walk ends.
-- A cell value wider than 64 bits is `BadValue`. The `reg` pair decoder takes any value of up to
-  16 bytes and any cell counts. It reads only whole pairs inside the value, each past the one
-  before, hands out only nonempty regions that do not wrap, and stops at a refusal.
+- A cell value wider than 64 bits is `BadValue`. Over any `reg` of up to 16 bytes, the pair decoder
+  yields whole pairs in order as nonempty regions that do not wrap, and stops at a refusal.
 - The header checks give a tree or an error for any buffer of up to 64 bytes, and the tree lies
   inside the buffer. An error from them names one of the header's 4-byte fields. A tree they
   return has its blocks after the header, aligned, in the specification's order and apart. The walk that
@@ -272,11 +269,10 @@ cargo kani
 ```
 
 Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fifteen harnesses take
-about 27 minutes of wall time together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
-Three harnesses take most of that: `region_pairs_stay_inside_their_value` about 660 seconds,
-`a_token_refusal_names_its_token` about 400 and `a_token_step_is_total_and_moves_forward` about
-370. `interrupt_map_entries_stay_inside_their_value` takes about 60, and each of the other eleven
-takes under 15. CI runs them in two shards.
+about 27 minutes together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
+`region_pairs_stay_inside_their_value` takes about 660 seconds, `a_token_refusal_names_its_token`
+400 and `a_token_step_is_total_and_moves_forward` 370. `interrupt_map_entries_stay_inside_their_value`
+takes 60; the rest take under 15. CI runs them in two shards.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
@@ -374,12 +370,11 @@ To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` 
   cell counts and `ranges` above it, so their cost grows with the node's position in the tree. A
   `Node` that remembers its ancestry would remove the walk; issue #50 tracks it.
 - The walkers are not proved.
-- The iterators that `DeviceTreeBlob::node_register_regions`, `memory_regions` and
-  `reserved_memory_regions` return take about 2,000 bytes of the caller's stack in a `no_std`
-  build. They track each open node's cell counts in arrays of one slot per depth for as long as
-  the caller walks them. They fit a 4 KiB stack with little to spare. Every other lookup
-  stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository root; its header lists the
-  nightly toolchain with `llvm-tools` and the two bare-metal targets that it needs.
+- The iterators of `DeviceTreeBlob::node_register_regions`, `memory_regions` and
+  `reserved_memory_regions` hold about 2,100 bytes of the caller's stack in a `no_std` build: each
+  open node's cell counts, one slot per depth. They fit a 4 KiB stack with little to spare. Every
+  other lookup stays under 1 KiB. `stack-check/frames` checks it from the repository root; its
+  header names the nightly toolchain and the two bare-metal targets it needs.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a
