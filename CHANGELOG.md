@@ -18,6 +18,10 @@ sentence beside it.
 - The README and the doc examples pass a `&str` where one reads better.
 - The README and the crate documentation state the scope: writing, editing, overlays and an owned
   tree are out of scope, and `dtoolkit` and `vm-fdt` cover them.
+- `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
+  hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
+  against either without a conversion. `{:#?}` still prints one field per line.
+  `tests/interface.rs` pins the output.
 
 ## 0.1.0
 

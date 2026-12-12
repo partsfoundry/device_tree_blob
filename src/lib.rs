@@ -54,10 +54,21 @@
 /// [`size_bytes`](Self::size_bytes), so a later check on a decoded value, or a later field (the
 /// node a region came from, say), breaks no caller. Build one with [`Region::new`] or
 /// [`Region::default`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Region {
     start: u64,
     size_bytes: u64,
+}
+
+/// Prints the start and the length in hexadecimal, as the tree and the datasheet write them.
+impl core::fmt::Debug for Region {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Region")
+            .field("start", &format_args!("{:#x}", self.start))
+            .field("size_bytes", &format_args!("{:#x}", self.size_bytes))
+            .finish()
+    }
 }
 
 impl Region {
