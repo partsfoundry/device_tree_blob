@@ -81,7 +81,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | A node's own property, by name, as a typed value | `Node::property_u32`, `Node::property_u64`, `Node::property_str`, `Node::property_str_list`, `Node::property_cells` |
 | The `/chosen` node, and the console its `stdout-path` names | `initial_ramdisk`, `boot_arguments`, `stdout`, then `Stdout::node`, `Stdout::options` |
 | The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency_hertz`, `Cpu::clock_frequency_hertz` |
-| Every alias in `/aliases`, the path one names, and the node a device path that starts with one names | `aliases`, then `Alias::name`, `Alias::path`, `alias_path`, `find_device_path` |
+| Every alias and its path, and the node a device path names | `aliases`, then `Alias::name`, `Alias::path`, `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 | A node's interrupts and their parents | `Node::interrupts` |
@@ -93,7 +93,7 @@ address.
 
 A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
 `&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
-answer alike, and so do `find_compatible("ns16550a")` and `find_compatible(b"ns16550a")`.
+answer alike.
 
 A few behaviors a stranger may not expect:
 
@@ -241,8 +241,7 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - An interrupt specifier is accepted exactly when the value holds its cells, read big-endian.
 - An `interrupt-map` entry's child and parent halves each consume exactly the cells their counts
   declare, or refuse `BadValue` at the entry, and no entry runs past its value.
-- A device path, the value of an alias, is accepted exactly when it starts with `/` and ends in its
-  only zero byte, for any value of up to six bytes. A refusal is `BadValue` at the value.
+- An alias's value is accepted exactly when it starts with `/` and ends in its only zero byte, else `BadValue`.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
 turns the harness red. The walkers are not proved. The tests in `tests/interrupt_map.rs` and
