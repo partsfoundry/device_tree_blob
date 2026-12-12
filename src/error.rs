@@ -218,7 +218,8 @@ pub enum ErrorKind {
     AmbiguousCellCounts,
     /// A reference that is well formed names no node: an `interrupt-parent`, an
     /// `interrupts-extended` entry or an `interrupt-map` entry whose handle is the `phandle` of no
-    /// node. Reported at the offset
+    /// node, or a `/chosen` `stdout-path` whose device path leads nowhere
+    /// ([`stdout`](DeviceTreeBlob::stdout)). Reported at the offset
     /// of the value that refers, so the caller sees which property points nowhere.
     ///
     /// A reference that is not well formed, such as an `interrupt-parent` value that is not one

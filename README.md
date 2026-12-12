@@ -79,7 +79,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `node_properties` |
 | A property's value as a typed value: one cell, one integer, a string, a string list, or cells | `Property::to_u32`, `Property::to_u64`, `Property::to_str`, `Property::to_str_list`, `Property::to_cells` |
 | A node's own property, by name, as a typed value | `Node::property_u32`, `Node::property_u64`, `Node::property_str`, `Node::property_str_list`, `Node::property_cells` |
-| The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
+| The `/chosen` node, and the console its `stdout-path` names | `initial_ramdisk`, `boot_arguments`, `stdout`, then `Stdout::node`, `Stdout::options` |
 | The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency_hertz`, `Cpu::clock_frequency_hertz` |
 | The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
