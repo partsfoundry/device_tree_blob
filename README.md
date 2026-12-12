@@ -48,13 +48,18 @@ fn main() -> Result<(), Error> {
 
     // Translated through every `ranges` above it, it is a processor physical address.
     assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+
+    // A node named by an alias from `/aliases` (section 3.3), as `/chosen` may name its console.
+    assert_eq!(tree.alias_path("serial0")?, Some(&b"/soc/serial@10000000"[..]));
+    let console = tree.find_device_path("serial0")?.expect("the alias names the UART");
+    assert_eq!(console.name(), serial.name());
     Ok(())
 }
 ```
 
 `include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`find_compatible` and `Node::translate_to_root`.
+`find_compatible`, `alias_path`, `find_device_path` and `Node::translate_to_root`.
 
 ## What it reads
 
@@ -65,13 +70,16 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The children of `/reserved-memory` | `reserved_memory_regions` |
 | The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` |
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
-| One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
+| The node a pointer handle names, and one property of it | `find_pointer_handle`, `pointer_handle_property` |
+| One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
+| The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 
-Build a tree with `DeviceTreeBlob::from_bytes`, or with the crate's one `unsafe` function,
-`DeviceTreeBlob::from_pointer`, when firmware hands over only an address.
+Build a tree with `DeviceTreeBlob::from_bytes`, or with `DeviceTreeBlob::from_pointer` or
+`from_pointer_with_options`, the crate's `unsafe` functions, when firmware hands over only an
+address.
 
 A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
 `&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
@@ -161,11 +169,29 @@ A few behaviors a stranger may not expect:
 - A lookup by name takes the whole name or the name before its unit address: `"serial"` names
   `serial@10000000` and never `serial-bus`. It stops at the first match.
   `find_compatible` is the strict form.
+- `find_node` takes a path from the root and resolves no alias, so `find_node("serial0")` is
+  `None`. `find_device_path` reads a device path as section 3.3 defines one: a path that does not
+  start with `/` begins with an alias name from `/aliases`. On a tree that aliases `serial0` to
+  `/soc/serial@10000000`, `find_device_path("serial0")` is that node, and `"serial0/port"`
+  continues below it. `alias_path` hands out the path itself. Both refuse an alias value that is
+  not one path from the root, ending in a zero byte, with `ErrorKind::BadValue` at the value. An
+  alias the tree does not declare is `Ok(None)`.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
-  length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB.
+  length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB. `from_pointer_with_options` takes that cap from
+  `ReadOptions::maximum_total_size_bytes`, so a known larger tree needs no copy.
 - A tree nested deeper than `MAXIMUM_DEPTH` (64) is refused with `ErrorKind::TooDeep`, and a
   `reg` under more than `MAXIMUM_CELLS` (4) cells is `ErrorKind::BadValue`.
+
+## What it does not do
+
+The crate reads a blob and never writes one: writing, editing, overlays and an owned tree are out
+of scope. `dtoolkit` edits a blob in place, growing it into the buffer's spare room, without an
+allocator, and offers an owned tree and overlays behind its `write` and `overlay` features.
+`vm-fdt` writes a new blob with an allocator. A caller with no allocator can add or resize a
+property, such as `/chosen`'s `linux,initrd-start`, with `dtoolkit`'s `FdtMut::from_slice` over a
+buffer with spare room. That does not add a node. The caller can then read the result back with
+this crate.
 
 ## What the proofs cover
 
@@ -300,15 +326,16 @@ to move.
 The repository holds one fuzz target, `fuzz/fuzz_targets/device_tree_blob_walk.rs`, which feeds
 arbitrary bytes through `from_bytes` and every lookup. `.github/workflows/fuzz.yml` runs it for five
 minutes every Tuesday at 06:45 UTC and on dispatch, and a crash, hang, out-of-memory or leak turns
-the run red. Its crash inputs are public. The crate's one `unsafe` item, `from_pointer`, is an
-`unsafe fn` that only `unsafe` code can call, and the target holds no `unsafe`. So every path the
-target runs is safe code, and a crash is a panic or a hang. To run it by hand you need a nightly
-toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
+the run red. Its crash inputs are public. The crate's `unsafe` items, `from_pointer` and
+`from_pointer_with_options`, are `unsafe fn`s that only `unsafe` code can call, and the target
+holds no `unsafe`. So every path the target runs is safe code, and a crash is a panic or a hang.
+To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` gives the commands.
 
 ## BUGS
 
-- `from_pointer` reads eight bytes through a raw pointer before it validates anything. That is the
-  crate's one `unsafe` function, and the caller must hand it a pointer to a blob.
+- `from_pointer` and `from_pointer_with_options` read eight bytes through a raw pointer before they
+  validate anything. They are the crate's `unsafe` functions, and the caller must hand each a
+  pointer to a blob.
 - Continuous integration builds the crate for a 32-bit target, `thumbv7em-none-eabi`, but runs no
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.

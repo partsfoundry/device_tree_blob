@@ -3,7 +3,8 @@
 // The items the documentation below links to.
 #[cfg(doc)]
 use crate::{
-    DeviceTreeBlob, MAXIMUM_CELLS, MAXIMUM_DEPTH, MAXIMUM_TOTAL_SIZE_BYTES, Node, PciRange, Region,
+    DeviceTreeBlob, MAXIMUM_CELLS, MAXIMUM_DEPTH, MAXIMUM_TOTAL_SIZE_BYTES, Node, PciRange,
+    ReadOptions, Region,
 };
 
 /// Why parsing the blob failed, and where.
@@ -152,9 +153,11 @@ pub enum ErrorKind {
     BadStructure,
     /// The structure block nests deeper than [`MAXIMUM_DEPTH`].
     TooDeep,
-    /// The header's `totalsize` is larger than [`MAXIMUM_TOTAL_SIZE_BYTES`], so
-    /// [`from_pointer`](DeviceTreeBlob::from_pointer) refused to build a slice of that length over
-    /// memory nobody has checked.
+    /// The header's `totalsize` is larger than the cap the pointer read was given,
+    /// [`MAXIMUM_TOTAL_SIZE_BYTES`] unless [`ReadOptions::maximum_total_size_bytes`] changes it, so
+    /// [`from_pointer`](DeviceTreeBlob::from_pointer) or
+    /// [`from_pointer_with_options`](DeviceTreeBlob::from_pointer_with_options) refused to build a
+    /// slice of that length over memory nobody has checked.
     #[non_exhaustive]
     TooLarge {
         /// The size the header claims.
