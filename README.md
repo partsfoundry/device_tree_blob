@@ -196,9 +196,8 @@ A few behaviors a stranger may not expect:
   `None`. `find_device_path` reads a device path as section 3.3 defines one: a path that does not
   start with `/` begins with an alias name from `/aliases`. On a tree that aliases `serial0` to
   `/soc/serial@10000000`, `find_device_path("serial0")` is that node, and `"serial0/port"`
-  continues below it. `alias_path` hands out the path itself. Both refuse an alias value that is
-  not one path from the root, ending in a zero byte, with `ErrorKind::BadValue` at the value. An
-  alias the tree does not declare is `Ok(None)`.
+  continues below it. `alias_path` hands out the path itself. Both refuse a malformed alias value
+  with `ErrorKind::BadValue` at the value. An alias the tree does not declare is `Ok(None)`.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
   length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB. `from_pointer_with_options` takes that cap from
