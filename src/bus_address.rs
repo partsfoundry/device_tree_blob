@@ -28,8 +28,18 @@ use crate::{
 /// ```
 #[doc(alias = "child-bus-address")]
 #[doc(alias = "bus_addr_t")]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BusAddress(u64);
+
+/// Prints the address in hexadecimal, as the tree and the datasheet write it: `BusAddress(0x10000000)`.
+impl core::fmt::Debug for BusAddress {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_tuple("BusAddress")
+            .field(&format_args!("{:#x}", self.0))
+            .finish()
+    }
+}
 
 /// Formats the address as hexadecimal, so `{:#x}` prints `0x10000000`.
 impl core::fmt::LowerHex for BusAddress {
@@ -85,10 +95,21 @@ impl BusAddress {
 ///
 /// The fields are private and read through [`start`](Self::start) and
 /// [`size_bytes`](Self::size_bytes). Build one with [`BusRegion::new`] or [`BusRegion::default`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BusRegion {
     start: BusAddress,
     size_bytes: u64,
+}
+
+/// Prints the start and the length in hexadecimal, as the tree and the datasheet write them.
+impl core::fmt::Debug for BusRegion {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("BusRegion")
+            .field("start", &self.start)
+            .field("size_bytes", &format_args!("{:#x}", self.size_bytes))
+            .finish()
+    }
 }
 
 impl BusRegion {

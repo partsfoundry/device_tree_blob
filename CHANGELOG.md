@@ -48,6 +48,10 @@ sentence beside it.
   checks more. Each item is a whole pair inside the value, past the one before. A region it hands
   out is nonempty and does not wrap, and nothing follows a refusal. The 0.1.0 proof took 24 bytes
   but stopped after two regions; the whole walk over 24 bytes runs the model checker out of memory.
+- `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
+  hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
+  against either without a conversion. `{:#?}` still prints one field per line.
+  `tests/interface.rs` pins the output.
 
 ## 0.1.0
 
