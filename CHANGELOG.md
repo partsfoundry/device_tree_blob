@@ -5,6 +5,34 @@ sentence beside it.
 
 ## Unreleased
 
+- `DeviceTreeBlob::cpus` walks `/cpus` and yields each CPU node, the child that says
+  `device_type = "cpu"` as the specification requires. `Cpu::hardware_ids` reads its
+  `reg` as one or more hardware identifiers (IDs) under `/cpus`'s `#address-cells`.
+  `Cpu::status` and `Cpu::enable_method` read how the firmware marks and starts a core.
+  `Cpu::timebase_frequency_hertz` and `Cpu::clock_frequency_hertz` read the node's own value, or
+  `/cpus`'s where the node declares none.
+  `tests/cpus.rs` pins the four-core QEMU aarch64 fixture, the QEMU riscv64 fixture and the
+  `VisionFive` 2 board fixture, the disabled core among them, and hand-built trees for the frequency
+  fallback and the cell-count modes.
+- `alias_path` reads the path an alias in `/aliases` names. `find_device_path` finds the node a
+  device path names: a path from the root, or an alias optionally followed by `/` and nodes below
+  it, as section 3.3 of the Devicetree Specification tells a client program to read one. An alias
+  value that is not one path from the root, ending in a zero byte, is `ErrorKind::BadValue` at the
+  value, from both. `find_node` still takes paths from the root and resolves no alias.
+- `DeviceTreeBlob::find_pointer_handle` returns the node whose `phandle`, or legacy
+  `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. The legacy
+  `linux,phandle` counts only when the node has no `phandle` of exactly one cell, as libfdt's
+  `fdt_get_phandle` reads it, so a node with `phandle = <1>` and `linux,phandle = <2>` is found by
+  1 and not by 2. A driver that
+  follows `clocks = <&crg 15>` reads the provider node itself, then as many of its properties as
+  it needs. `pointer_handle_property` is now that lookup then `Node::property`. Handle 0 and
+  0xffff_ffff name no node, as libfdt's `fdt_node_offset_by_phandle` treats them. `tests/pointer_handle.rs`
+  covers the fixture's handles, an absent one, both legacy and invalid ones, and the two calls
+  agreeing.
+- `pointer_handle_property` answers differently from 0.1.0 in three cases, each a fix toward
+  libfdt. A root that carries a handle is now found, where 0.1.0 skipped it. Handles 0 and
+  0xffff_ffff now find nothing, where 0.1.0 matched a node that declared them. When two nodes carry
+  the same handle, the outer one, first in pre-order, now wins, where 0.1.0 returned the inner one.
 - Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
   so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,
@@ -16,6 +44,20 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- A benchmark crate under `benchmarks/`, outside the published package and with no dependency
+  beyond this crate, times `from_bytes`, `find_node`, `node_property`, `Node::property`,
+  `pointer_handle_property` and both register lookups on the three fixtures and on a generated
+  8,257-node tree. The README states the numbers and the machine class, and the docs say that a
+  `Node` in hand starts at its own properties instead of searching from the root.
+- The README and the crate documentation state the scope: writing, editing, overlays and an owned
+  tree are out of scope, and `dtoolkit` and `vm-fdt` cover them.
+- New: `DeviceTreeBlob::from_pointer_with_options` reads a blob behind a pointer with a caller's
+  `ReadOptions`, whose `maximum_total_size_bytes` is the largest `totalsize` to believe. The cap
+  used to be the constant 2 MiB, and that constant is now the default. A tree with many overlays
+  applied, larger than that, reads without a copy into a slice, and a caller wanting a tighter
+  bound sets one. A cap above `isize::MAX` reads as `isize::MAX`, so a corrupt `totalsize` on a
+  32-bit target never reaches `from_raw_parts`. The options also carry the missing-cell-counts mode
+  into the tree read.
 - `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
   hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
   against either without a conversion. `{:#?}` still prints one field per line.
@@ -23,6 +65,14 @@ sentence beside it.
 - `Error` prints its byte `offset`, and `ErrorKind::BadMagic` and `BadToken` print `found` and
   `token`, in hexadecimal under `Debug`, as `Display` already does, so a logged error reads the
   same either way. `tests/interface.rs` pins the output.
+- `Property` reads its value as a typed value: `to_u32`, `to_u64`, `to_str`, `to_str_list` and
+  `to_cells`, each refusing a value of the wrong shape at its own offset. `tests/typed_values.rs`
+  reads every reader from the fixtures and pins each refusal.
+- `Node` reads its own property by name as a typed value: `property_u32`, `property_u64`,
+  `property_str`, `property_str_list` and `property_cells`. Each answers `Ok(None)` for an absent
+  property and refuses a malformed value as the `Property` reader of the same type does.
+  `Node::property` and the `node_property` lookups still return the raw bytes.
+  `tests/typed_reads_by_name.rs` reads each one absent, well formed and malformed.
 
 ## 0.1.0
 

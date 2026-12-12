@@ -3,7 +3,8 @@
 // The items the documentation below links to.
 #[cfg(doc)]
 use crate::{
-    DeviceTreeBlob, MAXIMUM_CELLS, MAXIMUM_DEPTH, MAXIMUM_TOTAL_SIZE_BYTES, Node, PciRange, Region,
+    DeviceTreeBlob, MAXIMUM_CELLS, MAXIMUM_DEPTH, MAXIMUM_TOTAL_SIZE_BYTES, Node, PciRange,
+    ReadOptions, Region,
 };
 
 /// Why parsing the blob failed, and where.
@@ -72,8 +73,10 @@ impl Error {
     /// - A fault in the structure block's tokens, names or nesting: the token. A block that ends
     ///   before its end token reports where the next token would start.
     /// - A value of the wrong shape: the value. A `reg` pair that wraps the address space, or
-    ///   holds a cell value wider than 64 bits, reports the pair, and a `ranges` entry of a
-    ///   Peripheral Component Interconnect (PCI) host bridge reports the entry.
+    ///   holds a cell value wider than 64 bits, reports the pair; a `reg` of a CPU node that
+    ///   holds no hardware ID or is not a whole number of them reports the value; and a `ranges`
+    ///   entry of a Peripheral Component Interconnect (PCI) host bridge reports the entry.
+    /// - A CPU node with no `reg`: where the node's contents start.
     /// - A bus address with no translation: the ancestor with no `ranges`, or the `ranges` value
     ///   with no window that holds the region.
     /// - A full output slice: the reservation entry, `reg` pair or node that found no room.
@@ -142,10 +145,12 @@ pub enum ErrorKind {
     Truncated,
     /// A value has the wrong shape for what it holds: an integer property that is neither 4 nor 8
     /// bytes long, a node or property name with no terminating zero byte inside its block, a `reg`
-    /// that does not fit a [`Region`], or a PCI host bridge's `ranges` that does not fit a
-    /// [`PciRange`]. A `reg` does not fit for a cell count above [`MAXIMUM_CELLS`], a nonzero cell
-    /// above the low two (a value wider than 64 bits), or a length that is not a whole number of
-    /// (address, size) pairs. [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not.
+    /// that does not fit a [`Region`] or a CPU node's hardware IDs, or a PCI host bridge's `ranges`
+    /// that does not fit a [`PciRange`]. A `reg` does not fit for a cell count above
+    /// [`MAXIMUM_CELLS`], a nonzero cell above the low two (a value wider than 64 bits), or a
+    /// length that is not a whole number of (address, size) pairs, or of IDs on a CPU node; a CPU
+    /// node's `reg` also does not fit for a zero cell count or an empty value.
+    /// [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not.
     BadValue,
     /// A token this parser does not recognize. The structure block is malformed.
     #[non_exhaustive]
@@ -163,9 +168,11 @@ pub enum ErrorKind {
     BadStructure,
     /// The structure block nests deeper than [`MAXIMUM_DEPTH`].
     TooDeep,
-    /// The header's `totalsize` is larger than [`MAXIMUM_TOTAL_SIZE_BYTES`], so
-    /// [`from_pointer`](DeviceTreeBlob::from_pointer) refused to build a slice of that length over
-    /// memory nobody has checked.
+    /// The header's `totalsize` is larger than the cap the pointer read was given,
+    /// [`MAXIMUM_TOTAL_SIZE_BYTES`] unless [`ReadOptions::maximum_total_size_bytes`] changes it, so
+    /// [`from_pointer`](DeviceTreeBlob::from_pointer) or
+    /// [`from_pointer_with_options`](DeviceTreeBlob::from_pointer_with_options) refused to build a
+    /// slice of that length over memory nobody has checked.
     #[non_exhaustive]
     TooLarge {
         /// The size the header claims.

@@ -138,6 +138,45 @@ fn the_header_checks_are_total() {
     }
 }
 
+/// Falsification: replayable `falsifications/verification.the_pointer_size_ceiling_is_exact.patch`
+/// **The pointer read's size cap is exact.** For any `totalsize` and any cap, the check that
+/// guards the slice a pointer read builds accepts exactly the sizes at or below both the cap and
+/// `isize::MAX`, and refuses a larger one with `TooLarge`, naming that size at the header's size
+/// field.
+#[kani::proof]
+fn the_pointer_size_ceiling_is_exact() {
+    let total: usize = kani::any();
+    let maximum: usize = kani::any();
+    match check_total_size(total, maximum) {
+        Ok(()) => {
+            assert!(total <= maximum);
+            assert!(total <= isize::MAX as usize);
+        }
+        Err(error) => {
+            assert!(total > maximum || total > isize::MAX as usize);
+            assert_eq!(error.offset(), 4);
+            assert!(matches!(
+                error.kind(),
+                ErrorKind::TooLarge { total_size_bytes } if total_size_bytes == total
+            ));
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_raised_ceiling_never_exceeds_the_largest_isize.patch`
+/// **A raised ceiling stays under `isize::MAX`.** For any `totalsize` and any cap, even
+/// `usize::MAX`, a size the check admits is at most `isize::MAX`, the longest length
+/// `from_raw_parts` accepts. On a 32-bit target a corrupt `totalsize` can exceed it, so without the
+/// clamp a caller who wants no bound would reach `from_raw_parts` with an invalid length.
+#[kani::proof]
+fn a_raised_ceiling_never_exceeds_the_largest_isize() {
+    let total: usize = kani::any();
+    let maximum: usize = kani::any();
+    if check_total_size(total, maximum).is_ok() {
+        assert!(total <= isize::MAX as usize);
+    }
+}
+
 /// Falsification: replayable `falsifications/verification.a_header_refusal_names_a_header_field.patch`
 /// **A header refusal names a header field.** For any buffer of up to 64 bytes, an error from the
 /// header checks of `from_bytes` carries the offset of one of the header's 4-byte fields, so a
@@ -300,6 +339,174 @@ fn pci_ranges_refuse_a_short_or_misaligned_value() {
         Err(error) => {
             assert!(!whole);
             assert_eq!(error, Error::new(ErrorKind::BadValue, value_at));
+        }
+    }
+}
+
+/// Enough bytes for a property value of up to three cells.
+const VALUE_N: usize = 12;
+
+/// Falsification: replayable `falsifications/verification.to_u32_is_total.patch`
+/// **`to_u32` is total: no offset panics.** For any value and offset, `to_u32` returns `Ok` or
+/// `Err(BadValue)`, never panicking; an `Ok` means the value was exactly four big-endian bytes and
+/// the error carries the value's own offset.
+#[kani::proof]
+fn to_u32_is_total() {
+    let bytes: [u8; VALUE_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_u32() {
+        Ok(value_read) => {
+            assert_eq!(length, 4);
+            assert_eq!(value_read, u32::from_be_bytes(value.try_into().unwrap()));
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.to_u64_is_total.patch`
+/// **`to_u64` is total: no offset panics.** As `to_u32`, for the 8-byte read.
+#[kani::proof]
+fn to_u64_is_total() {
+    let bytes: [u8; VALUE_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_u64() {
+        Ok(value_read) => {
+            assert_eq!(length, 8);
+            assert_eq!(value_read, u64::from_be_bytes(value.try_into().unwrap()));
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.to_cells_is_total.patch`
+/// **`to_cells` is total: no offset panics.** For any value and offset, `to_cells` returns `Ok` or
+/// `Err(BadValue)`, never panicking; an `Ok` means the value is a whole number of cells and the
+/// iterator yields exactly those big-endian cells.
+#[kani::proof]
+#[kani::unwind(8)]
+fn to_cells_is_total() {
+    let bytes: [u8; VALUE_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_cells() {
+        Ok(cells) => {
+            assert!(length.is_multiple_of(4));
+            let mut count = 0;
+            for cell in cells {
+                let cell_bytes = &value[count * 4..count * 4 + 4];
+                assert_eq!(cell, u32::from_be_bytes(cell_bytes.try_into().unwrap()));
+                count += 1;
+            }
+            assert_eq!(count, length / 4);
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Enough bytes for every shape the string readers tell apart: an interior NUL with text on
+/// both sides (`a\0b\0`), an empty entry (`\0\0`), three entries (`a\0\0\0`) and a two-byte
+/// UTF-8 character before a NUL. Each harness finishes in under two minutes at this bound.
+const STRING_N: usize = 5;
+
+/// Falsification: replayable `falsifications/verification.to_str_is_total.patch`
+/// **`to_str` is total and returns exactly one string.** For any value and offset, `to_str`
+/// returns `Ok` or `Err(BadValue)` at the value's offset, never panicking. An `Ok` means the value
+/// ended with its only NUL byte and the string is every byte before it.
+#[kani::proof]
+#[kani::unwind(7)]
+fn to_str_is_total() {
+    let bytes: [u8; STRING_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_str() {
+        Ok(text) => {
+            assert_eq!(text.len() + 1, length);
+            assert_eq!(text.as_bytes(), &value[..length - 1]);
+            assert_eq!(value[length - 1], 0);
+            assert!(!text.as_bytes().contains(&0));
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.to_str_list_is_total.patch`
+/// **`to_str_list` is total and its entries rebuild the value.** For any value and offset,
+/// `to_str_list` returns `Ok` or `Err(BadValue)` at the value's offset, never panicking. On `Ok`,
+/// walking the list never panics either, yields one entry per NUL byte, and the entries, each
+/// followed by a NUL, are the value byte for byte.
+#[kani::proof]
+#[kani::unwind(7)]
+fn to_str_list_is_total() {
+    let bytes: [u8; STRING_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_str_list() {
+        Ok(entries) => {
+            assert_eq!(value.last(), Some(&0));
+            let mut at = 0;
+            let mut count = 0;
+            for entry in entries {
+                let end = at + entry.len();
+                assert_eq!(entry.as_bytes(), &value[at..end]);
+                assert_eq!(value[end], 0);
+                at = end + 1;
+                count += 1;
+            }
+            assert_eq!(at, length);
+            assert_eq!(count, value.iter().filter(|&&b| b == 0).count());
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
         }
     }
 }
