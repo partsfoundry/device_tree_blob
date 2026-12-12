@@ -449,7 +449,7 @@ impl<'a> Property<'a> {
     }
 }
 
-/// One 32-bit big-endian cell of a property value: an iterator over `u32` cells.
+/// An iterator over the 32-bit big-endian cells of a property value.
 ///
 /// [`Property::as_cells`] hands these out.
 #[must_use = "iterators are lazy and do nothing unless consumed"]
@@ -501,7 +501,7 @@ impl<'a> Iterator for StringList<'a> {
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        // Each entry is at least one byte plus its NUL, so there are at most `rest.len()` entries.
+        // Each entry is at least its NUL byte, so there are at most `rest.len()` entries.
         (0, Some(self.rest.len()))
     }
 }
