@@ -9,10 +9,10 @@ Expected to fail: the subtraction overflow check on `depth - 1`, for any accepte
 structure block starts with token 2.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index cd98720..111a1f6 100644
+index c4f9dea..0e0193f 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1709,9 +1709,7 @@ impl<'a> Tokens<'a> {
+@@ -1710,9 +1710,7 @@ impl<'a> Tokens<'a> {
                  }
                  FDT_END_NODE => {
                      let depth = self.depth;
