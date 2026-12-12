@@ -20,6 +20,9 @@ sentence beside it.
   hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
   against either without a conversion. `{:#?}` still prints one field per line.
   `tests/interface.rs` pins the output.
+- `Error` prints its byte `offset`, and `ErrorKind::BadMagic` and `BadToken` print `found` and
+  `token`, in hexadecimal under `Debug`, as `Display` already does, so a logged error reads the
+  same either way. `tests/interface.rs` pins the output.
 
 ## 0.1.0
 

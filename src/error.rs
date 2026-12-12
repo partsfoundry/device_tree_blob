@@ -23,11 +23,22 @@ use crate::{
 /// assert_eq!(error.offset(), 0);
 /// assert_eq!(error.to_string(), "bad device tree magic 0x00000000 at byte offset 0x0");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Error {
     kind: ErrorKind,
     offset: usize,
+}
+
+/// Prints the offset in hexadecimal, as `Display` does and as a hex dump numbers its bytes.
+impl core::fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Error")
+            .field("kind", &self.kind)
+            .field("offset", &format_args!("{:#x}", self.offset))
+            .finish()
+    }
 }
 
 impl Error {
@@ -105,7 +116,7 @@ impl core::error::Error for Error {}
 /// The enum is `#[non_exhaustive]`: a later fault gets its own variant without breaking a caller.
 /// So is each variant with fields, so a later field breaks no caller either; match one with
 /// `{ .. }`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ErrorKind {
     /// The first four bytes were not `0xd00dfeed`. Either the pointer is wrong or the
@@ -196,6 +207,43 @@ pub enum ErrorKind {
     /// no node on the path declares one, the root's children included. The table on
     /// [`MissingCellCounts`](crate::MissingCellCounts) lists the other readers.
     AmbiguousCellCounts,
+}
+
+/// Prints the magic and the token in hexadecimal, as `Display` does; the other fields stay decimal.
+impl core::fmt::Debug for ErrorKind {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            ErrorKind::BadMagic { found } => formatter
+                .debug_struct("BadMagic")
+                .field("found", &format_args!("{found:#x}"))
+                .finish(),
+            ErrorKind::UnsupportedVersion {
+                version,
+                last_compatible_version,
+            } => formatter
+                .debug_struct("UnsupportedVersion")
+                .field("version", version)
+                .field("last_compatible_version", last_compatible_version)
+                .finish(),
+            ErrorKind::Truncated => formatter.write_str("Truncated"),
+            ErrorKind::BadValue => formatter.write_str("BadValue"),
+            ErrorKind::BadToken { token } => formatter
+                .debug_struct("BadToken")
+                .field("token", &format_args!("{token:#x}"))
+                .finish(),
+            ErrorKind::BufferTooSmall => formatter.write_str("BufferTooSmall"),
+            ErrorKind::BadStructure => formatter.write_str("BadStructure"),
+            ErrorKind::TooDeep => formatter.write_str("TooDeep"),
+            ErrorKind::TooLarge { total_size_bytes } => formatter
+                .debug_struct("TooLarge")
+                .field("total_size_bytes", total_size_bytes)
+                .finish(),
+            ErrorKind::RegionOverflow => formatter.write_str("RegionOverflow"),
+            ErrorKind::BadLayout => formatter.write_str("BadLayout"),
+            ErrorKind::Untranslatable => formatter.write_str("Untranslatable"),
+            ErrorKind::AmbiguousCellCounts => formatter.write_str("AmbiguousCellCounts"),
+        }
+    }
 }
 
 impl core::fmt::Display for ErrorKind {
