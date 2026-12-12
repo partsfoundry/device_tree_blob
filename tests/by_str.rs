@@ -10,6 +10,9 @@
 use device_tree_blob::{BusRegion, CompatibleNodes, DeviceTreeBlob, Node, Region};
 use std::collections::BTreeSet;
 
+mod common;
+use common::fill;
+
 const FIXTURES: [&[u8]; 3] = [
     include_bytes!("fixtures/qemu-riscv64-virt.dtb"),
     include_bytes!("fixtures/qemu-aarch64-virt.dtb"),
@@ -209,8 +212,11 @@ fn name_lookups_answer_a_str_as_their_bytes() {
             let mut by_str = [BusRegion::default(); 8];
             let mut by_bytes = [BusRegion::default(); 8];
             assert_eq!(
-                tree.node_register_regions(node.name.as_str(), &mut by_str),
-                tree.node_register_regions(node.name.as_bytes(), &mut by_bytes),
+                fill(tree.node_register_regions(node.name.as_str()), &mut by_str),
+                fill(
+                    tree.node_register_regions(node.name.as_bytes()),
+                    &mut by_bytes
+                ),
                 "node_register_regions({:?})",
                 node.name
             );
@@ -463,21 +469,30 @@ fn every_form_of_a_register_lookup_answers_alike() {
     let mut by_literal = [BusRegion::default(); 8];
     let mut by_string = [BusRegion::default(); 8];
     let mut by_vec = [BusRegion::default(); 8];
-    let count = tree.node_register_regions("serial", &mut by_str).unwrap();
+    let count = fill(tree.node_register_regions("serial"), &mut by_str).unwrap();
     assert_eq!(
-        tree.node_register_regions("serial".as_bytes(), &mut by_slice),
+        fill(
+            tree.node_register_regions("serial".as_bytes()),
+            &mut by_slice
+        ),
         Ok(count)
     );
     assert_eq!(
-        tree.node_register_regions(b"serial", &mut by_literal),
+        fill(tree.node_register_regions(b"serial"), &mut by_literal),
         Ok(count)
     );
     assert_eq!(
-        tree.node_register_regions(String::from("serial"), &mut by_string),
+        fill(
+            tree.node_register_regions(&String::from("serial")),
+            &mut by_string
+        ),
         Ok(count)
     );
     assert_eq!(
-        tree.node_register_regions("serial".as_bytes().to_vec(), &mut by_vec),
+        fill(
+            tree.node_register_regions(&"serial".as_bytes().to_vec()),
+            &mut by_vec
+        ),
         Ok(count)
     );
     answers(
@@ -520,6 +535,6 @@ fn the_fixtures_are_real_trees() {
         let tree = DeviceTreeBlob::from_bytes(blob).unwrap();
         assert!(tree.nodes().count() > 10);
         let mut ram = [Region::default(); 8];
-        assert!(tree.memory_regions(&mut ram).is_ok());
+        assert!(fill(tree.memory_regions(), &mut ram).is_ok());
     }
 }

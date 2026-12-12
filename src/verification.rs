@@ -1,5 +1,5 @@
 use super::*;
-use crate::regions::{RegionIterator, RegionPairs};
+use crate::regions::RegionPairs;
 
 /// Enough bytes to place a `be64` read at a few different offsets.
 const N: usize = 12;

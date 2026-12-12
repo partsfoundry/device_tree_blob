@@ -8,7 +8,7 @@
 
 use crate::{
     DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node, Region, ancestry::Ancestry, cells,
-    read_into, regions::RegisterRegions,
+    regions::RegisterRegions,
 };
 
 /// An address on the bus a node sits on, as its `reg` gives it, before any `ranges` is applied.
@@ -203,22 +203,28 @@ impl<'a> Node<'a> {
 
     /// The node's own `reg`, decoded with its parent's `#address-cells` and `#size-cells` (what the
     /// tree's [`MissingCellCounts`](crate::MissingCellCounts) says when the parent declares none),
-    /// written into `out` as regions of the bus the node sits on. Returns how many it wrote: zero for the root, or a node with no `reg`.
+    /// one region of the bus the node sits on at a time. The root and a node with no `reg` yield
+    /// no region.
     ///
-    /// A zero-length pair is skipped, as every lookup of the crate skips one.
+    /// A zero-length pair is skipped, as every lookup of the crate skips one. Each item is a
+    /// [`BusRegion`], or the refusal of the `reg` value it came from; a refusal is the last item.
+    ///
+    /// fdt's `FdtNode::reg` returns a node's `reg` as an iterator under the same plain name, and
+    /// OpenBSD's `fdt_get_reg` reads one entry by index on demand.
     ///
     /// # Errors
     ///
-    /// As [`DeviceTreeBlob::node_register_regions`]: [`ErrorKind::BufferTooSmall`],
+    /// Each refusal is an item, as for [`DeviceTreeBlob::node_register_regions`]:
     /// [`ErrorKind::RegionOverflow`], [`ErrorKind::BadValue`] and
     /// [`ErrorKind::AmbiguousCellCounts`].
     ///
     /// # Examples
     ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
+    /// A driver maps each of its device's register windows. QEMU's riscv64 `virt` machine, as the
+    /// crate's test fixture holds it:
     ///
     /// ```
-    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
+    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Region};
     ///
     /// let blob = include_bytes!(concat!(
     ///     env!("CARGO_MANIFEST_DIR"),
@@ -226,43 +232,17 @@ impl<'a> Node<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let serial = tree.find_node("/soc/serial").expect("QEMU's UART");
-    /// let mut uart = [BusRegion::default(); 1];
-    /// let found = serial.register_regions(&mut uart)?;
-    /// assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
+    /// for window in serial.register_regions() {
+    ///     let window = window?;
+    ///     assert_eq!(window, BusRegion::new(BusAddress::new(0x1000_0000), 0x100));
+    ///     assert_eq!(serial.translate_to_root(window)?, Region::new(0x1000_0000, 0x100));
+    /// }
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "reg")]
     #[doc(alias = "of_get_address")]
     #[doc(alias = "fdt_get_reg")]
-    pub fn register_regions(&self, out: &mut [BusRegion]) -> Result<usize, Error> {
-        read_into(self.iter_register_regions(), out)
-    }
-
-    /// The node's own `reg` as an iterator, one region at a time;
-    /// [`register_regions`](Self::register_regions) fills an array instead.
-    ///
-    /// Each item is a [`BusRegion`] on the bus the node sits on, or the refusal of the `reg` value
-    /// it came from. The root and a node with no `reg` yield nothing. A refusal ends the walk.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let serial = tree.find_node("/soc/serial").expect("QEMU's UART");
-    /// let mut uart = serial.iter_register_regions();
-    /// assert_eq!(uart.next(), Some(Ok(BusRegion::new(BusAddress::new(0x1000_0000), 0x100))));
-    /// assert_eq!(uart.next(), None);
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    #[doc(alias = "of_get_address")]
-    #[doc(alias = "fdt_get_reg")]
-    pub fn iter_register_regions(&self) -> RegisterRegions<'a> {
+    pub fn register_regions(&self) -> RegisterRegions<'a> {
         RegisterRegions::new(self)
     }
 
@@ -301,9 +281,8 @@ impl<'a> Node<'a> {
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
-    /// let mut uart = [BusRegion::default(); 1];
-    /// serial.register_regions(&mut uart)?;
-    /// assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+    /// let uart: BusRegion = serial.register_regions().next().expect("one window")?;
+    /// assert_eq!(serial.translate_to_root(uart)?, Region::new(0x1000_0000, 0x100));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "of_translate_address")]

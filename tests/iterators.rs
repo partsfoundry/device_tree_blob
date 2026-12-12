@@ -1,11 +1,12 @@
-//! The iterator forms of the region lookups answer what the slice forms answer.
+//! The region lookups hand out their regions one at a time.
 //!
-//! Every fixture is read once through each pair of forms: the reservation block, the memory nodes,
-//! `/reserved-memory`, and, for every node, its own `reg` and the lookup of a node by name. The
-//! hand-built trees below put a fault where a fixture has none, so each refusal is pinned to its
-//! kind and its offset, not just to agreement between two walks over the same code.
+//! Every fixture is read through each lookup: the reservation block, the memory nodes,
+//! `/reserved-memory`, every node's own `reg`, and the lookup of every node by name, which is held
+//! to the first node of that name read through [`Node::register_regions`]. The hand-built trees
+//! below put a fault where a fixture has none, so each refusal is pinned to its kind and its offset,
+//! and to being the last item.
 
-use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Error, ErrorKind, Region};
+use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Error, ErrorKind, Node, Region};
 
 const FIXTURES: [&[u8]; 6] = [
     include_bytes!("fixtures/qemu-riscv64-virt.dtb"),
@@ -21,82 +22,66 @@ fn iterated<T>(items: impl Iterator<Item = Result<T, Error>>) -> Result<Vec<T>, 
     items.collect()
 }
 
-/// What a slice form fills, or the refusal it gives.
-fn filled<T: Default + Clone>(
-    mut write: impl FnMut(&mut [T]) -> Result<usize, Error>,
-    capacity: usize,
-) -> Result<Vec<T>, Error> {
-    let mut out = vec![T::default(); capacity];
-    let found = write(&mut out)?;
-    out.truncate(found);
-    Ok(out)
-}
-
-/// **The reservation block reads the same through both forms, on every fixture.**
+/// **Every fixture's reservation block reads to its terminator without a refusal.**
 #[test]
-fn every_fixtures_reservations_agree() {
+fn every_fixtures_reservations_read_whole() {
     for (index, fixture) in FIXTURES.iter().enumerate() {
         let tree = DeviceTreeBlob::from_bytes(fixture).expect("a fixture parses");
-        let expected = iterated(tree.iter_memory_reservations()).expect("no reservation wraps");
-        let actual = filled(|out| tree.memory_reservations(out), expected.len()).expect("it fits");
-        assert_eq!(actual, expected, "fixture {index}");
+        let regions = iterated(tree.memory_reservations()).expect("no reservation wraps");
+        assert_eq!(
+            regions.len(),
+            tree.memory_reservations().count(),
+            "fixture {index}"
+        );
     }
 }
 
-/// **The memory nodes read the same through both forms, on every fixture.**
+/// **Every fixture declares RAM, and its memory nodes read without a refusal.**
 #[test]
-fn every_fixtures_memory_regions_agree() {
+fn every_fixtures_memory_regions_read_whole() {
     for (index, fixture) in FIXTURES.iter().enumerate() {
         let tree = DeviceTreeBlob::from_bytes(fixture).expect("a fixture parses");
-        let expected = iterated(tree.iter_memory_regions()).expect("no memory reg is malformed");
-        assert!(!expected.is_empty(), "fixture {index} declares RAM");
-        let actual = filled(|out| tree.memory_regions(out), expected.len()).expect("it fits");
-        assert_eq!(actual, expected, "fixture {index}");
+        let banks = iterated(tree.memory_regions()).expect("no memory reg is malformed");
+        assert!(!banks.is_empty(), "fixture {index} declares RAM");
     }
 }
 
-/// **`/reserved-memory` reads the same through both forms, on every fixture.**
+/// **Every fixture's `/reserved-memory` reads without a refusal.**
 #[test]
-fn every_fixtures_reserved_memory_agrees() {
+fn every_fixtures_reserved_memory_reads_whole() {
     for (index, fixture) in FIXTURES.iter().enumerate() {
         let tree = DeviceTreeBlob::from_bytes(fixture).expect("a fixture parses");
-        let expected =
-            iterated(tree.iter_reserved_memory_regions()).expect("no region is malformed");
-        let actual =
-            filled(|out| tree.reserved_memory_regions(out), expected.len()).expect("it fits");
-        assert_eq!(actual, expected, "fixture {index}");
+        iterated(tree.reserved_memory_regions())
+            .unwrap_or_else(|error| panic!("fixture {index}: {error}"));
     }
 }
 
-/// **Every node's own `reg` reads the same through both forms, on every fixture.**
+/// **A register lookup by name answers what the first node that name names answers through its
+/// own `reg`, for every node name, on every fixture.** The two walks share the pair decoder and nothing
+/// else: one follows the tokens and keeps the cell counts open, the other finds the node's parent
+/// through its ancestry.
 #[test]
-fn every_fixtures_nodes_agree_on_their_own_registers() {
+fn every_fixtures_register_lookups_by_name_agree_with_the_node() {
     for (index, fixture) in FIXTURES.iter().enumerate() {
         let tree = DeviceTreeBlob::from_bytes(fixture).expect("a fixture parses");
-        for node in tree.nodes() {
-            let expected = iterated(node.iter_register_regions())
-                .unwrap_or_else(|error| panic!("fixture {index}: {node:?}: {error}"));
-            let actual = filled(|out| node.register_regions(out), expected.len())
-                .unwrap_or_else(|error| panic!("fixture {index}: {node:?}: {error}"));
-            assert_eq!(actual, expected, "fixture {index}: {node:?}");
-        }
-    }
-}
-
-/// **A register lookup by name reads the same through both forms, for every node name, on every
-/// fixture.** A name that repeats asks both forms the same first-match question.
-#[test]
-fn every_fixtures_register_lookups_by_name_agree() {
-    for (index, fixture) in FIXTURES.iter().enumerate() {
-        let tree = DeviceTreeBlob::from_bytes(fixture).expect("a fixture parses");
-        for node in tree.nodes() {
+        let nodes: Vec<Node<'_>> = tree.nodes().collect();
+        for node in &nodes {
             let name = node.name();
             if name.is_empty() {
                 continue;
             }
-            let expected = iterated(tree.iter_node_register_regions(name))
+            // A name without a unit address also names `name@<unit address>`.
+            let first = nodes
+                .iter()
+                .find(|other| {
+                    let other = other.name();
+                    other == name
+                        || (other.starts_with(name) && other.get(name.len()) == Some(&b'@'))
+                })
+                .expect("the node itself has the name");
+            let expected = iterated(first.register_regions())
                 .unwrap_or_else(|error| panic!("fixture {index}: {node:?}: {error}"));
-            let actual = filled(|out| tree.node_register_regions(name, out), expected.len())
+            let actual = iterated(tree.node_register_regions(name))
                 .unwrap_or_else(|error| panic!("fixture {index}: {node:?}: {error}"));
             assert_eq!(actual, expected, "fixture {index}: {node:?}");
         }
@@ -247,26 +232,13 @@ fn a_reservation_block_is_read_to_its_terminator() {
     ];
 
     assert_eq!(
-        iterated(tree.iter_memory_reservations()).unwrap(),
+        iterated(tree.memory_reservations()).unwrap(),
         expected.to_vec()
     );
     assert_eq!(
-        filled(|out| tree.memory_reservations(out), 2).unwrap(),
-        expected.to_vec()
-    );
-    assert_eq!(
-        tree.iter_memory_reservations().next(),
+        tree.memory_reservations().next(),
         Some(Ok(expected[0])),
         "a caller that wants the first region needs no buffer"
-    );
-
-    // The short slice refuses where the second entry lies, as the walk reaches it.
-    let error = tree
-        .memory_reservations(&mut [Region::default(); 1])
-        .unwrap_err();
-    assert_eq!(
-        (error.kind(), error.offset()),
-        (ErrorKind::BufferTooSmall, 40 + 16)
     );
 }
 
@@ -283,7 +255,7 @@ fn a_zero_size_pair_is_skipped() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     assert_eq!(
-        iterated(tree.iter_memory_regions()).unwrap(),
+        iterated(tree.memory_regions()).unwrap(),
         [Region::new(0x2000, 0x100)]
     );
 }
@@ -317,7 +289,7 @@ fn a_memory_node_is_classified_by_name_type_and_status() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     assert_eq!(
-        iterated(tree.iter_memory_regions()).unwrap(),
+        iterated(tree.memory_regions()).unwrap(),
         [
             Region::new(0x8000_0000, 0x1000),
             Region::new(0x8000_1000, 0x1000),
@@ -325,7 +297,7 @@ fn a_memory_node_is_classified_by_name_type_and_status() {
     );
 }
 
-/// **A wrapping pair is refused at its own pair by the iterator and the slice form alike.**
+/// **A wrapping pair is refused at its own pair, after the regions before it.**
 #[test]
 fn a_wrapping_pair_is_refused_at_its_pair() {
     let pairs = [
@@ -342,7 +314,7 @@ fn a_wrapping_pair_is_refused_at_its_pair() {
     let second_at = offset_of(&blob, &pairs[16..]);
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
-    let mut regions = tree.iter_memory_regions();
+    let mut regions = tree.memory_regions();
     assert_eq!(regions.next(), Some(Ok(Region::new(0x1000, 0x1000))));
     assert!(matches!(
         regions.next(),
@@ -350,14 +322,6 @@ fn a_wrapping_pair_is_refused_at_its_pair() {
             if error.kind() == ErrorKind::RegionOverflow && error.offset() == second_at
     ));
     assert_eq!(regions.next(), None, "a refusal ends the walk");
-
-    let error = tree
-        .memory_regions(&mut [Region::default(); 4])
-        .unwrap_err();
-    assert_eq!(
-        (error.kind(), error.offset()),
-        (ErrorKind::RegionOverflow, second_at)
-    );
 }
 
 /// **A `reg` that is not a whole number of pairs is refused at its value.**
@@ -374,16 +338,9 @@ fn a_reg_that_is_not_whole_pairs_is_refused_at_its_value() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     assert!(matches!(
-        tree.iter_memory_regions().next(),
+        tree.memory_regions().next(),
         Some(Err(error)) if error.kind() == ErrorKind::BadValue && error.offset() == value_at
     ));
-    let error = tree
-        .memory_regions(&mut [Region::default(); 4])
-        .unwrap_err();
-    assert_eq!(
-        (error.kind(), error.offset()),
-        (ErrorKind::BadValue, value_at)
-    );
 }
 
 /// **A count above the limit is refused at the value it was read for, not at the count.**
@@ -400,16 +357,9 @@ fn a_count_above_the_limit_is_refused_at_the_value() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     assert!(matches!(
-        tree.iter_memory_regions().next(),
+        tree.memory_regions().next(),
         Some(Err(error)) if error.kind() == ErrorKind::BadValue && error.offset() == value_at
     ));
-    let error = tree
-        .memory_regions(&mut [Region::default(); 4])
-        .unwrap_err();
-    assert_eq!(
-        (error.kind(), error.offset()),
-        (ErrorKind::BadValue, value_at)
-    );
 }
 
 /// **A silent root is refused in the strict read, and the refusal ends the iterator.**
@@ -424,17 +374,12 @@ fn a_silent_root_is_refused_once() {
     let blob = blob.finish();
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
-    let mut regions = tree.iter_memory_regions();
+    let mut regions = tree.memory_regions();
     assert!(matches!(
         regions.next(),
         Some(Err(error)) if error.kind() == ErrorKind::AmbiguousCellCounts
     ));
     assert_eq!(regions.next(), None, "the refusal ended the walk");
-    assert_eq!(
-        tree.memory_regions(&mut [Region::default(); 4])
-            .map_err(|error| error.kind()),
-        Err(ErrorKind::AmbiguousCellCounts)
-    );
 }
 
 /// **The first node a name matches answers, and one without a `reg` is not replaced by a later
@@ -451,17 +396,10 @@ fn the_first_matching_node_answers_even_without_a_reg() {
     let blob = blob.finish();
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
+    assert_eq!(iterated(tree.node_register_regions("device")), Ok(vec![]));
+    // The full name still reaches the second node.
     assert_eq!(
-        iterated(tree.iter_node_register_regions("device")),
-        Ok(vec![])
-    );
-    assert_eq!(
-        filled(|out| tree.node_register_regions("device", out), 1),
-        Ok(vec![])
-    );
-    // The full name still reaches the second node, as the slice form does.
-    assert_eq!(
-        iterated(tree.iter_node_register_regions("device@1")).unwrap(),
+        iterated(tree.node_register_regions("device@1")).unwrap(),
         [BusRegion::new(BusAddress::new(0x1000), 0x100)]
     );
 }
@@ -478,8 +416,7 @@ fn the_root_and_a_node_without_a_reg_yield_nothing() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     for node in [tree.root(), tree.find_node("/soc").expect("the soc")] {
-        assert_eq!(iterated(node.iter_register_regions()), Ok(vec![]));
-        assert_eq!(filled(|out| node.register_regions(out), 1), Ok(vec![]));
+        assert_eq!(iterated(node.register_regions()), Ok(vec![]));
     }
 }
 
@@ -514,7 +451,7 @@ fn reserved_memory_is_read_from_the_root_only() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     assert_eq!(
-        iterated(tree.iter_reserved_memory_regions()).unwrap(),
+        iterated(tree.reserved_memory_regions()).unwrap(),
         [Region::new(0x8000_0000, 0x1000)],
         "only the root's own `/reserved-memory` is read"
     );
@@ -539,7 +476,7 @@ fn a_refused_memory_node_ends_the_walk() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let items: Vec<_> = tree
-        .iter_memory_regions()
+        .memory_regions()
         .map(|item| item.map_err(|error| (error.kind(), error.offset())))
         .collect();
     assert_eq!(
@@ -571,7 +508,7 @@ fn a_refused_reserved_memory_child_ends_the_walk() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let items: Vec<_> = tree
-        .iter_reserved_memory_regions()
+        .reserved_memory_regions()
         .map(|item| item.map_err(|error| (error.kind(), error.offset())))
         .collect();
     assert_eq!(
@@ -598,7 +535,7 @@ fn a_refused_reg_ends_a_lookup_by_name() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let items: Vec<_> = tree
-        .iter_node_register_regions("device")
+        .node_register_regions("device")
         .map(|item| item.map_err(|error| (error.kind(), error.offset())))
         .collect();
     assert_eq!(

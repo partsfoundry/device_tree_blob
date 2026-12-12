@@ -24,17 +24,17 @@
 //! ));
 //! let tree = DeviceTreeBlob::from_bytes(blob)?;
 //!
-//! let mut ram = [Region::default(); 4];
-//! let banks = tree.memory_regions(&mut ram)?;
-//! assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
+//! // Each lookup that can find several regions hands them out one at a time.
+//! for bank in tree.memory_regions() {
+//!     assert_eq!(bank?, Region::new(0x8000_0000, 0x800_0000));
+//! }
 //!
 //! // A device found by what it is, whatever this machine calls its node. Its `reg` is an address
 //! // on the bus it sits on, translated to a physical one through every `ranges` above it.
 //! let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
-//! let mut uart = [BusRegion::default(); 1];
-//! let found = serial.register_regions(&mut uart)?;
-//! assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
-//! assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+//! let uart = serial.register_regions().next().expect("one window")?;
+//! assert_eq!(uart, BusRegion::new(BusAddress::new(0x1000_0000), 0x100));
+//! assert_eq!(serial.translate_to_root(uart)?, Region::new(0x1000_0000, 0x100));
 //! # Ok::<(), device_tree_blob::Error>(())
 //! ```
 
@@ -61,7 +61,8 @@ pub struct Region {
 impl Region {
     /// A region of `size_bytes` bytes from `start`.
     ///
-    /// A caller outside the crate builds one here, or takes [`Region::default`] (zero bytes at address zero) to fill an output array. Nothing is checked:
+    /// A caller outside the crate builds one here, or takes [`Region::default`] (zero bytes at
+    /// address zero) to fill an array of its own. Nothing is checked:
     /// a region whose end wraps is representable, and [`end`](Self::end) saturates for it.
     ///
     /// # Examples
@@ -124,7 +125,6 @@ use cell_counts::OpenCounts;
 use error::AtOffset;
 pub use error::{Error, ErrorKind};
 pub use read_options::ReadOptions;
-use regions::read_into;
 pub use regions::{
     MemoryRegions, MemoryReservations, NodeRegisterRegions, RegisterRegions, ReservedMemoryRegions,
 };
@@ -312,8 +312,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// It checks the header at least as strictly as libfdt's `fdt_check_header`, though it does not
     /// read `boot_cpuid_phys`, then walks the memory reservation block and the whole structure
     /// block once, so a tree it returns is whole: a later lookup meets only tokens, names and
-    /// nesting this walk accepted, and fails, if at all, on the shape of a value it reads or a full
-    /// output slice.
+    /// nesting this walk accepted, and fails, if at all, on the shape of a value it reads or, for
+    /// [`node_properties`](Self::node_properties), a full output slice.
     ///
     /// # Errors
     ///
@@ -575,53 +575,27 @@ impl<'a> DeviceTreeBlob<'a> {
     }
 
     /// The memory reservation block: regions the bootloader is telling us **not to
-    /// touch**, before a single node is parsed.
+    /// touch**, before a single node is parsed, one region at a time.
     ///
     /// This is a separate, deliberately dead-simple structure precisely so that a
     /// kernel can honor it without having to parse anything. QEMU's `virt` leaves it
     /// empty, but a real board's firmware often does not, and a kernel that skips it
     /// will happily allocate over the firmware's own tables.
     ///
-    /// An entry whose `start + size` does not fit in 64 bits is [`ErrorKind::RegionOverflow`], as a
-    /// `reg` pair of the same shape is. The block lies on an 8-byte boundary between the header and
-    /// the structure block, as [`from_bytes`](Self::from_bytes) checked.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::BufferTooSmall`] when `out` is full before the list ends. A wrapping entry was already
-    /// refused by [`from_bytes`](Self::from_bytes).
-    ///
-    ///
-    /// # Examples
-    ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it, reserves nothing here:
-    ///
-    /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, Region};
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut reserved = [Region::default(); 8];
-    /// assert_eq!(tree.memory_reservations(&mut reserved)?, 0);
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    pub fn memory_reservations(&self, out: &mut [Region]) -> Result<usize, Error> {
-        read_into(self.iter_memory_reservations(), out)
-    }
-
-    /// The memory reservation block as an iterator, one region at a time;
-    /// [`memory_reservations`](Self::memory_reservations) fills an array instead.
-    ///
     /// The list ends at its all-zero entry, which yields no region, so the caller needs no count in
-    /// advance. A caller that wants the first region only, or filters as it reads, pays for no
-    /// buffer at all.
+    /// advance and no output array. An entry whose `start + size` does not fit in 64 bits is
+    /// [`ErrorKind::RegionOverflow`], as a `reg` pair of the same shape is, and
+    /// [`from_bytes`](Self::from_bytes) already refused one, so the walk of an accepted tree yields
+    /// regions alone. The block lies on an 8-byte boundary between the header and the structure
+    /// block, as [`from_bytes`](Self::from_bytes) checked.
+    ///
+    /// fdt's `Fdt::memory_reservations` and dtoolkit's `Fdt::memory_reservations` return an
+    /// iterator under the same name.
     ///
     /// # Examples
     ///
-    /// QEMU's riscv64 `virt` machine reserves nothing here:
+    /// A kernel marks each reserved region before its allocator hands out a page. QEMU's riscv64
+    /// `virt` machine, as the crate's test fixture holds it, reserves nothing here:
     ///
     /// ```
     /// use device_tree_blob::DeviceTreeBlob;
@@ -631,14 +605,18 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// assert_eq!(tree.iter_memory_reservations().count(), 0);
+    /// let mut kept_bytes = 0;
+    /// for region in tree.memory_reservations() {
+    ///     kept_bytes += region?.size_bytes();
+    /// }
+    /// assert_eq!(kept_bytes, 0);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn iter_memory_reservations(&self) -> MemoryReservations<'a> {
+    pub fn memory_reservations(&self) -> MemoryReservations<'a> {
         MemoryReservations::new(*self)
     }
 
-    /// Every memory node's `reg` property: the actual RAM, written into `out`.
+    /// Every memory node's `reg` property: the actual RAM, one region at a time.
     ///
     /// A memory node is a child of the root that is named `memory` or `memory@<address>`, or that
     /// says `device_type = "memory"`, and that the firmware has not disabled: a `status` other than
@@ -646,48 +624,26 @@ impl<'a> DeviceTreeBlob<'a> {
     /// cell counts; where the root declares none, [`MissingCellCounts`] says how to read it.
     /// Linux's `linux,usable-memory`, which a kexec loader writes to narrow a bank, is not read.
     ///
-    /// Returns how many regions it wrote; refuses a full `out` with [`ErrorKind::BufferTooSmall`] and a
-    /// wrapping pair with [`ErrorKind::RegionOverflow`].
+    /// Each item is a region, or the refusal of the value it came from. A refusal is the last item,
+    /// so a caller that skips it never takes a later bank for all the RAM there is.
     ///
-    /// # Examples
-    ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
-    ///
-    /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, Region};
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut ram = [Region::default(); 4];
-    /// let banks = tree.memory_regions(&mut ram)?;
-    /// assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
+    /// fdt's `FdtNode::reg` returns a node's `reg` as an iterator, and OpenBSD's `fdt_get_reg`
+    /// reads one entry by index on demand; this walk reads each memory node that way.
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
+    /// Each refusal is an item:
+    ///
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
     /// - [`ErrorKind::AmbiguousCellCounts`] at the root's begin token when the root declares no
     ///   `#address-cells` and the mode is [`MissingCellCounts::Strict`].
-    pub fn memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
-        read_into(self.iter_memory_regions(), out)
-    }
-
-    /// Every memory node's `reg` as an iterator, one region at a time;
-    /// [`memory_regions`](Self::memory_regions) fills an array instead.
-    ///
-    /// The walk is the one [`memory_regions`](Self::memory_regions) makes, and each item is a
-    /// region or the refusal of the value it came from. A refusal ends the walk.
     ///
     /// # Examples
     ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
+    /// A kernel hands each bank to its frame allocator. QEMU's riscv64 `virt` machine, as the
+    /// crate's test fixture holds it:
     ///
     /// ```
     /// use device_tree_blob::{DeviceTreeBlob, Region};
@@ -697,17 +653,22 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut banks = tree.iter_memory_regions();
-    /// assert_eq!(banks.next(), Some(Ok(Region::new(0x8000_0000, 0x800_0000))));
-    /// assert_eq!(banks.next(), None);
+    /// let mut ram_bytes = 0;
+    /// for bank in tree.memory_regions() {
+    ///     let bank = bank?;
+    ///     assert_eq!(bank, Region::new(0x8000_0000, 0x800_0000));
+    ///     ram_bytes += bank.size_bytes();
+    /// }
+    /// assert_eq!(ram_bytes, 128 << 20);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn iter_memory_regions(&self) -> MemoryRegions<'a> {
+    pub fn memory_regions(&self) -> MemoryRegions<'a> {
         MemoryRegions::new(self)
     }
 
     /// The register regions (`reg`, the Devicetree Specification's abbreviation for the
-    /// property) of the first node below the root that `node` names, searched at any depth.
+    /// property) of the first node below the root that `node` names, searched at any depth, one
+    /// region at a time.
     ///
     /// `node` names a node by its full name (`"serial@10000000"`), or by the name without its unit
     /// address (`"serial"` names `serial@10000000`, and never `serial-bus`), as the Devicetree
@@ -720,11 +681,15 @@ impl<'a> DeviceTreeBlob<'a> {
     /// node from [`find_compatible`](Self::find_compatible) and use [`Node::register_regions`] and
     /// [`Node::translate_to_root`]. A generic interrupt controller (GIC) decodes to two regions,
     /// distributor first, as its binding orders them. The first match is the answer: one with no
-    /// `reg` yields zero regions, never a later match's `reg`.
+    /// `reg` yields no region, never a later match's `reg`.
+    ///
+    /// fdt's `FdtNode::reg` returns a node's `reg` as an iterator, and OpenBSD's `fdt_get_reg`
+    /// reads one entry by index on demand.
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
+    /// Each refusal is an item, and the last one:
+    ///
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
     /// - [`ErrorKind::BadValue`] for a `reg` not a whole number of pairs, cell counts above
     ///   [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
@@ -732,6 +697,9 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Examples
     ///
+    /// A driver maps each of its device's register windows. QEMU's riscv64 `virt` machine, as the
+    /// crate's test fixture holds it:
+    ///
     /// ```
     /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
     ///
@@ -740,43 +708,17 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut uart = [BusRegion::default(); 1];
-    /// let found = tree.node_register_regions("serial", &mut uart)?;
-    /// assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
+    /// let mut windows = 0;
+    /// for window in tree.node_register_regions("serial") {
+    ///     assert_eq!(window?, BusRegion::new(BusAddress::new(0x1000_0000), 0x100));
+    ///     windows += 1;
+    /// }
+    /// assert_eq!(windows, 1);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     #[doc(alias = "reg")]
-    pub fn node_register_regions(
-        &self,
-        node: impl AsRef<[u8]>,
-        out: &mut [BusRegion],
-    ) -> Result<usize, Error> {
-        read_into(self.iter_node_register_regions(&node), out)
-    }
-
-    /// The register regions of the first node that `node` names, as an iterator;
-    /// [`node_register_regions`](Self::node_register_regions) fills an array instead.
-    ///
-    /// `node` names a node as [`node_register_regions`](Self::node_register_regions) reads one, and
-    /// the same first match answers. Each item is a region on the node's bus, or the refusal of
-    /// the `reg` value it came from. A refusal ends the walk.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob};
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut uart = tree.iter_node_register_regions("serial");
-    /// assert_eq!(uart.next(), Some(Ok(BusRegion::new(BusAddress::new(0x1000_0000), 0x100))));
-    /// assert_eq!(uart.next(), None);
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    pub fn iter_node_register_regions<'c>(
+    #[doc(alias = "fdt_get_reg")]
+    pub fn node_register_regions<'c>(
         &self,
         node: &'c (impl AsRef<[u8]> + ?Sized),
     ) -> NodeRegisterRegions<'a, 'c> {
@@ -1161,8 +1103,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// For a node that repeats, such as each hart's `cpu@` on a heterogeneous RISC-V machine like
     /// the JH7110, whose harts differ in their `riscv,isa`. `out[i]` is `None` when the *i*th match has no
     /// such property, which differs from there being no *i*th match. Returns the number of matching
-    /// **nodes**, and refuses a full `out` with [`ErrorKind::BufferTooSmall`], as the region lookups
-    /// refuse theirs: a caller never reads a short answer as the whole one.
+    /// **nodes**, and refuses a full `out` with [`ErrorKind::BufferTooSmall`]: a caller never reads
+    /// a short answer as the whole one.
     ///
     /// # Examples
     ///
@@ -1245,8 +1187,8 @@ impl<'a> DeviceTreeBlob<'a> {
         Ok(matched)
     }
 
-    /// The regions carved out by the root's `reserved-memory` node's children. A node of that name
-    /// anywhere deeper is not the reservation list and is not read.
+    /// The regions carved out by the root's `reserved-memory` node's children, one region at a
+    /// time. A node of that name anywhere deeper is not the reservation list and is not read.
     ///
     /// The other place firmware names memory the OS must not touch, beside the block
     /// [`memory_reservations`](Self::memory_reservations) reads; on RISC-V, `OpenSBI` reserves its physical-memory-protection-guarded
@@ -1254,9 +1196,16 @@ impl<'a> DeviceTreeBlob<'a> {
     /// decoded with `/reserved-memory`'s own cell counts; where it declares none, the tree's
     /// [`MissingCellCounts`] says what applies, as for every `reg`.
     ///
+    /// Each item is a region, or the refusal of the value it came from. A refusal is the last item,
+    /// so a caller that skips it never hands out memory a later child reserves.
+    ///
+    /// fdt's `FdtNode::reg` returns a node's `reg` as an iterator, and OpenBSD's `fdt_get_reg`
+    /// reads one entry by index on demand; this walk reads each child that way.
+    ///
     /// # Errors
     ///
-    /// - [`ErrorKind::BufferTooSmall`] when `out` is full before the last region.
+    /// Each refusal is an item:
+    ///
     /// - [`ErrorKind::RegionOverflow`] for a pair whose `start + size` wraps the address space.
     /// - [`ErrorKind::BadValue`] for a `reg` that is not a whole number of (address, size) pairs, or cell
     ///   counts above [`MAXIMUM_CELLS`], or a cell value wider than 64 bits.
@@ -1266,8 +1215,9 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Examples
     ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it, with the two regions
-    /// `OpenSBI` reserves:
+    /// A kernel marks each carved region before its allocator hands out a page. QEMU's riscv64
+    /// `virt` machine, as the crate's test fixture holds it, with the two regions `OpenSBI`
+    /// reserves:
     ///
     /// ```
     /// use device_tree_blob::{DeviceTreeBlob, Region};
@@ -1277,44 +1227,18 @@ impl<'a> DeviceTreeBlob<'a> {
     ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
     /// ));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut kept = [Region::default(); 8];
-    /// let carved = tree.reserved_memory_regions(&mut kept)?;
-    /// assert_eq!(
-    ///     &kept[..carved],
-    ///     [Region::new(0x8000_0000, 0x4_0000), Region::new(0x8004_0000, 0x4_0000)]
-    /// );
-    /// # Ok::<(), device_tree_blob::Error>(())
-    /// ```
-    pub fn reserved_memory_regions(&self, out: &mut [Region]) -> Result<usize, Error> {
-        read_into(self.iter_reserved_memory_regions(), out)
-    }
-
-    /// The children of `/reserved-memory` as an iterator, one region at a time;
-    /// [`reserved_memory_regions`](Self::reserved_memory_regions) fills an array instead.
-    ///
-    /// The walk is the one [`reserved_memory_regions`](Self::reserved_memory_regions) makes, and
-    /// each item is a region or the refusal of the value it came from. A refusal ends the walk.
-    ///
-    /// # Examples
-    ///
-    /// QEMU's riscv64 `virt` machine, as the crate's test fixture holds it, with the two regions
-    /// `OpenSBI` reserves:
-    ///
-    /// ```
-    /// use device_tree_blob::{DeviceTreeBlob, Region};
-    ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
-    /// let tree = DeviceTreeBlob::from_bytes(blob)?;
-    /// let mut kept = tree.iter_reserved_memory_regions();
+    /// let mut kept_bytes = 0;
+    /// for region in tree.reserved_memory_regions() {
+    ///     kept_bytes += region?.size_bytes();
+    /// }
+    /// assert_eq!(kept_bytes, 0x8_0000);
+    /// let mut kept = tree.reserved_memory_regions();
     /// assert_eq!(kept.next(), Some(Ok(Region::new(0x8000_0000, 0x4_0000))));
     /// assert_eq!(kept.next(), Some(Ok(Region::new(0x8004_0000, 0x4_0000))));
     /// assert_eq!(kept.next(), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn iter_reserved_memory_regions(&self) -> ReservedMemoryRegions<'a> {
+    pub fn reserved_memory_regions(&self) -> ReservedMemoryRegions<'a> {
         ReservedMemoryRegions::new(self)
     }
 

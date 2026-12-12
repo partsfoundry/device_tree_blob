@@ -23,13 +23,12 @@ TOOLCHAIN = "nightly-2026-12-09"
 DEFAULT_TARGETS = ["aarch64-unknown-none-softfloat", "riscv64imac-unknown-none-elf"]
 REQUIRED = [
     "frame_translate_to_root",
-    "frame_register_regions",
     "frame_pci_host_bridge_ranges",
-    "frame_iter_register_regions",
-    "frame_iter_node_register_regions",
-    "frame_iter_memory_regions",
-    "frame_iter_reserved_memory_regions",
-    "frame_iter_memory_reservations",
+    "frame_register_regions",
+    "frame_node_register_regions",
+    "frame_memory_regions",
+    "frame_reserved_memory_regions",
+    "frame_memory_reservations",
 ]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

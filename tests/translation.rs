@@ -5,6 +5,9 @@ use device_tree_blob::{
     BusAddress, BusRegion, CompatibleNodes, DeviceTreeBlob, ErrorKind, Node, Region,
 };
 
+mod common;
+use common::fill;
+
 /// A flattened tree assembled token by token: the header, an empty reservation block, the
 /// structure block and the strings block.
 #[derive(Default)]
@@ -129,7 +132,7 @@ fn device_of<'t>(tree: &DeviceTreeBlob<'t>) -> Node<'t> {
 /// The device's one register region, as the bus it sits on numbers it.
 fn register_region(node: &Node<'_>) -> BusRegion {
     let mut out = [BusRegion::default(); 2];
-    assert_eq!(node.register_regions(&mut out), Ok(1));
+    assert_eq!(fill(node.register_regions(), &mut out), Ok(1));
     out[0]
 }
 
@@ -144,18 +147,15 @@ fn a_reg_is_read_with_its_parents_cells_as_a_bus_region() {
     );
     let mut out = [BusRegion::default(); 1];
     assert_eq!(
-        tree.root().register_regions(&mut out),
+        fill(tree.root().register_regions(), &mut out),
         Ok(0),
         "the root has no bus"
     );
     let bus = tree.find_node(b"/bus").unwrap();
-    assert_eq!(bus.register_regions(&mut out), Ok(0), "no reg, no region");
-    let mut none = [];
     assert_eq!(
-        device
-            .register_regions(&mut none)
-            .map_err(|error| error.kind()),
-        Err(ErrorKind::BufferTooSmall)
+        fill(bus.register_regions(), &mut out),
+        Ok(0),
+        "no reg, no region"
     );
 }
 
@@ -468,12 +468,12 @@ fn a_node_is_found_by_any_entry_of_its_compatible_list() {
     }
     let mut out = [BusRegion::default(); 1];
     assert_eq!(
-        tree.root().register_regions(&mut out),
+        fill(tree.root().register_regions(), &mut out),
         Ok(0),
         "the root's own reg has no bus to be read on"
     );
     let found = tree.find_compatible(b"example,dev").unwrap();
-    assert_eq!(found.register_regions(&mut out), Ok(1));
+    assert_eq!(fill(found.register_regions(), &mut out), Ok(1));
     assert_eq!(out[0], BusRegion::new(BusAddress::new(0x100), 0x10));
     assert_eq!(
         tree.node_property_compatible(b"example,dev", b"reg"),

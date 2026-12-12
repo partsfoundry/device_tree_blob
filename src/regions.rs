@@ -1,12 +1,10 @@
-//! Iterators over regions, beside the lookups that fill an output slice.
+//! The iterators the region lookups return.
 //!
-//! A caller that does not know how many regions a tree holds, or wants the first one only, can
-//! ask each region lookup for an iterator instead of handing it an array. Each item is the region
-//! or the refusal of the thing it was read from, so a malformed value is met where it lies, as
-//! [`PciRanges`](crate::PciRanges) hands out the entries of a PCI host bridge's `ranges`.
-//!
-//! The slice forms are written on top of these iterators, so the two answer alike, and a caller
-//! with a fixed budget keeps the shorter call.
+//! Each region lookup hands out its regions one at a time, so a caller needs no count in advance
+//! and no output array, and one that wants the first region only reads the first region. Each item
+//! is the region or the refusal of the value it was read from, so a malformed value is met where it
+//! lies, as [`PciRanges`](crate::PciRanges) hands out the entries of a PCI host bridge's `ranges`.
+//! A refusal is the last item.
 
 use crate::{
     BusRegion, DeviceTreeBlob, Error, ErrorKind, FromPair, MAXIMUM_CELLS, Node, OpenCounts,
@@ -62,8 +60,10 @@ impl<'a, R: FromPair> RegionPairs<'a, R> {
     }
 }
 
-impl<'a, R: FromPair> RegionIterator<R> for RegionPairs<'a, R> {
-    fn step(&mut self) -> Option<(Result<R, Error>, usize)> {
+impl<'a, R: FromPair> RegionPairs<'a, R> {
+    /// The next region or refusal, beside the offset of the pair it was read from; `None` at the
+    /// end. The offset is what the proof of this decoder holds to the value's bounds.
+    pub(crate) fn step(&mut self) -> Option<(Result<R, Error>, usize)> {
         while !self.rest.is_empty() {
             let pair_at = self.rest_at;
             // `new` checked the value is a whole number of pairs, so one is here.
@@ -112,11 +112,11 @@ impl<'a, R: FromPair> RegionPairs<'a, R> {
 fn next_pair<R: FromPair>(
     pairs: &mut Option<RegionPairs<'_, R>>,
     done: &mut bool,
-) -> Option<(Result<R, Error>, usize)> {
-    let item = pairs.as_mut()?.step();
+) -> Option<Result<R, Error>> {
+    let item = pairs.as_mut()?.step().map(|(item, _)| item);
     match item {
-        Some((Ok(_), _)) => {}
-        Some((Err(_), _)) => {
+        Some(Ok(_)) => {}
+        Some(Err(_)) => {
             *pairs = None;
             *done = true;
         }
@@ -125,29 +125,8 @@ fn next_pair<R: FromPair>(
     item
 }
 
-/// One region walk, as the slice forms read it: each item beside the offset it was read from, so
-/// a full output slice is refused at the region that did not fit.
-pub(crate) trait RegionIterator<R> {
-    /// The next region and the offset it was read from; `None` at the end.
-    fn step(&mut self) -> Option<(Result<R, Error>, usize)>;
-}
-
-/// Fill `out` from `regions`; [`ErrorKind::BufferTooSmall`] at the region that did not fit.
-pub(crate) fn read_into<R, I: RegionIterator<R>>(
-    mut regions: I,
-    out: &mut [R],
-) -> Result<usize, Error> {
-    let mut found = 0;
-    while let Some((region, at)) = regions.step() {
-        *out.get_mut(found)
-            .ok_or(Error::new(ErrorKind::BufferTooSmall, at))? = region?;
-        found += 1;
-    }
-    Ok(found)
-}
-
 /// The memory reservation block, one region at a time;
-/// [`DeviceTreeBlob::iter_memory_reservations`].
+/// [`DeviceTreeBlob::memory_reservations`].
 ///
 /// The list ends at the all-zero entry that terminates it, which yields no region. A wrapping
 /// entry was already refused by [`DeviceTreeBlob::from_bytes`](crate::DeviceTreeBlob::from_bytes),
@@ -171,8 +150,10 @@ impl<'a> MemoryReservations<'a> {
     }
 }
 
-impl RegionIterator<Region> for MemoryReservations<'_> {
-    fn step(&mut self) -> Option<(Result<Region, Error>, usize)> {
+impl Iterator for MemoryReservations<'_> {
+    type Item = Result<Region, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
         if self.done {
             return None;
         }
@@ -180,7 +161,7 @@ impl RegionIterator<Region> for MemoryReservations<'_> {
         match self.tree.reservation(at) {
             Ok(Some(region)) => {
                 self.at += RESERVATION_ENTRY_BYTES;
-                Some((Ok(region), at))
+                Some(Ok(region))
             }
             // The all-zero entry ends the list. `from_bytes` already refused a wrapping entry and
             // found that terminator, so a refusal here cannot happen.
@@ -192,21 +173,12 @@ impl RegionIterator<Region> for MemoryReservations<'_> {
     }
 }
 
-impl Iterator for MemoryReservations<'_> {
-    type Item = Result<Region, Error>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.step().map(|(region, _)| region)
-    }
-}
-
 impl core::iter::FusedIterator for MemoryReservations<'_> {}
 
-/// Every memory node's `reg`, one region at a time; [`DeviceTreeBlob::iter_memory_regions`].
+/// Every memory node's `reg`, one region at a time; [`DeviceTreeBlob::memory_regions`].
 ///
-/// The walk is the one [`DeviceTreeBlob::memory_regions`] makes: a child of the root named
-/// `memory` or `memory@<address>`, or one that says `device_type = "memory"` and is not disabled,
-/// read with the root's cell counts.
+/// A memory node is a child of the root named `memory` or `memory@<address>`, or one that says
+/// `device_type = "memory"`, and is not disabled. Its `reg` is read with the root's cell counts.
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct MemoryRegions<'a> {
@@ -238,8 +210,10 @@ impl<'a> MemoryRegions<'a> {
     }
 }
 
-impl RegionIterator<Region> for MemoryRegions<'_> {
-    fn step(&mut self) -> Option<(Result<Region, Error>, usize)> {
+impl Iterator for MemoryRegions<'_> {
+    type Item = Result<Region, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
         if self.done {
             return None;
         }
@@ -282,7 +256,7 @@ impl RegionIterator<Region> for MemoryRegions<'_> {
                                 Ok(counts) => counts,
                                 Err(error) => {
                                     self.done = true;
-                                    return Some((Err(error), error.offset()));
+                                    return Some(Err(error));
                                 }
                             };
                         let pairs = match RegionPairs::new(
@@ -294,7 +268,7 @@ impl RegionIterator<Region> for MemoryRegions<'_> {
                             Ok(pairs) => pairs,
                             Err(error) => {
                                 self.done = true;
-                                return Some((Err(error), error.offset()));
+                                return Some(Err(error));
                             }
                         };
                         self.pairs = Some(pairs);
@@ -319,18 +293,10 @@ impl RegionIterator<Region> for MemoryRegions<'_> {
     }
 }
 
-impl Iterator for MemoryRegions<'_> {
-    type Item = Result<Region, Error>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.step().map(|(region, _)| region)
-    }
-}
-
 impl core::iter::FusedIterator for MemoryRegions<'_> {}
 
 /// The regions of the first node below the root that a name matches, one at a time;
-/// [`DeviceTreeBlob::iter_node_register_regions`].
+/// [`DeviceTreeBlob::node_register_regions`].
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct NodeRegisterRegions<'a, 'c> {
@@ -357,8 +323,10 @@ impl<'a, 'c> NodeRegisterRegions<'a, 'c> {
     }
 }
 
-impl RegionIterator<BusRegion> for NodeRegisterRegions<'_, '_> {
-    fn step(&mut self) -> Option<(Result<BusRegion, Error>, usize)> {
+impl Iterator for NodeRegisterRegions<'_, '_> {
+    type Item = Result<BusRegion, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
         if self.done {
             return None;
         }
@@ -405,7 +373,7 @@ impl RegionIterator<BusRegion> for NodeRegisterRegions<'_, '_> {
                                 Ok(counts) => counts,
                                 Err(error) => {
                                     self.done = true;
-                                    return Some((Err(error), error.offset()));
+                                    return Some(Err(error));
                                 }
                             };
                         let pairs = match RegionPairs::new(
@@ -417,7 +385,7 @@ impl RegionIterator<BusRegion> for NodeRegisterRegions<'_, '_> {
                             Ok(pairs) => pairs,
                             Err(error) => {
                                 self.done = true;
-                                return Some((Err(error), error.offset()));
+                                return Some(Err(error));
                             }
                         };
                         self.pairs = Some(pairs);
@@ -428,18 +396,10 @@ impl RegionIterator<BusRegion> for NodeRegisterRegions<'_, '_> {
     }
 }
 
-impl Iterator for NodeRegisterRegions<'_, '_> {
-    type Item = Result<BusRegion, Error>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.step().map(|(region, _)| region)
-    }
-}
-
 impl core::iter::FusedIterator for NodeRegisterRegions<'_, '_> {}
 
 /// The children of `/reserved-memory`, one region at a time;
-/// [`DeviceTreeBlob::iter_reserved_memory_regions`].
+/// [`DeviceTreeBlob::reserved_memory_regions`].
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct ReservedMemoryRegions<'a> {
@@ -463,8 +423,10 @@ impl<'a> ReservedMemoryRegions<'a> {
     }
 }
 
-impl RegionIterator<Region> for ReservedMemoryRegions<'_> {
-    fn step(&mut self) -> Option<(Result<Region, Error>, usize)> {
+impl Iterator for ReservedMemoryRegions<'_> {
+    type Item = Result<Region, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
         if self.done {
             return None;
         }
@@ -509,7 +471,7 @@ impl RegionIterator<Region> for ReservedMemoryRegions<'_> {
                                 Ok(counts) => counts,
                                 Err(error) => {
                                     self.done = true;
-                                    return Some((Err(error), error.offset()));
+                                    return Some(Err(error));
                                 }
                             };
                         let pairs = match RegionPairs::new(
@@ -521,7 +483,7 @@ impl RegionIterator<Region> for ReservedMemoryRegions<'_> {
                             Ok(pairs) => pairs,
                             Err(error) => {
                                 self.done = true;
-                                return Some((Err(error), error.offset()));
+                                return Some(Err(error));
                             }
                         };
                         self.pairs = Some(pairs);
@@ -532,17 +494,9 @@ impl RegionIterator<Region> for ReservedMemoryRegions<'_> {
     }
 }
 
-impl Iterator for ReservedMemoryRegions<'_> {
-    type Item = Result<Region, Error>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.step().map(|(region, _)| region)
-    }
-}
-
 impl core::iter::FusedIterator for ReservedMemoryRegions<'_> {}
 
-/// The `reg` of a node in hand, one region at a time; [`Node::iter_register_regions`].
+/// The `reg` of a node in hand, one region at a time; [`Node::register_regions`].
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct RegisterRegions<'a> {
@@ -562,8 +516,10 @@ impl<'a> RegisterRegions<'a> {
     }
 }
 
-impl RegionIterator<BusRegion> for RegisterRegions<'_> {
-    fn step(&mut self) -> Option<(Result<BusRegion, Error>, usize)> {
+impl Iterator for RegisterRegions<'_> {
+    type Item = Result<BusRegion, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
         if self.done {
             return None;
         }
@@ -580,13 +536,13 @@ impl RegionIterator<BusRegion> for RegisterRegions<'_> {
             let mut ancestry = Ancestry::new(&node.tree);
             if let Err(error) = node.walk_ancestry(&mut ancestry) {
                 self.done = true;
-                return Some((Err(error), error.offset()));
+                return Some(Err(error));
             }
             let (bus_address_cells, size_cells) = match ancestry.for_children_of(node.depth - 1) {
                 Ok(counts) => counts,
                 Err(error) => {
                     self.done = true;
-                    return Some((Err(error), error.offset()));
+                    return Some(Err(error));
                 }
             };
             let pairs = match RegionPairs::new(
@@ -598,20 +554,12 @@ impl RegionIterator<BusRegion> for RegisterRegions<'_> {
                 Ok(pairs) => pairs,
                 Err(error) => {
                     self.done = true;
-                    return Some((Err(error), error.offset()));
+                    return Some(Err(error));
                 }
             };
             self.pairs = Some(pairs);
         }
         next_pair(&mut self.pairs, &mut self.done)
-    }
-}
-
-impl Iterator for RegisterRegions<'_> {
-    type Item = Result<BusRegion, Error>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.step().map(|(region, _)| region)
     }
 }
 

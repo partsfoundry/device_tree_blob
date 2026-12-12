@@ -10,9 +10,7 @@
 
 #![no_main]
 
-use device_tree_blob::{
-    BusRegion, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, ReadOptions, Region,
-};
+use device_tree_blob::{DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, ReadOptions};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -20,27 +18,18 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
 
-    // Small on purpose. A caller at boot passes a fixed array off its own stack, so the
-    // interesting paths are the ones where the output runs out and the parser has to say
-    // `BufferTooSmall` instead of writing past the end.
-    let mut out = [Region::default(); 8];
-    let mut bus = [BusRegion::default(); 8];
-
+    // Each region walk ends at its first refusal: nothing follows an `Err`.
     let _ = dtb.total_size_bytes();
-    let _ = dtb.memory_reservations(&mut out);
-    let _ = dtb.memory_regions(&mut out);
-    let _ = dtb.reserved_memory_regions(&mut out);
-    let _ = dtb.iter_memory_reservations().count();
-    let _ = dtb.iter_memory_regions().count();
-    let _ = dtb.iter_reserved_memory_regions().count();
+    ends_at_its_refusal(dtb.memory_reservations());
+    ends_at_its_refusal(dtb.memory_regions());
+    ends_at_its_refusal(dtb.reserved_memory_regions());
     let _ = dtb.initial_ramdisk();
 
     // The lookups that take a caller-supplied node name, with real names (`intc`/`plic`,
     // `pl031`/`goldfish-rtc`, `virtio_mmio`). The one-letter `a` is the name a fuzzer reaches
     // cheapest, which takes the walk to the decode path.
     for node in [&b"a"[..], b"intc", b"plic", b"memory", b"virtio_mmio"] {
-        let _ = dtb.node_register_regions(node, &mut bus);
-        let _ = dtb.iter_node_register_regions(node).count();
+        ends_at_its_refusal(dtb.node_register_regions(node));
         let _ = dtb.node_property(node, b"reg");
         let _ = dtb.node_property(node, b"compatible");
         // The inherited variant keeps a per-depth value stack the blob's nesting indexes, which is
@@ -65,9 +54,9 @@ fuzz_target!(|data: &[u8]| {
         b"google,goldfish-rtc",
         b"riscv,plic0",
     ] {
-        let _ = dtb
-            .find_compatible(compat)
-            .map_or(Ok(0), |node| node.register_regions(&mut bus));
+        if let Some(node) = dtb.find_compatible(compat) {
+            ends_at_its_refusal(node.register_regions());
+        }
     }
 
     // The general traversal. `from_bytes` accepted the blob, so each walk is total and they agree:
@@ -75,7 +64,7 @@ fuzz_target!(|data: &[u8]| {
     // one `property` finds, and `find_node` finds the root's children by their own names.
     let mut through_children = 1usize;
     for node in dtb.nodes() {
-        let _ = node.iter_register_regions().count();
+        ends_at_its_refusal(node.register_regions());
         through_children += node.children().count();
         for property in node.properties() {
             assert!(node.property(property.name()).is_some());
@@ -111,10 +100,10 @@ fuzz_target!(|data: &[u8]| {
         ) else {
             unreachable!("the mode is not read while the tree is checked");
         };
-        let _ = tree.memory_regions(&mut out);
-        let _ = tree.reserved_memory_regions(&mut out);
-        let _ = tree.node_register_regions(b"a", &mut bus);
-        translate_every_reg(&tree, data, &mut bus);
+        ends_at_its_refusal(tree.memory_regions());
+        ends_at_its_refusal(tree.reserved_memory_regions());
+        ends_at_its_refusal(tree.node_register_regions(b"a"));
+        translate_every_reg(&tree, data);
     }
 
     // Every node read as a PCI host bridge. An accepted walk ends after its last entry or its
@@ -168,21 +157,25 @@ fuzz_target!(|data: &[u8]| {
     // `Region::end()` is a `pub fn` on a `pub struct` whose fields came out of the blob, so it has
     // to hold on its own. Called on whatever the walkers actually produced rather than on invented
     // numbers, so a region the parser is willing to return is a region this is willing to add up.
-    if let Ok(n) = dtb.memory_regions(&mut out) {
-        for r in &out[..n] {
-            let _ = r.end();
-        }
+    for region in dtb.memory_regions().flatten() {
+        let _ = region.end();
     }
 });
 
+/// Walks `items` to its end and checks that nothing follows a refusal.
+fn ends_at_its_refusal<T>(items: impl Iterator<Item = Result<T, Error>>) {
+    let mut refused = false;
+    for item in items {
+        assert!(!refused, "the walk went on after a refusal");
+        refused = item.is_err();
+    }
+}
+
 /// Each node's own `reg` translated to the root, checked as the target's comment says.
-fn translate_every_reg(tree: &DeviceTreeBlob<'_>, data: &[u8], bus: &mut [BusRegion]) {
+fn translate_every_reg(tree: &DeviceTreeBlob<'_>, data: &[u8]) {
     for node in tree.nodes() {
-        let Ok(found) = node.register_regions(bus) else {
-            continue;
-        };
-        for region in &bus[..found] {
-            match node.translate_to_root(*region) {
+        for region in node.register_regions().map_while(Result::ok) {
+            match node.translate_to_root(region) {
                 Ok(translated) => {
                     assert_eq!(translated.size_bytes(), region.size_bytes());
                     assert!(

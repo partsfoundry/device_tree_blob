@@ -8,6 +8,9 @@
 
 use device_tree_blob::{DeviceTreeBlob, ErrorKind, Region};
 
+mod common;
+use common::fill;
+
 const FIXTURE: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
 
 const STRUCTURE_OFFSET_FIELD_BYTES: usize = 8;
@@ -182,5 +185,5 @@ fn a_strings_block_that_overlaps_the_structure_block_is_refused() {
     }
     let tree = DeviceTreeBlob::from_bytes(FIXTURE).unwrap();
     let mut reserved = [Region::default(); 1];
-    assert_eq!(tree.memory_reservations(&mut reserved), Ok(0));
+    assert_eq!(fill(tree.memory_reservations(), &mut reserved), Ok(0));
 }

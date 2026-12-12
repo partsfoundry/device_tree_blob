@@ -142,9 +142,9 @@ pub enum ErrorKind {
         /// The token as read, big-endian.
         token: u32,
     },
-    /// The caller's output slice was full before the lookup had written every answer: a region,
-    /// for the five region lookups, or a value for every matching node, for
-    /// [`node_properties`](DeviceTreeBlob::node_properties).
+    /// The caller's output slice was full before
+    /// [`node_properties`](DeviceTreeBlob::node_properties) had written a value for every matching
+    /// node.
     BufferTooSmall,
     /// The structure block is not one tree: a node closes when none is open, the block's end
     /// token arrives while a node is still open, there is no root node or a second one, or a
