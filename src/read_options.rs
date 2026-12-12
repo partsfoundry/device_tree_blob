@@ -48,7 +48,9 @@ impl ReadOptions {
     /// before it builds a slice. [`MAXIMUM_TOTAL_SIZE_BYTES`], 2 MiB, is the default.
     ///
     /// A caller that knows its tree is larger raises the cap; one that wants a tighter bound than
-    /// the default lowers it. A slice in hand needs no cap, so
+    /// the default lowers it. A cap above `isize::MAX` reads as `isize::MAX`, the longest slice
+    /// Rust can build, so a corrupt header is refused even with no bound wanted. A slice in hand
+    /// needs no cap, so
     /// [`from_bytes_with_options`](crate::DeviceTreeBlob::from_bytes_with_options) ignores it.
     ///
     /// # Examples
@@ -74,10 +76,11 @@ impl ReadOptions {
     }
 }
 
-/// Refuse a header's `totalsize` above the cap a pointer read was given, at the size field.
-/// Proved exact in the verification module.
+/// Refuse a header's `totalsize` above the cap a pointer read was given, or above `isize::MAX`
+/// whatever the cap, at the size field. `from_raw_parts` requires a length of at most
+/// `isize::MAX`, which a 32-bit `usize` can exceed. Proved exact in the verification module.
 pub(crate) fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {
-    if total > maximum {
+    if total > maximum.min(isize::MAX as usize) {
         return Err(Error::new(
             ErrorKind::TooLarge {
                 total_size_bytes: total,

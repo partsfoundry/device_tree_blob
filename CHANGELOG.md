@@ -20,7 +20,9 @@ sentence beside it.
   `ReadOptions`, whose `maximum_total_size_bytes` is the largest `totalsize` to believe. The cap
   used to be the constant 2 MiB, and that constant is now the default. A tree with many overlays
   applied, larger than that, reads without a copy into a slice, and a caller wanting a tighter
-  bound sets one. The options also carry the missing-cell-counts mode into the tree read.
+  bound sets one. A cap above `isize::MAX` reads as `isize::MAX`, so a corrupt `totalsize` on a
+  32-bit target never reaches `from_raw_parts`. The options also carry the missing-cell-counts mode
+  into the tree read.
   Provisional names: `from_pointer_with_options` and `maximum_total_size_bytes`.
 
 ## 0.1.0

@@ -294,7 +294,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// `pointer` must point at a device tree blob, and for the whole of `'a`:
     ///
     /// - the blob's first 8 bytes, and then the `totalsize` bytes its header declares (at most
-    ///   the options' cap), must be readable memory, one allocation or mapping from `pointer` on;
+    ///   the options' cap, read as `isize::MAX` when above it, so a cap of `usize::MAX` still
+    ///   bounds the slice), must be readable memory, one allocation or mapping from `pointer` on;
     /// - nothing may write to those bytes, neither this program nor a device nor other firmware,
     ///   since the tree hands out `&'a [u8]` borrows of them.
     ///
@@ -304,8 +305,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Errors
     ///
     /// Those of [`from_bytes`](Self::from_bytes), and [`ErrorKind::TooLarge`] when the header's
-    /// `totalsize` is above the options' cap, which
-    /// [`ReadOptions::maximum_total_size_bytes`] sets.
+    /// `totalsize` is above the options' cap, which [`ReadOptions::maximum_total_size_bytes`] sets.
     pub unsafe fn from_pointer_with_options(
         pointer: *const u8,
         options: ReadOptions,
@@ -321,8 +321,8 @@ impl<'a> DeviceTreeBlob<'a> {
         check_total_size(total, options.maximum_total_size_bytes)?;
 
         // SAFETY: the magic checked out, so `pointer` really is a blob, and `total` is the length it
-        // declares for itself, now bounded by the cap; the caller's contract covers the whole of it
-        // for `'a`.
+        // declares for itself, now bounded by the cap and by `isize::MAX` as `from_raw_parts`
+        // requires; the caller's contract covers the whole of it for `'a`.
         let bytes = unsafe { core::slice::from_raw_parts(pointer, total) };
         Self::from_bytes_with_options(bytes, options)
     }

@@ -1,0 +1,23 @@
+Falsifies `device_tree_blob::verification::a_raised_ceiling_stays_under_isize_max`.
+
+The defect: the check that guards the slice a pointer read builds compares `totalsize` with the
+caller's cap alone and drops the clamp to `isize::MAX`. Under the 2 MiB default nothing changes,
+but a caller who raises the cap to `usize::MAX` to read with no bound lets a corrupt `totalsize`
+above `isize::MAX` through, and on a 32-bit target that length reaches `from_raw_parts`, whose
+precondition it breaks.
+
+Expected to fail: `assert!(total <= isize::MAX as usize)`, for a cap above `isize::MAX` and a
+`totalsize` between the two.
+
+diff --git a/src/read_options.rs b/src/read_options.rs
+--- a/src/read_options.rs
++++ b/src/read_options.rs
+@@ -80,7 +80,7 @@
+ /// whatever the cap, at the size field. `from_raw_parts` requires a length of at most
+ /// `isize::MAX`, which a 32-bit `usize` can exceed. Proved exact in the verification module.
+ pub(crate) fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {
+-    if total > maximum.min(isize::MAX as usize) {
++    if total > maximum {
+         return Err(Error::new(
+             ErrorKind::TooLarge {
+                 total_size_bytes: total,
