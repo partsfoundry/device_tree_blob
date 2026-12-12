@@ -1,0 +1,20 @@
+Falsifies `device_tree_blob::verification::to_cells_is_total`.
+
+**`Cells::next` splits without checking there are four bytes left.** The guard that stops at a short final chunk is gone, so `self.rest.split_at(4)` panics whenever fewer than four bytes remain - including the empty tail at the end of a perfectly valid, whole-cell value.
+
+Expected to fail: `range end index 4 out of range for slice of length ...` from `split_at`, at the `let (cell, rest)` line, for any value Kani picks whose length is a whole number of cells.
+
+diff --git a/src/node.rs b/src/node.rs
+index 7c455d7..83a3bf4 100644
+--- a/src/node.rs
++++ b/src/node.rs
+@@ -695,9 +695,6 @@ impl<'a> Iterator for Cells<'a> {
+     type Item = u32;
+ 
+     fn next(&mut self) -> Option<u32> {
+-        if self.rest.len() < 4 {
+-            return None;
+-        }
+         let (cell, rest) = self.rest.split_at(4);
+         self.rest = rest;
+         Some(u32::from_be_bytes(cell.try_into().unwrap()))

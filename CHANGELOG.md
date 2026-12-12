@@ -62,6 +62,14 @@ sentence beside it.
   hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
   against either without a conversion. `{:#?}` still prints one field per line.
   `tests/interface.rs` pins the output.
+- `Property` reads its value as a typed value: `to_u32`, `to_u64`, `to_str`, `to_str_list` and
+  `to_cells`, each refusing a value of the wrong shape at its own offset. `tests/typed_values.rs`
+  reads every reader from the fixtures and pins each refusal.
+- `Node` reads its own property by name as a typed value: `property_u32`, `property_u64`,
+  `property_str`, `property_str_list` and `property_cells`. Each answers `Ok(None)` for an absent
+  property and refuses a malformed value as the `Property` reader of the same type does.
+  `Node::property` and the `node_property` lookups still return the raw bytes.
+  `tests/typed_reads_by_name.rs` reads each one absent, well formed and malformed.
 
 ## 0.1.0
 
