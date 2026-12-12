@@ -31,8 +31,9 @@ impl<'a> DeviceTreeBlob<'a> {
     /// [`Node::property`](Node::property), for a caller that wants one property.
     ///
     /// The first node in the order of [`nodes`](Self::nodes) that carries the handle is the
-    /// answer, the root included. Both `phandle` and the legacy `linux,phandle` count, because old
-    /// dtc wrote the latter. Handle 0 and `0xffff_ffff` name no node, as libfdt's
+    /// answer, the root included. A node's handle is its `phandle`; the legacy `linux,phandle`, which
+    /// old dtc wrote, counts only when the node has no `phandle` of exactly one cell, as libfdt's
+    /// `fdt_get_phandle` reads it. Handle 0 and `0xffff_ffff` name no node, as libfdt's
     /// `fdt_node_offset_by_phandle` treats them as invalid. The Devicetree Specification does not
     /// state that rule.
     ///
@@ -260,15 +261,18 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// Whether the node's `phandle`, or its legacy `linux,phandle`, is `pointer_handle`.
+    /// Whether the node's pointer handle is `pointer_handle`. The handle is the `phandle` cell;
+    /// the legacy `linux,phandle` is read only when `phandle` is absent or not exactly one cell,
+    /// as libfdt's `fdt_get_phandle` and OpenBSD's `fdt_find_phandle` do.
     fn carries_pointer_handle(&self, pointer_handle: u32) -> bool {
-        [b"phandle".as_slice(), b"linux,phandle"]
-            .into_iter()
-            .filter_map(|name| self.property(name))
-            .any(|value| {
-                <[u8; 4]>::try_from(value)
-                    .is_ok_and(|cell| u32::from_be_bytes(cell) == pointer_handle)
-            })
+        let one_cell = |name: &[u8]| {
+            self.property(name)
+                .and_then(|value| <[u8; 4]>::try_from(value).ok())
+                .map(u32::from_be_bytes)
+        };
+        one_cell(b"phandle")
+            .or_else(|| one_cell(b"linux,phandle"))
+            .is_some_and(|handle| handle == pointer_handle)
     }
 }
 

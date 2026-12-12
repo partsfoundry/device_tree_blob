@@ -169,3 +169,39 @@ fn a_legacy_handle_names_its_node_and_an_invalid_one_names_nothing() {
         Ok(None)
     );
 }
+
+/// **The legacy `linux,phandle` counts only when the node has no `phandle` of one cell.** A node
+/// that carries both with different values is found by the `phandle`, as libfdt's
+/// `fdt_get_phandle` and OpenBSD's `fdt_find_phandle` read it. A `phandle` that is not one cell
+/// does not hide the legacy property.
+#[test]
+fn a_legacy_handle_is_read_only_when_the_phandle_is_missing() {
+    let mut b = Blob::default();
+    b.begin("")
+        .begin("both")
+        .cell(b"phandle", 1)
+        .cell(b"linux,phandle", 2)
+        .cell(b"x", 12);
+    b.end()
+        .begin("short")
+        .prop(b"phandle", &[0, 0, 7])
+        .cell(b"linux,phandle", 8)
+        .cell(b"x", 13);
+    b.end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    assert!(tree.node_by_pointer_handle(2).is_none());
+    assert_eq!(
+        tree.node_by_pointer_handle(1).expect("by phandle").name(),
+        b"both"
+    );
+    assert_eq!(tree.pointer_handle_property(2, "x"), Ok(None));
+    assert_eq!(
+        tree.node_by_pointer_handle(8)
+            .expect("phandle is not one cell")
+            .name(),
+        b"short"
+    );
+    assert!(tree.node_by_pointer_handle(7).is_none());
+}

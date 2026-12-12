@@ -6,7 +6,10 @@ sentence beside it.
 ## Unreleased
 
 - `DeviceTreeBlob::node_by_pointer_handle` returns the node whose `phandle`, or legacy
-  `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. A driver that
+  `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. The legacy
+  `linux,phandle` counts only when the node has no `phandle` of exactly one cell, as libfdt's
+  `fdt_get_phandle` reads it, so a node with `phandle = <1>` and `linux,phandle = <2>` is found by
+  1 and not by 2. A driver that
   follows `clocks = <&crg 15>` reads the provider node itself, then as many of its properties as
   it needs. `pointer_handle_property` is now that lookup then `Node::property`. Handle 0 and
   0xffff_ffff name no node, as libfdt's `fdt_node_offset_by_phandle` treats them. `tests/pointer_handle.rs`
