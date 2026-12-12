@@ -373,7 +373,7 @@ pub(crate) fn split_prefix(
     let refused = Error::new(ErrorKind::BadValue, entry_at);
     let unit_cells = child_unit_cells as usize;
     let specifier_cells = child_interrupt_cells as usize;
-    // At most 3 + 1 + 1 cells, so neither the sum nor the product can overflow.
+    // At most 4 + 4 + 1 cells, so neither the sum nor the product can overflow.
     let bytes = (unit_cells + specifier_cells + 1) * 4;
     let Some(entry) = rest.get(..bytes) else {
         return Err(refused);
