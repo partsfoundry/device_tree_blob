@@ -5,6 +5,20 @@ sentence beside it.
 
 ## Unreleased
 
+- `DeviceTreeBlob::find_pointer_handle` returns the node whose `phandle`, or legacy
+  `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. The legacy
+  `linux,phandle` counts only when the node has no `phandle` of exactly one cell, as libfdt's
+  `fdt_get_phandle` reads it, so a node with `phandle = <1>` and `linux,phandle = <2>` is found by
+  1 and not by 2. A driver that
+  follows `clocks = <&crg 15>` reads the provider node itself, then as many of its properties as
+  it needs. `pointer_handle_property` is now that lookup then `Node::property`. Handle 0 and
+  0xffff_ffff name no node, as libfdt's `fdt_node_offset_by_phandle` treats them. `tests/pointer_handle.rs`
+  covers the fixture's handles, an absent one, both legacy and invalid ones, and the two calls
+  agreeing.
+- `pointer_handle_property` answers differently from 0.1.0 in three cases, each a fix toward
+  libfdt. A root that carries a handle is now found, where 0.1.0 skipped it. Handles 0 and
+  0xffff_ffff now find nothing, where 0.1.0 matched a node that declared them. When two nodes carry
+  the same handle, the outer one, first in pre-order, now wins, where 0.1.0 returned the inner one.
 - Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
   so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,
