@@ -576,17 +576,17 @@ impl<'a> Property<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn to_str_list(&self) -> Result<StringList<'a>, Error> {
-        let Some((&0, entries)) = self.value.split_last() else {
+        if self.value.last() != Some(&0) {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
-        };
-        // `entries` is the value without its final NUL, so a split on NUL gives one piece per
-        // string; an empty piece is the empty string, which is valid.
-        for entry in entries.split(|&b| b == 0) {
-            if core::str::from_utf8(entry).is_err() {
-                return Err(Error::new(ErrorKind::BadValue, self.value_at));
-            }
         }
-        Ok(StringList { rest: self.value })
+        // A NUL byte is never part of a longer UTF-8 sequence, so the entries between the NUL
+        // bytes are each UTF-8 exactly when the whole value is: one check covers them all, and
+        // the walk splits the checked text without checking it again. An empty entry is the empty
+        // string, which is valid.
+        match core::str::from_utf8(self.value) {
+            Ok(rest) => Ok(StringList { rest }),
+            Err(_) => Err(Error::new(ErrorKind::BadValue, self.value_at)),
+        }
     }
 
     /// The value as a list of 32-bit big-endian cells.
@@ -657,20 +657,19 @@ impl core::iter::FusedIterator for Cells<'_> {}
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct StringList<'a> {
-    rest: &'a [u8],
+    /// The entries not yet handed out, each followed by its NUL byte.
+    rest: &'a str,
 }
 
 impl<'a> Iterator for StringList<'a> {
     type Item = &'a str;
 
     fn next(&mut self) -> Option<&'a str> {
-        if self.rest.is_empty() {
-            return None;
-        }
-        let n = self.rest.iter().position(|&b| b == 0)?;
-        let piece = &self.rest[..n];
-        self.rest = &self.rest[n + 1..];
-        core::str::from_utf8(piece).ok()
+        let end = self.rest.bytes().position(|b| b == 0)?;
+        // A NUL is one byte of its own, so both sides of it are character boundaries.
+        let entry = &self.rest[..end];
+        self.rest = &self.rest[end + 1..];
+        Some(entry)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
