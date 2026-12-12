@@ -5,6 +5,17 @@ sentence beside it.
 
 ## Unreleased
 
+- New: `Node::interrupt_map` iterates a nexus node's `interrupt-map`, each entry's child unit
+  address, child specifier, interrupt parent, parent unit address and parent specifier. Each
+  entry's width comes from the nexus's own two counts and its parent's two.
+  `Node::find_interrupt_map_entry` applies `interrupt-map-mask` (all ones when absent) to a
+  child unit address and specifier and answers the first entry that matches. A truncated entry, a
+  parent phandle that names no node, and a count outside its range are `ErrorKind::BadValue`.
+  Both calls decode the whole map before they answer and refuse one that does not decode whole,
+  because a misread entry width shows only in the entries after it.
+  `tests/interrupt_map.rs` pins both QEMU Peripheral Component Interconnect (PCI) host bridges,
+  the JH7110's map, and the malformed entries, and
+  `interrupt_map_entries_stay_inside_their_value` proves the entry arithmetic.
 - `DeviceTreeBlob::cpus` walks `/cpus` and yields each CPU node, the child that says
   `device_type = "cpu"` as the specification requires. `Cpu::hardware_ids` reads its
   `reg` as one or more hardware identifiers (IDs) under `/cpus`'s `#address-cells`.

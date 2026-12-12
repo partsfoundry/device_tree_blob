@@ -533,13 +533,6 @@ impl<'a> Node<'a> {
         let parent_bus_address_cells = self.tree.parent_bus_address_cells(self)?;
         PciRanges::new(value, value_at, parent_bus_address_cells, size_cells).map(Some)
     }
-
-    /// The node's own one-cell property `name`; `None` when it has none or the value is not one
-    /// cell long.
-    fn own_cells(&self, name: &[u8]) -> Option<u32> {
-        let cell = <[u8; 4]>::try_from(self.property_bytes(name)?).ok()?;
-        Some(u32::from_be_bytes(cell))
-    }
 }
 
 impl DeviceTreeBlob<'_> {

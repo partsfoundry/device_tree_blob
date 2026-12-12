@@ -75,7 +75,8 @@ impl Error {
     /// - A value of the wrong shape: the value. A `reg` pair that wraps the address space, or
     ///   holds a cell value wider than 64 bits, reports the pair; a `reg` of a CPU node that
     ///   holds no hardware ID or is not a whole number of them reports the value; and a `ranges`
-    ///   entry of a Peripheral Component Interconnect (PCI) host bridge reports the entry.
+    ///   entry of a Peripheral Component Interconnect (PCI) host bridge reports the entry. An
+    ///   `interrupt-map` entry reports the entry, and a mask of the wrong width reports the mask.
     /// - A CPU node with no `reg`: where the node's contents start.
     /// - A bus address with no translation: the ancestor with no `ranges`, or the `ranges` value
     ///   with no window that holds the region.
@@ -150,7 +151,8 @@ pub enum ErrorKind {
     /// [`MAXIMUM_CELLS`], a nonzero cell above the low two (a value wider than 64 bits), or a
     /// length that is not a whole number of (address, size) pairs, or of IDs on a CPU node; a CPU
     /// node's `reg` also does not fit for a zero cell count or an empty value.
-    /// [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not.
+    /// [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not, and [`Node::interrupt_map`]
+    /// how an `interrupt-map` entry does not.
     BadValue,
     /// A token this parser does not recognize. The structure block is malformed.
     #[non_exhaustive]

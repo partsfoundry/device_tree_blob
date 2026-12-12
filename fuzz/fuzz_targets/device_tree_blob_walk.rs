@@ -11,7 +11,8 @@
 #![no_main]
 
 use device_tree_blob::{
-    BusRegion, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, ReadOptions, Region,
+    BusRegion, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, MissingCellCounts, ReadOptions,
+    Region,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -203,6 +204,45 @@ fuzz_target!(|data: &[u8]| {
                     assert!(error.offset() < data.len());
                     refused = Some(error);
                 }
+            }
+        }
+    }
+
+    // Every node read as an interrupt nexus. A refused map is `BadValue` inside the blob; an
+    // accepted one hands out exactly as many entries as its hint says, and a lookup of an entry's
+    // own child pair runs the mask over the same entries and answers.
+    for node in dtb.nodes() {
+        let mut map = match node.interrupt_map() {
+            Ok(Some(map)) => map,
+            Ok(None) => continue,
+            Err(error) => {
+                assert_eq!(error.kind(), ErrorKind::BadValue);
+                assert!(error.offset() < data.len());
+                continue;
+            }
+        };
+        let mut address = [0u32; MAXIMUM_CELLS as usize];
+        let mut specifier = [0u32; MAXIMUM_CELLS as usize];
+        loop {
+            let (lower, upper) = map.size_hint();
+            assert_eq!(Some(lower), upper);
+            let Some(entry) = map.next() else {
+                assert_eq!(lower, 0);
+                break;
+            };
+            assert!(lower >= 1);
+            let found = entry.child_unit_address();
+            address[..found.len()].copy_from_slice(found);
+            let found = entry.child_specifier();
+            specifier[..found.len()].copy_from_slice(found);
+            if let Ok(answer) = node.find_interrupt_map_entry(
+                &address[..entry.child_unit_address().len()],
+                &specifier[..entry.child_specifier().len()],
+            ) {
+                assert!(
+                    answer.is_some(),
+                    "an entry's own child pair matches an entry"
+                );
             }
         }
     }
