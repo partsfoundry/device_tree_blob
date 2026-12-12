@@ -519,3 +519,91 @@ fn reserved_memory_is_read_from_the_root_only() {
         "only the root's own `/reserved-memory` is read"
     );
 }
+
+/// **A refused memory node ends the walk: a later memory node is not handed out after it.** A
+/// caller that skips the `Err` (`flatten`, `filter_map(Result::ok)`) would otherwise take the
+/// later bank as all the RAM there is.
+#[test]
+fn a_refused_memory_node_ends_the_walk() {
+    let wrapping = register_pair(u64::MAX, u64::MAX);
+    let mut blob = rooted(2, 2);
+    blob.begin_node(b"memory@0");
+    blob.prop(b"reg", &wrapping);
+    blob.end_node();
+    blob.begin_node(b"memory@1000");
+    blob.prop(b"reg", &register_pair(0x1000, 0x1000));
+    blob.end_node();
+    blob.end_node();
+    let blob = blob.finish();
+    let wrapping_at = offset_of(&blob, &wrapping);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let items: Vec<_> = tree
+        .iter_memory_regions()
+        .map(|item| item.map_err(|error| (error.kind(), error.offset())))
+        .collect();
+    assert_eq!(
+        items,
+        [Err((ErrorKind::RegionOverflow, wrapping_at))],
+        "the refusal is the last item"
+    );
+}
+
+/// **A refused child of `/reserved-memory` ends the walk: a later child is not handed out after
+/// it.**
+#[test]
+fn a_refused_reserved_memory_child_ends_the_walk() {
+    let wrapping = register_pair(u64::MAX, u64::MAX);
+    let mut blob = rooted(2, 2);
+    blob.begin_node(b"reserved-memory");
+    blob.prop(b"#address-cells", &2u32.to_be_bytes());
+    blob.prop(b"#size-cells", &2u32.to_be_bytes());
+    blob.begin_node(b"broken@0");
+    blob.prop(b"reg", &wrapping);
+    blob.end_node();
+    blob.begin_node(b"kept@1000");
+    blob.prop(b"reg", &register_pair(0x1000, 0x1000));
+    blob.end_node();
+    blob.end_node();
+    blob.end_node();
+    let blob = blob.finish();
+    let wrapping_at = offset_of(&blob, &wrapping);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let items: Vec<_> = tree
+        .iter_reserved_memory_regions()
+        .map(|item| item.map_err(|error| (error.kind(), error.offset())))
+        .collect();
+    assert_eq!(
+        items,
+        [Err((ErrorKind::RegionOverflow, wrapping_at))],
+        "the refusal is the last item"
+    );
+}
+
+/// **A refused `reg` ends a lookup by name, even when the node repeats the property.** The
+/// structure block does not forbid a second `reg` in one node; a walk that went on would hand out
+/// the second value's regions after refusing the first.
+#[test]
+fn a_refused_reg_ends_a_lookup_by_name() {
+    let wrapping = register_pair(u64::MAX, u64::MAX);
+    let mut blob = rooted(2, 2);
+    blob.begin_node(b"device@0");
+    blob.prop(b"reg", &wrapping);
+    blob.prop(b"reg", &register_pair(0x1000, 0x1000));
+    blob.end_node();
+    blob.end_node();
+    let blob = blob.finish();
+    let wrapping_at = offset_of(&blob, &wrapping);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let items: Vec<_> = tree
+        .iter_node_register_regions("device")
+        .map(|item| item.map_err(|error| (error.kind(), error.offset())))
+        .collect();
+    assert_eq!(
+        items,
+        [Err((ErrorKind::RegionOverflow, wrapping_at))],
+        "the refusal is the last item"
+    );
+}

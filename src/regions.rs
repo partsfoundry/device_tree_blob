@@ -106,6 +106,25 @@ impl<'a, R: FromPair> RegionPairs<'a, R> {
     }
 }
 
+/// The next item of the `reg` value being handed out, if there is one. A refusal ends the whole
+/// walk, not just the value: `done` is set, so a caller that skips the `Err` meets no later region
+/// as though the refused one had never been there.
+fn next_pair<R: FromPair>(
+    pairs: &mut Option<RegionPairs<'_, R>>,
+    done: &mut bool,
+) -> Option<(Result<R, Error>, usize)> {
+    let item = pairs.as_mut()?.step();
+    match item {
+        Some((Ok(_), _)) => {}
+        Some((Err(_), _)) => {
+            *pairs = None;
+            *done = true;
+        }
+        None => *pairs = None,
+    }
+    item
+}
+
 /// One region walk, as the slice forms read it: each item beside the offset it was read from, so
 /// a full output slice is refused at the region that did not fit.
 pub(crate) trait RegionIterator<R> {
@@ -225,11 +244,8 @@ impl RegionIterator<Region> for MemoryRegions<'_> {
             return None;
         }
         loop {
-            if let Some(pairs) = self.pairs.as_mut() {
-                match pairs.step() {
-                    Some((region, at)) => return Some((region, at)),
-                    None => self.pairs = None,
-                }
+            if let Some(item) = next_pair(&mut self.pairs, &mut self.done) {
+                return Some(item);
             }
             let Some(tokens) = self.tokens.as_mut() else {
                 self.done = true;
@@ -347,11 +363,8 @@ impl RegionIterator<BusRegion> for NodeRegisterRegions<'_, '_> {
             return None;
         }
         loop {
-            if let Some(pairs) = self.pairs.as_mut() {
-                match pairs.step() {
-                    Some((region, at)) => return Some((region, at)),
-                    None => self.pairs = None,
-                }
+            if let Some(item) = next_pair(&mut self.pairs, &mut self.done) {
+                return Some(item);
             }
             let Some(tokens) = self.tokens.as_mut() else {
                 self.done = true;
@@ -456,11 +469,8 @@ impl RegionIterator<Region> for ReservedMemoryRegions<'_> {
             return None;
         }
         loop {
-            if let Some(pairs) = self.pairs.as_mut() {
-                match pairs.step() {
-                    Some((region, at)) => return Some((region, at)),
-                    None => self.pairs = None,
-                }
+            if let Some(item) = next_pair(&mut self.pairs, &mut self.done) {
+                return Some(item);
             }
             let Some(tokens) = self.tokens.as_mut() else {
                 self.done = true;
@@ -593,12 +603,7 @@ impl RegionIterator<BusRegion> for RegisterRegions<'_> {
             };
             self.pairs = Some(pairs);
         }
-        let pairs = self.pairs.as_mut()?;
-        let (region, at) = pairs.step()?;
-        if region.is_err() {
-            self.done = true;
-        }
-        Some((region, at))
+        next_pair(&mut self.pairs, &mut self.done)
     }
 }
 
