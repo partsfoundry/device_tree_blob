@@ -152,8 +152,8 @@ fn descend<'a>(mut node: Node<'a>, below: &[u8]) -> Option<Node<'a>> {
 /// A path is one string that starts at the root and ends in a zero byte, so a value with no
 /// terminating zero byte, a second string after the first, or a first byte other than `/` is
 /// [`ErrorKind::BadValue`] at `value_at`. libfdt's `fdt_get_alias_namelen` refuses the first and
-/// third as it reads an alias; the second it would read as far as the first `/` of the second
-/// string, so this crate is the stricter of the two.
+/// third as it reads an alias; the second it accepts and reads as its first string, up to the first
+/// zero byte, so this crate is the stricter of the two.
 fn device_path(value: &[u8], value_at: usize) -> Result<&[u8], Error> {
     let refused = Error::new(ErrorKind::BadValue, value_at);
     let Some(path) = value.strip_suffix(&[0]) else {
