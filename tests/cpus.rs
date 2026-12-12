@@ -37,8 +37,8 @@ fn aarch64_virt_yields_every_core_and_leaves_the_map_out() {
         assert_eq!(methods.next(), Some("psci"));
         assert_eq!(methods.next(), None);
         assert_eq!(cpu.status().unwrap(), None, "an absent status is okay");
-        assert_eq!(cpu.timebase_frequency().unwrap(), None);
-        assert_eq!(cpu.clock_frequency().unwrap(), None);
+        assert_eq!(cpu.timebase_frequency_hertz().unwrap(), None);
+        assert_eq!(cpu.clock_frequency_hertz().unwrap(), None);
     }
     assert!(cpus.next().is_none(), "cpu-map is not a core");
 }
@@ -63,8 +63,8 @@ fn riscv64_virt_yields_its_hart_and_the_cpus_timebase() {
     assert_eq!(ids.next(), None);
     assert_eq!(cpu.status().unwrap(), Some("okay"));
     assert!(cpu.enable_method().unwrap().is_none());
-    assert_eq!(cpu.timebase_frequency().unwrap(), Some(10_000_000));
-    assert_eq!(cpu.clock_frequency().unwrap(), None);
+    assert_eq!(cpu.timebase_frequency_hertz().unwrap(), Some(10_000_000));
+    assert_eq!(cpu.clock_frequency_hertz().unwrap(), None);
 }
 
 /// **A CPU handle prints its name and place, never the blob behind it.**
@@ -98,11 +98,11 @@ fn visionfive2_yields_every_hart_including_the_disabled_one() {
         assert_eq!(ids.next(), None);
         assert_eq!(cpu.status().unwrap(), status);
         assert_eq!(
-            cpu.timebase_frequency().unwrap(),
+            cpu.timebase_frequency_hertz().unwrap(),
             Some(4_000_000),
             "the heart of the tree carries it, not the hart"
         );
-        assert_eq!(cpu.clock_frequency().unwrap(), None);
+        assert_eq!(cpu.clock_frequency_hertz().unwrap(), None);
         assert!(cpu.enable_method().unwrap().is_none());
     }
     assert!(cpus.next().is_none(), "five harts");
@@ -145,11 +145,11 @@ fn a_cpu_nodes_frequency_wins_over_the_cpus_nodes() {
     let mut cpus = tree.cpus();
 
     let first = cpus.next().expect("cpu@0");
-    assert_eq!(first.timebase_frequency().unwrap(), Some(1_000_000));
-    assert_eq!(first.clock_frequency().unwrap(), Some(2_000_000));
+    assert_eq!(first.timebase_frequency_hertz().unwrap(), Some(1_000_000));
+    assert_eq!(first.clock_frequency_hertz().unwrap(), Some(2_000_000));
     let second = cpus.next().expect("cpu@1");
-    assert_eq!(second.timebase_frequency().unwrap(), Some(10_000_000));
-    assert_eq!(second.clock_frequency().unwrap(), Some(20_000_000));
+    assert_eq!(second.timebase_frequency_hertz().unwrap(), Some(10_000_000));
+    assert_eq!(second.clock_frequency_hertz().unwrap(), Some(20_000_000));
 
     let mut methods = second.enable_method().unwrap().expect("two methods");
     assert_eq!(methods.size_hint(), (0, Some(16)));
@@ -436,7 +436,7 @@ fn a_malformed_cpu_property_is_refused() {
     );
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let cpu = tree.cpus().next().unwrap();
-    let error = cpu.timebase_frequency().unwrap_err();
+    let error = cpu.timebase_frequency_hertz().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::BadValue);
 
     // A status with no terminating zero byte is not a string.

@@ -9,8 +9,8 @@ sentence beside it.
   `device_type = "cpu"` as the specification requires. `Cpu::hardware_ids` reads its
   `reg` as one or more hardware identifiers (IDs) under `/cpus`'s `#address-cells`.
   `Cpu::status` and `Cpu::enable_method` read how the firmware marks and starts a core.
-  `Cpu::timebase_frequency` and `Cpu::clock_frequency` read the node's own value, or `/cpus`'s
-  where the node declares none.
+  `Cpu::timebase_frequency_hertz` and `Cpu::clock_frequency_hertz` read the node's own value, or
+  `/cpus`'s where the node declares none.
   `tests/cpus.rs` pins the four-core QEMU aarch64 fixture, the QEMU riscv64 fixture and the
   `VisionFive` 2 board fixture, the disabled core among them, and hand-built trees for the frequency
   fallback and the cell-count modes.

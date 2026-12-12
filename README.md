@@ -53,7 +53,7 @@ fn main() -> Result<(), Error> {
     // times it. On RISC-V the ID is the hart ID.
     let cpu = tree.cpus().next().expect("QEMU writes /cpus");
     assert_eq!(cpu.hardware_ids()?.next(), Some(0));
-    assert_eq!(cpu.timebase_frequency()?, Some(10_000_000));
+    assert_eq!(cpu.timebase_frequency_hertz()?, Some(10_000_000));
     Ok(())
 }
 ```
@@ -73,7 +73,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
-| The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency`, `Cpu::clock_frequency` |
+| The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency_hertz`, `Cpu::clock_frequency_hertz` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 

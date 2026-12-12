@@ -152,7 +152,7 @@ impl<'a> Cpu<'a> {
     /// assert_eq!(cpu.hardware_ids()?.collect::<Vec<u64>>(), [0]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn hardware_ids(&self) -> Result<CpuIds<'a>, Error> {
+    pub fn hardware_ids(&self) -> Result<HardwareIds<'a>, Error> {
         let value = self
             .node
             .property(b"reg")
@@ -160,7 +160,7 @@ impl<'a> Cpu<'a> {
         let value_at = self.node.tree.offset_of(value);
         let cells = self.id_cells()?;
         check_id_width(value, value_at, cells)?;
-        Ok(CpuIds { rest: value, cells })
+        Ok(HardwareIds { rest: value, cells })
     }
 
     /// The CPU's `status`: `Some("okay")`, `Some("disabled")` or another value the specification
@@ -215,7 +215,8 @@ impl<'a> Cpu<'a> {
     ///
     /// The value is four or eight bytes, whichever the property is; another length is
     /// [`ErrorKind::BadValue`] at the value.
-    pub fn timebase_frequency(&self) -> Result<Option<u64>, Error> {
+    #[doc(alias = "timebase-frequency")]
+    pub fn timebase_frequency_hertz(&self) -> Result<Option<u64>, Error> {
         self.integer_property(b"timebase-frequency")
     }
 
@@ -224,7 +225,8 @@ impl<'a> Cpu<'a> {
     ///
     /// The value is four or eight bytes, whichever the property is; another length is
     /// [`ErrorKind::BadValue`] at the value.
-    pub fn clock_frequency(&self) -> Result<Option<u64>, Error> {
+    #[doc(alias = "clock-frequency")]
+    pub fn clock_frequency_hertz(&self) -> Result<Option<u64>, Error> {
         self.integer_property(b"clock-frequency")
     }
 
@@ -315,12 +317,12 @@ impl<'a> Cpu<'a> {
 /// [`Cpu::hardware_ids`].
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
-pub struct CpuIds<'a> {
+pub struct HardwareIds<'a> {
     rest: &'a [u8],
     cells: u32,
 }
 
-impl<'a> Iterator for CpuIds<'a> {
+impl<'a> Iterator for HardwareIds<'a> {
     type Item = u64;
 
     fn next(&mut self) -> Option<u64> {
@@ -339,7 +341,7 @@ impl<'a> Iterator for CpuIds<'a> {
     }
 }
 
-impl core::iter::FusedIterator for CpuIds<'_> {}
+impl core::iter::FusedIterator for HardwareIds<'_> {}
 
 /// One method of a CPU node's `enable-method`, without its terminating zero byte;
 /// [`Cpu::enable_method`] hands these out.
