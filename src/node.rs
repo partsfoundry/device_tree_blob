@@ -33,7 +33,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// The first node in the order of [`nodes`](Self::nodes) that carries the handle is the
     /// answer, the root included. Both `phandle` and the legacy `linux,phandle` count, because old
     /// dtc wrote the latter. Handle 0 and `0xffff_ffff` name no node, as libfdt's
-    /// `fdt_node_offset_by_phandle` and the specification treat them as invalid.
+    /// `fdt_node_offset_by_phandle` treats them as invalid. The Devicetree Specification does not
+    /// state that rule.
     ///
     /// # Examples
     ///
