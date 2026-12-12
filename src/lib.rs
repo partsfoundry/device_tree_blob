@@ -1114,9 +1114,11 @@ impl<'a> DeviceTreeBlob<'a> {
     /// has no such property.
     ///
     /// How a property that refers to another node is followed, such as `interrupt-parent` to the
-    /// controller's `#interrupt-cells`. Both `phandle` and the legacy `linux,phandle` are honored,
-    /// because old dtc wrote the latter. The answer is taken when the matching node closes, since
-    /// its `phandle` may follow the property.
+    /// controller's `#interrupt-cells`. This call is
+    /// [`find_pointer_handle`](Self::find_pointer_handle) then [`Node::property`], so a
+    /// caller that wants more than one property of the provider asks for the node once and reads
+    /// them all from it. Handle 0 and `0xffff_ffff` name no node, as for
+    /// [`find_pointer_handle`](Self::find_pointer_handle).
     ///
     /// # Errors
     ///
@@ -1159,41 +1161,9 @@ impl<'a> DeviceTreeBlob<'a> {
         pointer_handle: u32,
         name: &[u8],
     ) -> Result<Option<&'a [u8]>, Error> {
-        // Per open node: `name`'s value, and whether its pointer handle matched.
-        let mut found = [None::<&'a [u8]>; DEPTH_SLOTS];
-        let mut matched = [false; DEPTH_SLOTS];
-        let mut tokens = self.tokens();
-
-        while let Some((depth, token)) = tokens.step()? {
-            match token {
-                Token::BeginNode { .. } => {
-                    found[depth] = None;
-                    matched[depth] = false;
-                }
-                Token::EndNode => {
-                    // Depth 1 is the root, which no pointer handle names in practice.
-                    if depth >= 2 && matched[depth] {
-                        return Ok(found[depth]);
-                    }
-                }
-                Token::Property {
-                    name: property_name,
-                    value,
-                    ..
-                } => {
-                    if property_name.is(name) {
-                        found[depth] = Some(value);
-                    }
-                    if (property_name.is(b"phandle") || property_name.is(b"linux,phandle"))
-                        && <[u8; 4]>::try_from(value)
-                            .is_ok_and(|cell| u32::from_be_bytes(cell) == pointer_handle)
-                    {
-                        matched[depth] = true;
-                    }
-                }
-            }
-        }
-        Ok(None)
+        Ok(self
+            .find_pointer_handle(pointer_handle)
+            .and_then(|node| node.property(name)))
     }
 
     /// Property `name` on **every** node below the root that `node` names (as in
