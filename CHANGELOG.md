@@ -10,7 +10,6 @@ sentence beside it.
   it, as section 3.3 of the Devicetree Specification tells a client program to read one. An alias
   value that is not one path from the root, ending in a zero byte, is `ErrorKind::BadValue` at the
   value, from both. `find_node` is unchanged: it takes paths from the root and resolves no alias.
-  Both names are provisional until a names round ratifies them.
 - Every lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`,
   so a `&str` reads as well as a `&[u8]`. That covers `find_node`, `find_compatible`,
   `compatible_nodes`, `node_property`, `node_property_inherited`, `node_property_compatible`,
@@ -22,6 +21,10 @@ sentence beside it.
   `tests/by_str.rs` checks both forms against each other over all three fixtures, for every node,
   property name and `compatible` entry they hold.
 - The README and the doc examples pass a `&str` where one reads better.
+- `BusAddress`, `BusRegion`, `Region` and `PciRange` print their addresses and lengths in
+  hexadecimal under `Debug`, as the tree and the datasheet write them, so a logged region reads
+  against either without a conversion. `{:#?}` still prints one field per line.
+  `tests/interface.rs` pins the output.
 
 ## 0.1.0
 
