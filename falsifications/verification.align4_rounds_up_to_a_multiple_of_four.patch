@@ -12,10 +12,10 @@ Expected to fail: the harness's own `assert!(a >= n)`, for any `n` not already a
 four), which is why the harness needs all the assertions rather than the first one alone.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index 1ed1d53..1864da8 100644
+index 46253c0..03c541a 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1841,7 +1841,7 @@ struct PropertyHeader {
+@@ -1842,7 +1842,7 @@ struct PropertyHeader {
  /// Everything in the structure block is padded to a 4-byte boundary. `None` for a length so close
  /// to `usize::MAX` that rounding up wraps, which only a 32-bit target's `u32` length can reach.
  fn align4(n: usize) -> Option<usize> {

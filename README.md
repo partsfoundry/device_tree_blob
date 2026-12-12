@@ -48,13 +48,18 @@ fn main() -> Result<(), Error> {
 
     // Translated through every `ranges` above it, it is a processor physical address.
     assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+
+    // A node named by an alias from `/aliases` (section 3.3), as `/chosen` may name its console.
+    assert_eq!(tree.alias_path("serial0")?, Some(&b"/soc/serial@10000000"[..]));
+    let console = tree.find_device_path("serial0")?.expect("the alias names the UART");
+    assert_eq!(console.name(), serial.name());
     Ok(())
 }
 ```
 
 `include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`find_compatible` and `Node::translate_to_root`.
+`find_compatible`, `alias_path`, `find_device_path` and `Node::translate_to_root`.
 
 ## What it reads
 
@@ -68,6 +73,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The node a pointer handle names, and one property of it | `find_pointer_handle`, `pointer_handle_property` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `node_properties` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
+| The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 
@@ -158,6 +164,13 @@ A few behaviors a stranger may not expect:
 - A lookup by name takes the whole name or the name before its unit address: `"serial"` names
   `serial@10000000` and never `serial-bus`. It stops at the first match.
   `find_compatible` is the strict form.
+- `find_node` takes a path from the root and resolves no alias, so `find_node("serial0")` is
+  `None`. `find_device_path` reads a device path as section 3.3 defines one: a path that does not
+  start with `/` begins with an alias name from `/aliases`. On a tree that aliases `serial0` to
+  `/soc/serial@10000000`, `find_device_path("serial0")` is that node, and `"serial0/port"`
+  continues below it. `alias_path` hands out the path itself. Both refuse an alias value that is
+  not one path from the root, ending in a zero byte, with `ErrorKind::BadValue` at the value. An
+  alias the tree does not declare is `Ok(None)`.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
   length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB. `from_pointer_with_options` takes that cap from

@@ -5,6 +5,11 @@ sentence beside it.
 
 ## Unreleased
 
+- `alias_path` reads the path an alias in `/aliases` names. `find_device_path` finds the node a
+  device path names: a path from the root, or an alias optionally followed by `/` and nodes below
+  it, as section 3.3 of the Devicetree Specification tells a client program to read one. An alias
+  value that is not one path from the root, ending in a zero byte, is `ErrorKind::BadValue` at the
+  value, from both. `find_node` still takes paths from the root and resolves no alias.
 - `DeviceTreeBlob::find_pointer_handle` returns the node whose `phandle`, or legacy
   `linux,phandle`, is the handle, as libfdt's `fdt_node_offset_by_phandle` does. The legacy
   `linux,phandle` counts only when the node has no `phandle` of exactly one cell, as libfdt's

@@ -122,6 +122,7 @@ impl Region {
     }
 }
 
+mod aliases;
 mod ancestry;
 mod bus_address;
 mod cell_counts;
