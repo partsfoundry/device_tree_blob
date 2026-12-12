@@ -105,8 +105,7 @@ A few behaviors a stranger may not expect:
   calls. A `Node` in hand remembers where its properties start, so `Node::property` walks from that
   node and not from the root; hold the `Node` from `find_node` or `find_compatible` to read several
   properties of one node. `Node::register_regions` and `Node::translate_to_root` skip the
-  walk from the root for a node two or three levels deep that knows its parent, and walk for a
-  deeper one. The benchmark below measures the forms.
+  walk from the root for a node two or three levels deep, and walk for a deeper one. The benchmark below measures the forms.
 - Output goes into a caller's `&mut [Region]` or `&mut [BusRegion]` (or, for `node_properties`, a
   slice of values) and
   the count comes back, because the crate has no allocator. A slice too short is
@@ -327,11 +326,11 @@ Platinum 8160 hosts at 2.10 gigahertz (GHz). The build was rustc
 | large, first device | 696,787 | 124 | 136 | 12 | 421 | 276 | 234 | 99 |
 | large, last device | 696,787 | 446,786 | 535,709 | 13 | 710,039 | 568,460 | 254 | 116 |
 
-`find_node` and `node_property` stop when they reach the node, so the first device costs about
-130 nanoseconds and the last about half a millisecond. `Node::property` starts at the node's first
-property and stays near 10 nanoseconds wherever the node sits. A node two or three levels deep that
-was found through its parent skips the walk from the root for its cell counts, and a deeper node
-still walks (#87). `Node::register_regions` on the JH7110 serial port fell from 4,038 to 226
+On the large tree, `find_node` and `node_property` stop when they reach the node, so the first
+device costs about 130 nanoseconds and the last about half a millisecond. `Node::property` starts at
+the node's first property and stays near 12 nanoseconds wherever the node sits there; the table
+shows 11 to 48 across fixtures, the larger values on the two QEMU fixtures. A node two or three
+levels deep skips the walk from the root for its cell counts, and a deeper node still walks (#87). `Node::register_regions` on the JH7110 serial port fell from 4,038 to 226
 nanoseconds, and on the large tree's last device from 450,065 to 254. Absolute times move with the
 host, the toolchain and the build, so compare rows within one run.
 

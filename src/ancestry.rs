@@ -6,8 +6,9 @@
 //! first child. A walk that kept every ancestor's declarations in arrays one slot per depth held
 //! kilobytes on the stack; this one holds a quarter of a kilobyte and reads a few properties again.
 //!
-//! The walk starts at the root. It is skipped for a node two or three levels deep that knows where
-//! its parent begins, since the root's begin is known from the tree; a deeper node still walks.
+//! The walk starts at the root. It is skipped for a node two or three levels deep, since
+//! the node carries its parent's begin and the root's begin is known from the tree; a deeper node
+//! still walks.
 
 use crate::cell_counts::{SPECIFICATION_DEFAULTS, children_count};
 use crate::{
@@ -51,8 +52,8 @@ impl<'t, 'a> Ancestry<'t, 'a> {
     /// Record where each of `node`'s ancestors begins; `false` when `node` is never met, as the
     /// root, or a node of another tree, is never met.
     ///
-    /// A node two or three levels deep that knows where its parent begins skips the walk from the
-    /// root: the root's begin is known from the tree. A deeper node still walks.
+    /// A node two or three levels deep skips the walk from the root: it carries its parent's
+    /// begin, and the root's begin is known from the tree. A deeper node still walks.
     pub(crate) fn walk_to(&mut self, node: &Node<'_>) -> Result<bool, Error> {
         if self.fill_from_links(node) {
             return Ok(true);
