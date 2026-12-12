@@ -5,17 +5,36 @@ sentence beside it.
 
 ## Unreleased
 
+- `Node::interrupts` yields a node's `interrupts` or `interrupts-extended` one specifier at a
+  time, each an `Interrupt` with the interrupt parent node it belongs to
+  (`Interrupt::interrupt_parent`) and the cells that parent's `#interrupt-cells` gives it
+  (`Interrupt::specifier`). `interrupts-extended` wins when both are present and pairs each
+  entry's handle with its own parent's width, as the specification's section 2.4.1 says.
+- A plain `interrupts` belongs to the node's own `interrupt-parent`. Without one, the
+  devicetree parent is the interrupt parent when it has `#interrupt-cells`, and otherwise the
+  search goes on up from it, as section 2.4.1 says. The call refuses an `interrupt-parent` that
+  names a node without `#interrupt-cells`, where Linux and FreeBSD search on from it.
+- A value that is not a whole number of specifiers, a missing or out-of-range
+  `#interrupt-cells`, and an `interrupt-parent` that is not one cell are `ErrorKind::BadValue` at
+  the value that refuses.
+  `tests/interrupts.rs` pins the QEMU platform-level interrupt controller (PLIC) and generic
+  interrupt controller (GIC) trees and the VisionFive 2 tree, and the harness
+  `interrupt_specifiers_stay_inside_their_value` proves the split.
 - New: `Node::interrupt_map` iterates a nexus node's `interrupt-map`, each entry's child unit
   address, child specifier, interrupt parent, parent unit address and parent specifier. Each
   entry's width comes from the nexus's own two counts and its parent's two.
   `Node::find_interrupt_map_entry` applies `interrupt-map-mask` (all ones when absent) to a
-  child unit address and specifier and answers the first entry that matches. A truncated entry, a
-  parent phandle that names no node, and a count outside its range are `ErrorKind::BadValue`.
+  child unit address and specifier and answers the first entry that matches. A truncated entry and a count outside its range are `ErrorKind::BadValue`, and a parent
+  phandle that names no node is `ErrorKind::NotFound`.
   Both calls decode the whole map before they answer and refuse one that does not decode whole,
   because a misread entry width shows only in the entries after it.
   `tests/interrupt_map.rs` pins both QEMU Peripheral Component Interconnect (PCI) host bridges,
   the JH7110's map, and the malformed entries, and
   `interrupt_map_entries_stay_inside_their_value` proves the entry arithmetic.
+- New: `ErrorKind::NotFound` means a well-formed reference names no node, reported at the offset of
+  the value that refers. An `interrupt-parent`, an `interrupts-extended` entry or an `interrupt-map`
+  entry whose handle is the `phandle` of no node is `NotFound`, where a malformed one stays
+  `BadValue`.
 - `DeviceTreeBlob::cpus` walks `/cpus` and yields each CPU node, the child that says
   `device_type = "cpu"` as the specification requires. `Cpu::hardware_ids` reads its
   `reg` as one or more hardware identifiers (IDs) under `/cpus`'s `#address-cells`.

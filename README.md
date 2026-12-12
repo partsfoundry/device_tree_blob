@@ -84,6 +84,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
+| A node's interrupts and their parents | `Node::interrupts` |
 | The interrupts a nexus node maps, its `interrupt-map`, and the parent one maps to | `Node::interrupt_map`, `Node::find_interrupt_map_entry` |
 
 Build a tree with `DeviceTreeBlob::from_bytes`, or with `DeviceTreeBlob::from_pointer` or
@@ -137,6 +138,10 @@ A few behaviors a stranger may not expect:
   A root that declares only an `#address-cells` of 2 reads the same in every mode.
 - Cell counts of 0 make every (address, size) pair zero bytes long, so a `reg` under them yields
   no regions and no error.
+- `Node::interrupts` prefers `interrupts-extended`, and finds a plain `interrupts`' parent from
+  `interrupt-parent` or the nearest ancestor with `#interrupt-cells`. It refuses a named parent
+  without `#interrupt-cells` and an empty `interrupts` when no parent is usable. A handle that
+  names no node is `ErrorKind::NotFound`.
 - Two region types keep two address spaces apart. A `Region` is in the root's address space, the
   processor's physical one: the memory lookups, `initial_ramdisk` and `Node::translate_to_root`
   make one. A register lookup makes a `BusRegion`, whose start is a `BusAddress` on the bus the
@@ -233,6 +238,7 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
   the cell.
 - A PCI host bridge's `ranges` is accepted exactly when both cell counts lie in 1 to 4 and the
   value is a whole, nonempty number of entries, for any value of up to 48 bytes.
+- An interrupt specifier is accepted exactly when the value holds its cells, read big-endian.
 - An `interrupt-map` entry's child and parent halves each consume exactly the cells their counts
   declare, or refuse `BadValue` at the entry, and no entry runs past its value.
 

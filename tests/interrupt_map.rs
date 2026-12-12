@@ -401,7 +401,7 @@ fn a_parent_that_names_no_node_refuses_the_whole_map() {
     let at = value_offset(&blob, nexus, b"interrupt-map");
     // The map is refused at the second entry, though the first is whole.
     let error = nexus.interrupt_map().unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::BadValue);
+    assert_eq!(error.kind(), ErrorKind::NotFound);
     assert_eq!(error.offset(), at + 16);
     // The lookup refuses the same entry, and answers not even the first.
     for child_unit in [1, 2] {
@@ -410,7 +410,7 @@ fn a_parent_that_names_no_node_refuses_the_whole_map() {
             .unwrap_err();
         assert_eq!(
             (error.kind(), error.offset()),
-            (ErrorKind::BadValue, at + 16)
+            (ErrorKind::NotFound, at + 16)
         );
     }
 }
@@ -445,12 +445,12 @@ fn a_map_that_omits_the_parents_unit_cells_answers_no_pin() {
     // Two misread entries of eight cells each, then the third names handle 3.
     let at = value_offset(&blob, nexus, b"interrupt-map") + 2 * 8 * 4;
     let error = nexus.interrupt_map().unwrap_err();
-    assert_eq!((error.kind(), error.offset()), (ErrorKind::BadValue, at));
+    assert_eq!((error.kind(), error.offset()), (ErrorKind::NotFound, at));
     for pin in 0..12 {
         let error = nexus.find_interrupt_map_entry(&[], &[pin, 0]).unwrap_err();
         assert_eq!(
             (error.kind(), error.offset()),
-            (ErrorKind::BadValue, at),
+            (ErrorKind::NotFound, at),
             "pin {pin}"
         );
     }
@@ -480,7 +480,7 @@ fn the_invalid_handles_name_no_node() {
         let nexus = tree.find_node(b"/nexus").unwrap();
         let at = value_offset(&blob, nexus, b"interrupt-map");
         let error = nexus.interrupt_map().unwrap_err();
-        assert_eq!((error.kind(), error.offset()), (ErrorKind::BadValue, at));
+        assert_eq!((error.kind(), error.offset()), (ErrorKind::NotFound, at));
     }
 }
 

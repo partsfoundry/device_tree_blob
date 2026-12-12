@@ -252,7 +252,7 @@ impl<'a> Iterator for Entries<'a> {
             };
         let Some(parent) = self.tree.find_pointer_handle(prefix.parent_pointer_handle) else {
             self.rest = &[];
-            return Some(Err(refused));
+            return Some(Err(Error::new(ErrorKind::NotFound, entry_at)));
         };
         // A parent that declares no `#address-cells` takes 0, as Linux's
         // `of_irq_parse_imap_parent` and FreeBSD's `ofw_bus_search_intrmap` read it.
@@ -480,9 +480,9 @@ impl<'a> Node<'a> {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::BadValue`] at the `interrupt-map` value for a missing, multi-cell or
-    /// out-of-range count, or a value that is not whole cells; and at the first entry that ends
-    /// early, whose parent handle names no node, or whose parent's counts cannot read it.
+    /// [`ErrorKind::BadValue`] at the `interrupt-map` value for a bad count or a partial cell, and
+    /// at the first entry that ends early or has unreadable parent counts;
+    /// [`ErrorKind::NotFound`] at one whose parent names no node.
     ///
     /// # Examples
     ///
@@ -536,8 +536,9 @@ impl<'a> Node<'a> {
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::BadValue`] as [`interrupt_map`](Self::interrupt_map) reports it, so a map
-    ///   that does not decode whole answers no entry, and at the `interrupt-map` value when the
+    /// - [`ErrorKind::BadValue`] or [`ErrorKind::NotFound`] as
+    ///   [`interrupt_map`](Self::interrupt_map) reports it, so a map that does not decode whole
+    ///   answers no entry; and [`ErrorKind::BadValue`] at the `interrupt-map` value when the
     ///   pair's widths do not match the nexus's counts.
     /// - [`ErrorKind::BadValue`] at the `interrupt-map-mask` value when it is not exactly the
     ///   child's cells long.

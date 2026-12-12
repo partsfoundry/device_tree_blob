@@ -22,6 +22,9 @@ struct Declared<'a> {
     #[doc(alias = "size cell count")]
     bus_size_cells: Option<u32>,
     ranges: Option<&'a [u8]>,
+    interrupt_parent: Option<&'a [u8]>,
+    /// Whether it has `#interrupt-cells`, whatever the value: the mark of an interrupt parent.
+    interrupt_cells: bool,
 }
 
 /// The nodes open above one node, from the root down: where each begins. It is filled in place,
@@ -90,6 +93,10 @@ impl<'t, 'a> Ancestry<'t, 'a> {
                 declared.bus_size_cells = cell.or(declared.bus_size_cells);
             } else if name.is(b"ranges") {
                 declared.ranges = Some(value);
+            } else if name.is(b"interrupt-parent") {
+                declared.interrupt_parent = Some(value);
+            } else if name.is(b"#interrupt-cells") {
+                declared.interrupt_cells = true;
             }
         }
         declared
@@ -98,6 +105,37 @@ impl<'t, 'a> Ancestry<'t, 'a> {
     /// The `ranges` value of the node open at `depth`, when it has one.
     pub(crate) fn ranges(&self, depth: usize) -> Option<&'a [u8]> {
         self.declared_by(depth).ranges
+    }
+
+    /// The `interrupt-parent` value the node open at `depth` declares, when it has one.
+    pub(crate) fn interrupt_parent(&self, depth: usize) -> Option<&'a [u8]> {
+        self.declared_by(depth).interrupt_parent
+    }
+
+    /// Whether the node open at `depth` has `#interrupt-cells`.
+    pub(crate) fn declares_interrupt_cells(&self, depth: usize) -> bool {
+        self.declared_by(depth).interrupt_cells
+    }
+
+    /// The node open at `depth`, read from its begin token.
+    pub(crate) fn node(&self, depth: usize) -> Option<Node<'a>> {
+        let begin_at = self.begin_at(depth);
+        let mut tokens = Tokens {
+            tree: *self.tree,
+            at: begin_at,
+            token_at: begin_at,
+            depth: depth - 1,
+        };
+        // A walk that starts one level up meets the node's begin token at the node's own depth.
+        match tokens.step() {
+            Ok(Some((_, Token::BeginNode { name }))) => Some(Node {
+                tree: *self.tree,
+                name,
+                contents_at: tokens.at,
+                depth,
+            }),
+            _ => None,
+        }
     }
 
     /// The `#address-cells` the node open at `depth` gives its children, under the tree's mode.
