@@ -66,7 +66,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | The register regions of a node, by name or of a node in hand (from `find_compatible`, say) | `node_register_regions`, `Node::register_regions` |
 | A register region as a processor physical address, through every `ranges` above it | `Node::translate_to_root` |
 | One property of a node | `node_property`, `node_property_inherited`, `node_property_compatible`, `parent_property_compatible`, `pointer_handle_property`, `node_properties` |
-| A property's value as a typed value: one cell, one integer, a string, a string list, or cells | `Property::as_u32`, `Property::as_u64`, `Property::as_str`, `Property::as_str_list`, `Property::as_cells` |
+| A property's value as a typed value: one cell, one integer, a string, a string list, or cells | `Property::to_u32`, `Property::to_u64`, `Property::to_str`, `Property::to_str_list`, `Property::to_cells` |
 | A node's own property, by name, as a typed value | `Node::property_u32`, `Node::property_u64`, `Node::property_str`, `Node::property_str_list`, `Node::property_cells` |
 | The `/chosen` node | `initial_ramdisk`, `boot_arguments` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |

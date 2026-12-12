@@ -1,4 +1,4 @@
-Falsifies `device_tree_blob::verification::as_cells_is_total`.
+Falsifies `device_tree_blob::verification::to_cells_is_total`.
 
 **`Cells::next` splits without checking there are four bytes left.** The guard that stops at a short final chunk is gone, so `self.rest.split_at(4)` panics whenever fewer than four bytes remain - including the empty tail at the end of a perfectly valid, whole-cell value.
 

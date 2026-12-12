@@ -171,9 +171,9 @@ impl<'a> Node<'a> {
     /// such property.
     ///
     /// A value that is not exactly four bytes is [`ErrorKind::BadValue`] at the value's offset, as
-    /// [`Property::as_u32`] refuses it. A binding's default for an absent property is the
+    /// [`Property::to_u32`] refuses it. A binding's default for an absent property is the
     /// caller's: `.unwrap_or(0)` below. OpenBSD's `OF_getpropint` and Linux's
-    /// `of_property_read_u32` take the name the same way; [`Property::as_u32`] reads a property
+    /// `of_property_read_u32` take the name the same way; [`Property::to_u32`] reads a property
     /// already in hand, as when walking [`properties`](Self::properties).
     ///
     /// # Examples
@@ -197,7 +197,7 @@ impl<'a> Node<'a> {
     #[doc(alias = "of_property_read_u32")]
     pub fn property_u32(&self, name: impl AsRef<[u8]>) -> Result<Option<u32>, Error> {
         self.find_property(name.as_ref())
-            .map(|property| property.as_u32())
+            .map(|property| property.to_u32())
             .transpose()
     }
 
@@ -205,7 +205,7 @@ impl<'a> Node<'a> {
     /// no such property.
     ///
     /// A value that is not exactly eight bytes is [`ErrorKind::BadValue`] at the value's offset,
-    /// as [`Property::as_u64`] refuses it. A pair of `<u32>` cells such as `bus-range` is not a
+    /// as [`Property::to_u64`] refuses it. A pair of `<u32>` cells such as `bus-range` is not a
     /// `<u64>`: read it with [`property_cells`](Self::property_cells).
     ///
     /// # Examples
@@ -227,7 +227,7 @@ impl<'a> Node<'a> {
     #[doc(alias = "of_property_read_u64")]
     pub fn property_u64(&self, name: impl AsRef<[u8]>) -> Result<Option<u64>, Error> {
         self.find_property(name.as_ref())
-            .map(|property| property.as_u64())
+            .map(|property| property.to_u64())
             .transpose()
     }
 
@@ -235,7 +235,7 @@ impl<'a> Node<'a> {
     /// when the node has no such property.
     ///
     /// A value that is not one UTF-8 string followed by its only NUL byte is
-    /// [`ErrorKind::BadValue`] at the value's offset, as [`Property::as_str`] refuses it. A list
+    /// [`ErrorKind::BadValue`] at the value's offset, as [`Property::to_str`] refuses it. A list
     /// of two or more strings is refused: read it with
     /// [`property_str_list`](Self::property_str_list).
     ///
@@ -257,7 +257,7 @@ impl<'a> Node<'a> {
     #[doc(alias = "of_property_read_string")]
     pub fn property_str(&self, name: impl AsRef<[u8]>) -> Result<Option<&'a str>, Error> {
         self.find_property(name.as_ref())
-            .map(|property| property.as_str())
+            .map(|property| property.to_str())
             .transpose()
     }
 
@@ -265,7 +265,7 @@ impl<'a> Node<'a> {
     /// `Ok(None)` when the node has no such property.
     ///
     /// A value that does not end with a NUL byte, or holds an entry that is not UTF-8, is
-    /// [`ErrorKind::BadValue`] at the value's offset, as [`Property::as_str_list`] refuses it.
+    /// [`ErrorKind::BadValue`] at the value's offset, as [`Property::to_str_list`] refuses it.
     ///
     /// # Examples
     ///
@@ -289,7 +289,7 @@ impl<'a> Node<'a> {
         name: impl AsRef<[u8]>,
     ) -> Result<Option<StringList<'a>>, Error> {
         self.find_property(name.as_ref())
-            .map(|property| property.as_str_list())
+            .map(|property| property.to_str_list())
             .transpose()
     }
 
@@ -297,7 +297,7 @@ impl<'a> Node<'a> {
     /// has no such property.
     ///
     /// A value that is not a whole number of cells is [`ErrorKind::BadValue`] at the value's
-    /// offset, as [`Property::as_cells`] refuses it.
+    /// offset, as [`Property::to_cells`] refuses it.
     ///
     /// # Examples
     ///
@@ -318,7 +318,7 @@ impl<'a> Node<'a> {
     #[doc(alias = "of_property_read_u32_array")]
     pub fn property_cells(&self, name: impl AsRef<[u8]>) -> Result<Option<Cells<'a>>, Error> {
         self.find_property(name.as_ref())
-            .map(|property| property.as_cells())
+            .map(|property| property.to_cells())
             .transpose()
     }
 
@@ -388,7 +388,11 @@ impl<'a> Node<'a> {
 
 /// One property of a node: its name and its raw value, as the blob holds them.
 ///
-/// [`Node::properties`] hands these out.
+/// [`Node::properties`] hands these out. The `to_*` readers decode the value as the type its
+/// binding gives it, and [`Node::property_u32`] and its siblings do the same for a property named
+/// up front. The readers are `to_` rather than `as_` because each one validates the value and
+/// returns a `Result`: the Rust API guidelines keep `as_` for free conversions, and
+/// [`CStr::to_str`](core::ffi::CStr::to_str) is the standard library's validating reader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Property<'a> {
     pub(crate) name: &'a [u8],
@@ -466,10 +470,10 @@ impl<'a> Property<'a> {
     ///     .properties()
     ///     .find(|property| property.name() == b"#address-cells")
     ///     .expect("the soc declares its address cells");
-    /// assert_eq!(cells.as_u32()?, 2);
+    /// assert_eq!(cells.to_u32()?, 2);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn as_u32(&self) -> Result<u32, Error> {
+    pub fn to_u32(&self) -> Result<u32, Error> {
         if self.value.len() != 4 {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
         }
@@ -500,10 +504,10 @@ impl<'a> Property<'a> {
     ///     .properties()
     ///     .find(|property| property.name() == b"opp-hz")
     ///     .expect("the point names its frequency");
-    /// assert_eq!(hertz.as_u64()?, 1_500_000_000);
+    /// assert_eq!(hertz.to_u64()?, 1_500_000_000);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn as_u64(&self) -> Result<u64, Error> {
+    pub fn to_u64(&self) -> Result<u64, Error> {
         if self.value.len() != 8 {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
         }
@@ -515,7 +519,7 @@ impl<'a> Property<'a> {
     /// A `<string>` property is one string followed by its NUL byte; anything else is
     /// [`ErrorKind::BadValue`] at the value's offset. That includes a value holding a NUL byte
     /// before its last, such as a `compatible` list of two entries: read one with
-    /// [`as_str_list`](Self::as_str_list).
+    /// [`to_str_list`](Self::to_str_list).
     ///
     /// # Examples
     ///
@@ -532,10 +536,10 @@ impl<'a> Property<'a> {
     ///     .properties()
     ///     .find(|property| property.name() == b"model")
     ///     .expect("the root names the machine");
-    /// assert_eq!(model.as_str()?, "riscv-virtio,qemu");
+    /// assert_eq!(model.to_str()?, "riscv-virtio,qemu");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn as_str(&self) -> Result<&'a str, Error> {
+    pub fn to_str(&self) -> Result<&'a str, Error> {
         let Some(&0) = self.value.last() else {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
         };
@@ -567,11 +571,11 @@ impl<'a> Property<'a> {
     ///     .properties()
     ///     .find(|property| property.name() == b"compatible")
     ///     .expect("the root says what it is");
-    /// let names: Vec<&str> = compatible.as_str_list()?.collect();
+    /// let names: Vec<&str> = compatible.to_str_list()?.collect();
     /// assert_eq!(names, ["riscv-virtio"]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn as_str_list(&self) -> Result<StringList<'a>, Error> {
+    pub fn to_str_list(&self) -> Result<StringList<'a>, Error> {
         let Some((&0, entries)) = self.value.split_last() else {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
         };
@@ -606,11 +610,11 @@ impl<'a> Property<'a> {
     ///     .properties()
     ///     .find(|property| property.name() == b"#address-cells")
     ///     .expect("the soc declares its address cells");
-    /// let counted: Vec<u32> = cells.as_cells()?.collect();
+    /// let counted: Vec<u32> = cells.to_cells()?.collect();
     /// assert_eq!(counted, [2]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
-    pub fn as_cells(&self) -> Result<Cells<'a>, Error> {
+    pub fn to_cells(&self) -> Result<Cells<'a>, Error> {
         if !self.value.len().is_multiple_of(4) {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
         }
@@ -620,7 +624,7 @@ impl<'a> Property<'a> {
 
 /// An iterator over the 32-bit big-endian cells of a property value.
 ///
-/// [`Property::as_cells`] hands these out.
+/// [`Property::to_cells`] hands these out.
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Cells<'a> {
@@ -649,7 +653,7 @@ impl core::iter::FusedIterator for Cells<'_> {}
 
 /// A NUL-terminated list of NUL-terminated strings: each entry is a `&str` without its NUL byte.
 ///
-/// [`Property::as_str_list`] hands these out.
+/// [`Property::to_str_list`] hands these out.
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct StringList<'a> {

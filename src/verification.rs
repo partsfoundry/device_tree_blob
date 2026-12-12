@@ -307,12 +307,12 @@ fn pci_ranges_refuse_a_short_or_misaligned_value() {
 /// Enough bytes for a property value of up to three cells.
 const VALUE_N: usize = 12;
 
-/// Falsification: replayable `falsifications/verification.as_u32_is_total.patch`
-/// **`as_u32` is total: no offset panics.** For any value and offset, `as_u32` returns `Ok` or
+/// Falsification: replayable `falsifications/verification.to_u32_is_total.patch`
+/// **`to_u32` is total: no offset panics.** For any value and offset, `to_u32` returns `Ok` or
 /// `Err(BadValue)`, never panicking; an `Ok` means the value was exactly four big-endian bytes and
 /// the error carries the value's own offset.
 #[kani::proof]
-fn as_u32_is_total() {
+fn to_u32_is_total() {
     let bytes: [u8; VALUE_N] = kani::any();
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
@@ -323,7 +323,7 @@ fn as_u32_is_total() {
         value,
         value_at,
     };
-    match property.as_u32() {
+    match property.to_u32() {
         Ok(value_read) => {
             assert_eq!(length, 4);
             assert_eq!(value_read, u32::from_be_bytes(value.try_into().unwrap()));
@@ -335,10 +335,10 @@ fn as_u32_is_total() {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.as_u64_is_total.patch`
-/// **`as_u64` is total: no offset panics.** As `as_u32`, for the 8-byte read.
+/// Falsification: replayable `falsifications/verification.to_u64_is_total.patch`
+/// **`to_u64` is total: no offset panics.** As `to_u32`, for the 8-byte read.
 #[kani::proof]
-fn as_u64_is_total() {
+fn to_u64_is_total() {
     let bytes: [u8; VALUE_N] = kani::any();
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
@@ -349,7 +349,7 @@ fn as_u64_is_total() {
         value,
         value_at,
     };
-    match property.as_u64() {
+    match property.to_u64() {
         Ok(value_read) => {
             assert_eq!(length, 8);
             assert_eq!(value_read, u64::from_be_bytes(value.try_into().unwrap()));
@@ -361,13 +361,13 @@ fn as_u64_is_total() {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.as_cells_is_total.patch`
-/// **`as_cells` is total: no offset panics.** For any value and offset, `as_cells` returns `Ok` or
+/// Falsification: replayable `falsifications/verification.to_cells_is_total.patch`
+/// **`to_cells` is total: no offset panics.** For any value and offset, `to_cells` returns `Ok` or
 /// `Err(BadValue)`, never panicking; an `Ok` means the value is a whole number of cells and the
 /// iterator yields exactly those big-endian cells.
 #[kani::proof]
 #[kani::unwind(8)]
-fn as_cells_is_total() {
+fn to_cells_is_total() {
     let bytes: [u8; VALUE_N] = kani::any();
     let length: usize = kani::any();
     kani::assume(length <= bytes.len());
@@ -378,7 +378,7 @@ fn as_cells_is_total() {
         value,
         value_at,
     };
-    match property.as_cells() {
+    match property.to_cells() {
         Ok(cells) => {
             assert!(length.is_multiple_of(4));
             let mut count = 0;

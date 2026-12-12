@@ -106,18 +106,18 @@ fn tree_with_prop(name: &[u8], value: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn as_u32_reads_a_four_byte_cell() {
+fn to_u32_reads_a_four_byte_cell() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let root = tree.root();
     let cells = root
         .properties()
         .find(|property| property.name() == b"#address-cells")
         .expect("the root declares its address cells");
-    assert_eq!(cells.as_u32(), Ok(2));
+    assert_eq!(cells.to_u32(), Ok(2));
 }
 
 #[test]
-fn as_u64_reads_an_eight_byte_integer() {
+fn to_u64_reads_an_eight_byte_integer() {
     let tree = DeviceTreeBlob::from_bytes(JH7110).unwrap();
     let point = tree
         .find_node(b"/opp-table-0/opp-1500000000")
@@ -126,34 +126,34 @@ fn as_u64_reads_an_eight_byte_integer() {
         .properties()
         .find(|property| property.name() == b"opp-hz")
         .expect("the point names its frequency");
-    assert_eq!(hertz.as_u64(), Ok(1_500_000_000));
+    assert_eq!(hertz.to_u64(), Ok(1_500_000_000));
 }
 
 #[test]
-fn as_cells_reads_a_bus_range_as_its_two_cells() {
+fn to_cells_reads_a_bus_range_as_its_two_cells() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let pci = tree.find_node(b"/soc/pci").expect("QEMU's pci bridge");
     let bus_range = pci
         .properties()
         .find(|property| property.name() == b"bus-range")
         .expect("the bridge declares its bus range");
-    let buses: Vec<u32> = bus_range.as_cells().expect("whole cells").collect();
+    let buses: Vec<u32> = bus_range.to_cells().expect("whole cells").collect();
     assert_eq!(buses, [0, 0xff]);
 }
 
 #[test]
-fn as_str_reads_a_terminated_string() {
+fn to_str_reads_a_terminated_string() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let root = tree.root();
     let model = root
         .properties()
         .find(|property| property.name() == b"model")
         .expect("the root names the machine");
-    assert_eq!(model.as_str(), Ok("riscv-virtio,qemu"));
+    assert_eq!(model.to_str(), Ok("riscv-virtio,qemu"));
 }
 
 #[test]
-fn as_str_list_reads_a_terminated_list() {
+fn to_str_list_reads_a_terminated_list() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let root = tree.root();
     let compatible = root
@@ -161,14 +161,14 @@ fn as_str_list_reads_a_terminated_list() {
         .find(|property| property.name() == b"compatible")
         .expect("the root says what it is");
     let names: Vec<&str> = compatible
-        .as_str_list()
+        .to_str_list()
         .expect("a valid string list")
         .collect();
     assert_eq!(names, ["riscv-virtio"]);
 }
 
 #[test]
-fn as_str_list_reads_several_entries() {
+fn to_str_list_reads_several_entries() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let plic = tree.find_node(b"/soc/plic").expect("QEMU's plic");
     let compatible = plic
@@ -176,26 +176,26 @@ fn as_str_list_reads_several_entries() {
         .find(|property| property.name() == b"compatible")
         .expect("the plic says what it is");
     let names: Vec<&str> = compatible
-        .as_str_list()
+        .to_str_list()
         .expect("a valid string list")
         .collect();
     assert_eq!(names, ["sifive,plic-1.0.0", "riscv,plic0"]);
 }
 
 #[test]
-fn as_cells_reads_whole_cells() {
+fn to_cells_reads_whole_cells() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let soc = tree.find_node(b"/soc").expect("QEMU's soc");
     let cells = soc
         .properties()
         .find(|property| property.name() == b"#address-cells")
         .expect("the soc declares its address cells");
-    let counted: Vec<u32> = cells.as_cells().expect("whole cells").collect();
+    let counted: Vec<u32> = cells.to_cells().expect("whole cells").collect();
     assert_eq!(counted, [2]);
 }
 
 #[test]
-fn as_cells_reads_an_empty_value_as_no_cells() {
+fn to_cells_reads_an_empty_value_as_no_cells() {
     let blob = tree_with_prop(b"cells", b"");
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let dev = tree.find_node(b"/dev").expect("the child");
@@ -204,14 +204,14 @@ fn as_cells_reads_an_empty_value_as_no_cells() {
         .find(|property| property.name() == b"cells")
         .expect("the property");
     let counted: Vec<u32> = cells
-        .as_cells()
+        .to_cells()
         .expect("an empty value is zero cells")
         .collect();
     assert_eq!(counted, []);
 }
 
 #[test]
-fn as_u32_refuses_a_wrong_length_value() {
+fn to_u32_refuses_a_wrong_length_value() {
     let blob = tree_with_prop(b"foo", b"12345");
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -221,11 +221,11 @@ fn as_u32_refuses_a_wrong_length_value() {
         .properties()
         .find(|property| property.name() == b"foo")
         .expect("the property");
-    assert_eq!(property.as_u32().unwrap_err().kind(), ErrorKind::BadValue);
+    assert_eq!(property.to_u32().unwrap_err().kind(), ErrorKind::BadValue);
 }
 
 #[test]
-fn as_u64_refuses_a_wrong_length_value() {
+fn to_u64_refuses_a_wrong_length_value() {
     let blob = tree_with_prop(b"bar", b"1234");
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -235,11 +235,11 @@ fn as_u64_refuses_a_wrong_length_value() {
         .properties()
         .find(|property| property.name() == b"bar")
         .expect("the property");
-    assert_eq!(property.as_u64().unwrap_err().kind(), ErrorKind::BadValue);
+    assert_eq!(property.to_u64().unwrap_err().kind(), ErrorKind::BadValue);
 }
 
 #[test]
-fn as_str_refuses_a_value_without_a_terminating_nul() {
+fn to_str_refuses_a_value_without_a_terminating_nul() {
     let blob = tree_with_prop(b"baz", b"no terminator");
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -249,11 +249,11 @@ fn as_str_refuses_a_value_without_a_terminating_nul() {
         .properties()
         .find(|property| property.name() == b"baz")
         .expect("the property");
-    assert_eq!(property.as_str().unwrap_err().kind(), ErrorKind::BadValue);
+    assert_eq!(property.to_str().unwrap_err().kind(), ErrorKind::BadValue);
 }
 
 #[test]
-fn as_str_refuses_an_empty_value() {
+fn to_str_refuses_an_empty_value() {
     let blob = tree_with_prop(b"empty", b"");
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -263,11 +263,11 @@ fn as_str_refuses_an_empty_value() {
         .properties()
         .find(|property| property.name() == b"empty")
         .expect("the property");
-    assert_eq!(property.as_str().unwrap_err().kind(), ErrorKind::BadValue);
+    assert_eq!(property.to_str().unwrap_err().kind(), ErrorKind::BadValue);
 }
 
 #[test]
-fn as_str_list_refuses_an_entry_that_is_not_utf8() {
+fn to_str_list_refuses_an_entry_that_is_not_utf8() {
     let blob = tree_with_prop(b"compatible", b"ok\0\xff\0");
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -278,13 +278,13 @@ fn as_str_list_refuses_an_entry_that_is_not_utf8() {
         .find(|property| property.name() == b"compatible")
         .expect("the property");
     assert_eq!(
-        property.as_str_list().unwrap_err().kind(),
+        property.to_str_list().unwrap_err().kind(),
         ErrorKind::BadValue
     );
 }
 
 #[test]
-fn as_str_list_refuses_a_value_that_does_not_end_with_nul() {
+fn to_str_list_refuses_a_value_that_does_not_end_with_nul() {
     let blob = tree_with_prop(b"compatible", b"riscv-virtio\0qemu");
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -295,13 +295,13 @@ fn as_str_list_refuses_a_value_that_does_not_end_with_nul() {
         .find(|property| property.name() == b"compatible")
         .expect("the property");
     assert_eq!(
-        property.as_str_list().unwrap_err().kind(),
+        property.to_str_list().unwrap_err().kind(),
         ErrorKind::BadValue
     );
 }
 
 #[test]
-fn as_cells_counts_the_cells_it_has_left() {
+fn to_cells_counts_the_cells_it_has_left() {
     let blob = tree_with_prop(b"reg", &[0, 0, 0, 1, 0, 0, 0, 2]);
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -311,7 +311,7 @@ fn as_cells_counts_the_cells_it_has_left() {
         .properties()
         .find(|property| property.name() == b"reg")
         .expect("the property");
-    let mut cells = property.as_cells().expect("whole cells");
+    let mut cells = property.to_cells().expect("whole cells");
     assert_eq!(cells.size_hint(), (2, Some(2)));
     assert_eq!(cells.next(), Some(1));
     assert_eq!(cells.size_hint(), (1, Some(1)));
@@ -321,7 +321,7 @@ fn as_cells_counts_the_cells_it_has_left() {
 }
 
 #[test]
-fn as_str_list_counts_the_entries_it_has_left() {
+fn to_str_list_counts_the_entries_it_has_left() {
     let blob = tree_with_prop(b"compatible", b"ab\0cd\0");
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -331,7 +331,7 @@ fn as_str_list_counts_the_entries_it_has_left() {
         .properties()
         .find(|property| property.name() == b"compatible")
         .expect("the property");
-    let mut entries = property.as_str_list().expect("a valid list");
+    let mut entries = property.to_str_list().expect("a valid list");
     assert_eq!(entries.size_hint(), (0, Some(6)));
     assert_eq!(entries.next(), Some("ab"));
     assert_eq!(entries.size_hint(), (0, Some(3)));
@@ -341,7 +341,7 @@ fn as_str_list_counts_the_entries_it_has_left() {
 }
 
 #[test]
-fn as_cells_refuses_a_value_that_is_not_a_whole_number_of_cells() {
+fn to_cells_refuses_a_value_that_is_not_a_whole_number_of_cells() {
     let blob = tree_with_prop(b"cells", b"12345");
     let dev = DeviceTreeBlob::from_bytes(&blob)
         .unwrap()
@@ -351,11 +351,11 @@ fn as_cells_refuses_a_value_that_is_not_a_whole_number_of_cells() {
         .properties()
         .find(|property| property.name() == b"cells")
         .expect("the property");
-    assert_eq!(property.as_cells().unwrap_err().kind(), ErrorKind::BadValue);
+    assert_eq!(property.to_cells().unwrap_err().kind(), ErrorKind::BadValue);
 }
 
 #[test]
-fn as_str_refuses_a_list_of_two_strings() {
+fn to_str_refuses_a_list_of_two_strings() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let plic = tree.find_node(b"/soc/plic").expect("QEMU's plic");
     let compatible = plic
@@ -363,7 +363,7 @@ fn as_str_refuses_a_list_of_two_strings() {
         .find(|property| property.name() == b"compatible")
         .expect("the plic says what it is");
     assert_eq!(compatible.value(), b"sifive,plic-1.0.0\0riscv,plic0\0");
-    let error = compatible.as_str().unwrap_err();
+    let error = compatible.to_str().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::BadValue);
     assert_eq!(error.offset(), offset_of(RISCV, compatible.value()));
 }
