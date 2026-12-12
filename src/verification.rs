@@ -138,6 +138,45 @@ fn the_header_checks_are_total() {
     }
 }
 
+/// Falsification: replayable `falsifications/verification.the_pointer_size_ceiling_is_exact.patch`
+/// **The pointer read's size cap is exact.** For any `totalsize` and any cap, the check that
+/// guards the slice a pointer read builds accepts exactly the sizes at or below both the cap and
+/// `isize::MAX`, and refuses a larger one with `TooLarge`, naming that size at the header's size
+/// field.
+#[kani::proof]
+fn the_pointer_size_ceiling_is_exact() {
+    let total: usize = kani::any();
+    let maximum: usize = kani::any();
+    match check_total_size(total, maximum) {
+        Ok(()) => {
+            assert!(total <= maximum);
+            assert!(total <= isize::MAX as usize);
+        }
+        Err(error) => {
+            assert!(total > maximum || total > isize::MAX as usize);
+            assert_eq!(error.offset(), 4);
+            assert!(matches!(
+                error.kind(),
+                ErrorKind::TooLarge { total_size_bytes } if total_size_bytes == total
+            ));
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_raised_ceiling_never_exceeds_the_largest_isize.patch`
+/// **A raised ceiling stays under `isize::MAX`.** For any `totalsize` and any cap, even
+/// `usize::MAX`, a size the check admits is at most `isize::MAX`, the longest length
+/// `from_raw_parts` accepts. On a 32-bit target a corrupt `totalsize` can exceed it, so without the
+/// clamp a caller who wants no bound would reach `from_raw_parts` with an invalid length.
+#[kani::proof]
+fn a_raised_ceiling_never_exceeds_the_largest_isize() {
+    let total: usize = kani::any();
+    let maximum: usize = kani::any();
+    if check_total_size(total, maximum).is_ok() {
+        assert!(total <= isize::MAX as usize);
+    }
+}
+
 /// Falsification: replayable `falsifications/verification.a_header_refusal_names_a_header_field.patch`
 /// **A header refusal names a header field.** For any buffer of up to 64 bytes, an error from the
 /// header checks of `from_bytes` carries the offset of one of the header's 4-byte fields, so a

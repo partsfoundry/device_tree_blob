@@ -1,0 +1,22 @@
+Falsifies `device_tree_blob::verification::the_pointer_size_ceiling_is_exact`.
+
+The defect: the cap that guards the slice a pointer read builds refuses a `totalsize` equal to
+the cap. The check still refuses every larger size, so it reads as a ceiling; but a caller that
+sets the cap to its blob's own size, as `ReadOptions::maximum_total_size_bytes` promises, is
+refused the tree it asked to read.
+
+Expected to fail: `assert!(total > maximum || total > isize::MAX as usize)` in the `Err` arm, for
+a `totalsize` equal to the cap.
+
+diff --git a/src/read_options.rs b/src/read_options.rs
+--- a/src/read_options.rs
++++ b/src/read_options.rs
+@@ -80,7 +80,7 @@
+ /// whatever the cap, at the size field. `from_raw_parts` requires a length of at most
+ /// `isize::MAX`, which a 32-bit `usize` can exceed. Proved exact in the verification module.
+ pub(crate) fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {
+-    if total > maximum.min(isize::MAX as usize) {
++    if total >= maximum.min(isize::MAX as usize) {
+         return Err(Error::new(
+             ErrorKind::TooLarge {
+                 total_size_bytes: total,
