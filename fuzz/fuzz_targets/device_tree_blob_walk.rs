@@ -91,21 +91,47 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    // The `/aliases` node: every alias it declares read as a path, and the path walked as a node
-    // lookup. A value an alias may not hold is a `BadValue` inside the blob, never a path.
+    // The `/aliases` node: every alias it declares read as a path, the path walked as a node
+    // lookup, and the alias read as a device path alone and with a child below it. A value an alias
+    // may not hold is a `BadValue` inside the blob, never a path, and the device-path lookup reports
+    // the same refusal.
+    let refused_inside_the_blob = |error: Error| {
+        assert_eq!(error.kind(), ErrorKind::BadValue);
+        assert!(error.offset() < data.len());
+    };
     if let Some(aliases) = dtb.find_node(b"/aliases") {
         for property in aliases.properties() {
-            if let Ok(Some(path)) = dtb.alias_path(property.name()) {
-                assert!(path.starts_with(b"/"));
-                assert!(path.iter().all(|&byte| byte != 0));
-                // The path may name no node, if the firmware's alias is stale.
-                let _ = dtb.find_node(path);
+            match dtb.alias_path(property.name()) {
+                Ok(Some(path)) => {
+                    assert!(path.starts_with(b"/"));
+                    assert!(path.iter().all(|&byte| byte != 0));
+                    // The path may name no node, if the firmware's alias is stale.
+                    let by_path = dtb.find_node(path).map(|node| node.name());
+                    let by_alias = dtb.find_device_path(property.name());
+                    assert_eq!(
+                        by_alias.map(|found| found.map(|node| node.name())),
+                        Ok(by_path)
+                    );
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    refused_inside_the_blob(error);
+                    assert_eq!(dtb.find_device_path(property.name()).err(), Some(error));
+                }
             }
-            let _ = dtb.find_node(property.name());
+            let mut below = property.name().to_vec();
+            below.extend_from_slice(b"/a");
+            if let Err(error) = dtb.find_device_path(&below) {
+                refused_inside_the_blob(error);
+            }
         }
     }
-    let _ = dtb.alias_path(b"a");
-    let _ = dtb.find_node(b"a");
+    if let Err(error) = dtb.alias_path(b"a") {
+        refused_inside_the_blob(error);
+    }
+    if let Err(error) = dtb.find_device_path(b"a/b") {
+        refused_inside_the_blob(error);
+    }
 
     // Every node's own `reg`, translated through every `ranges` above it, under each way of
     // reading a node that declares no cell counts. A refusal is one of the four kinds a
