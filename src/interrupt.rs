@@ -145,7 +145,7 @@ impl<'a> Iterator for Interrupts<'a> {
                     return Some(Err(refused));
                 };
                 let handle = u32::from_be_bytes(handle.try_into().expect("one cell"));
-                let Some(controller) = self.tree.node_by_pointer_handle(handle) else {
+                let Some(controller) = self.tree.find_pointer_handle(handle) else {
                     self.rest = &[];
                     return Some(Err(refused));
                 };
@@ -346,7 +346,7 @@ impl<'a> Node<'a> {
             return Err(refused);
         };
         self.tree
-            .node_by_pointer_handle(u32::from_be_bytes(cell))
+            .find_pointer_handle(u32::from_be_bytes(cell))
             .ok_or(refused)
     }
 }
