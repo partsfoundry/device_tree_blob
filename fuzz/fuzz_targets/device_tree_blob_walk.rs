@@ -46,15 +46,20 @@ fuzz_target!(|data: &[u8]| {
         let _ = dtb.node_property_inherited(node, b"interrupt-parent");
         let _ = dtb.node_property(node, b"interrupts");
     }
-    // The phandle walk: whatever `interrupt-parent` bytes the blob offers, followed, plus a
-    // constant needle so the walk runs even when the property is absent.
+    // The phandle walks: whatever `interrupt-parent` bytes the blob offers, followed to the node
+    // and to one property of it, plus a constant needle so the walk runs even when the property is
+    // absent. The two ends of the range are the handles libfdt refuses.
     if let Ok(Some(parent)) = dtb.node_property_inherited(b"a", b"interrupt-parent")
         && parent.len() >= 4
     {
         let ph = u32::from_be_bytes([parent[0], parent[1], parent[2], parent[3]]);
+        let _ = dtb.find_pointer_handle(ph);
         let _ = dtb.pointer_handle_property(ph, b"#interrupt-cells");
     }
+    let _ = dtb.find_pointer_handle(1);
     let _ = dtb.pointer_handle_property(1, b"#interrupt-cells");
+    let _ = dtb.find_pointer_handle(0);
+    let _ = dtb.find_pointer_handle(u32::MAX);
     for compat in [
         &b""[..],
         b"arm,pl031",

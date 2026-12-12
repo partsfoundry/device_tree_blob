@@ -12,9 +12,10 @@ red: `be32_is_total` and `be64_is_total` assert only that the call returns witho
 `align4_rounds_up_to_a_multiple_of_four` never calls `be32` at all.
 
 diff --git a/src/lib.rs b/src/lib.rs
+index 1ed1d53..a2f76ab 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -148,7 +148,7 @@
+@@ -184,7 +184,7 @@ fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {
      // Proved total in the verification module.
      let end = at.checked_add(4).ok_or(ErrorKind::Truncated)?;
      let slice = bytes.get(at..end).ok_or(ErrorKind::Truncated)?;
