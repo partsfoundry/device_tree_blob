@@ -395,3 +395,79 @@ fn to_cells_is_total() {
         }
     }
 }
+
+/// Enough bytes for every shape the string readers tell apart: an interior NUL with text on
+/// both sides (`a\0b\0`), an empty entry (`\0\0`), three entries (`a\0\0\0`) and a two-byte
+/// UTF-8 character before a NUL. Each harness finishes in under two minutes at this bound.
+const STRING_N: usize = 5;
+
+/// Falsification: replayable `falsifications/verification.to_str_is_total.patch`
+/// **`to_str` is total and returns exactly one string.** For any value and offset, `to_str`
+/// returns `Ok` or `Err(BadValue)` at the value's offset, never panicking. An `Ok` means the value
+/// ended with its only NUL byte and the string is every byte before it.
+#[kani::proof]
+#[kani::unwind(7)]
+fn to_str_is_total() {
+    let bytes: [u8; STRING_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_str() {
+        Ok(text) => {
+            assert_eq!(text.len() + 1, length);
+            assert_eq!(text.as_bytes(), &value[..length - 1]);
+            assert_eq!(value[length - 1], 0);
+            assert!(!text.as_bytes().contains(&0));
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.to_str_list_is_total.patch`
+/// **`to_str_list` is total and its entries rebuild the value.** For any value and offset,
+/// `to_str_list` returns `Ok` or `Err(BadValue)` at the value's offset, never panicking. On `Ok`,
+/// walking the list never panics either, yields one entry per NUL byte, and the entries, each
+/// followed by a NUL, are the value byte for byte.
+#[kani::proof]
+#[kani::unwind(7)]
+fn to_str_list_is_total() {
+    let bytes: [u8; STRING_N] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let value_at: usize = kani::any();
+    let value = &bytes[..length];
+    let property = Property {
+        name: &[],
+        value,
+        value_at,
+    };
+    match property.to_str_list() {
+        Ok(entries) => {
+            assert_eq!(value.last(), Some(&0));
+            let mut at = 0;
+            let mut count = 0;
+            for entry in entries {
+                let end = at + entry.len();
+                assert_eq!(entry.as_bytes(), &value[at..end]);
+                assert_eq!(value[end], 0);
+                at = end + 1;
+                count += 1;
+            }
+            assert_eq!(at, length);
+            assert_eq!(count, value.iter().filter(|&&b| b == 0).count());
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::BadValue);
+            assert_eq!(error.offset(), value_at);
+        }
+    }
+}

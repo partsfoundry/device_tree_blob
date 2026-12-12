@@ -1,0 +1,20 @@
+Falsifies `device_tree_blob::verification::to_str_list_is_total`.
+
+**`to_str_list` accepts a value that does not end with a NUL.** The check on the final byte is gone, so an unterminated value such as `ab` or the empty value is handed out as a list, and its last piece is never returned.
+
+Expected to fail: `assertion failed: value.last() == Some(&0)` (the `assert_eq!` on `value.last()`) in the harness's `Ok` arm, for a value Kani picks whose last byte is not NUL.
+
+diff --git a/src/node.rs b/src/node.rs
+index 055c3d5..55ac749 100644
+--- a/src/node.rs
++++ b/src/node.rs
+@@ -576,9 +576,6 @@ impl<'a> Property<'a> {
+     /// # Ok::<(), device_tree_blob::Error>(())
+     /// ```
+     pub fn to_str_list(&self) -> Result<StringList<'a>, Error> {
+-        if self.value.last() != Some(&0) {
+-            return Err(Error::new(ErrorKind::BadValue, self.value_at));
+-        }
+         // A NUL byte is never part of a longer UTF-8 sequence, so the entries between the NUL
+         // bytes are each UTF-8 exactly when the whole value is: one check covers them all, and
+         // the walk splits the checked text without checking it again. An empty entry is the empty
