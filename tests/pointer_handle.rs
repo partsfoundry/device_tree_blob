@@ -205,3 +205,31 @@ fn a_legacy_handle_is_read_only_when_the_phandle_is_missing() {
     );
     assert!(tree.node_by_pointer_handle(7).is_none());
 }
+
+/// **A root that carries a handle is found, and the outer of two nodes with one handle wins.**
+/// libfdt searches in pre-order from the root, so a parent comes before its child.
+#[test]
+fn the_root_is_found_and_the_first_in_pre_order_wins() {
+    let mut b = Blob::default();
+    b.begin("").cell(b"phandle", 7).cell(b"x", 70);
+    b.begin("outer").cell(b"phandle", 9).cell(b"x", 90);
+    b.begin("inner").cell(b"phandle", 9).cell(b"x", 91);
+    b.end().end().end();
+    let blob = b.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let root = tree.node_by_pointer_handle(7).expect("the root's handle");
+    assert_eq!(root.name(), b"");
+    assert_eq!(
+        tree.pointer_handle_property(7, "x"),
+        Ok(Some(&70_u32.to_be_bytes()[..]))
+    );
+    assert_eq!(
+        tree.node_by_pointer_handle(9).expect("duplicate").name(),
+        b"outer"
+    );
+    assert_eq!(
+        tree.pointer_handle_property(9, "x"),
+        Ok(Some(&90_u32.to_be_bytes()[..]))
+    );
+}
