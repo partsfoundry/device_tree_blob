@@ -268,18 +268,18 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the fifteen harnesses take
-about 27 minutes together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
-`region_pairs_stay_inside_their_value` takes about 660 seconds, `a_token_refusal_names_its_token`
-400 and `a_token_step_is_total_and_moves_forward` 370. `interrupt_map_entries_stay_inside_their_value`
-takes 60; the rest take under 15. CI runs them in two shards.
+Measured in one run on an x86_64 Linux machine with Kani 0.68.0, the twenty-three harnesses take
+about 30 minutes together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
+`region_pairs_stay_inside_their_value` takes about 600 seconds, `a_token_step_is_total_and_moves_forward`
+550 and `a_token_refusal_names_its_token` 455. `to_str_list_is_total` takes 65 and
+`interrupt_map_entries_stay_inside_their_value` 45; the rest under 35. CI runs two shards.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
 lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
 purpose, and a harness that finishes still ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
-is the last line, `Complete - 15 successfully verified harnesses, 0 failures, 15 total.`
+is the last line, `Complete - 23 successfully verified harnesses, 0 failures, 23 total.`
 To run one harness, give its full path:
 
 ```sh
