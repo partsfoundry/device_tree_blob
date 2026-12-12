@@ -480,10 +480,9 @@ impl<'a> Node<'a> {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::BadValue`] at the `interrupt-map` value for a missing, multi-cell or
-    /// out-of-range count, or a value that is not whole cells; and at the first entry that ends
-    /// early or whose parent's counts cannot read it. [`ErrorKind::NotFound`] at the first entry
-    /// whose parent handle names no node.
+    /// [`ErrorKind::BadValue`] at the `interrupt-map` value for a bad count or a partial cell, and
+    /// at the first entry that ends early or has unreadable parent counts;
+    /// [`ErrorKind::NotFound`] at one whose parent names no node.
     ///
     /// # Examples
     ///
