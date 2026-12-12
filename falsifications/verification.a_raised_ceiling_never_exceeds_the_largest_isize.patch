@@ -1,4 +1,4 @@
-Falsifies `device_tree_blob::verification::a_raised_ceiling_stays_under_isize_max`.
+Falsifies `device_tree_blob::verification::a_raised_ceiling_never_exceeds_the_largest_isize`.
 
 The defect: the check that guards the slice a pointer read builds compares `totalsize` with the
 caller's cap alone and drops the clamp to `isize::MAX`. Under the 2 MiB default nothing changes,

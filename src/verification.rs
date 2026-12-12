@@ -163,13 +163,13 @@ fn the_pointer_size_ceiling_is_exact() {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.a_raised_ceiling_stays_under_isize_max.patch`
+/// Falsification: replayable `falsifications/verification.a_raised_ceiling_never_exceeds_the_largest_isize.patch`
 /// **A raised ceiling stays under `isize::MAX`.** For any `totalsize` and any cap, even
 /// `usize::MAX`, a size the check admits is at most `isize::MAX`, the longest length
 /// `from_raw_parts` accepts. On a 32-bit target a corrupt `totalsize` can exceed it, so without the
 /// clamp a caller who wants no bound would reach `from_raw_parts` with an invalid length.
 #[kani::proof]
-fn a_raised_ceiling_stays_under_isize_max() {
+fn a_raised_ceiling_never_exceeds_the_largest_isize() {
     let total: usize = kani::any();
     let maximum: usize = kani::any();
     if check_total_size(total, maximum).is_ok() {
