@@ -48,8 +48,10 @@ fn property_names(node: Node<'_>) -> Vec<String> {
         .collect()
 }
 
-/// Every node below `node`, by path, depth first, as the children walk reaches them.
-fn paths_below(node: Node<'_>, path: &str, out: &mut Vec<String>) {
+/// Every node below `node`, by path, depth first, as the children walk reaches them. It panics as
+/// soon as `out` holds more than `limit` paths, the number of nodes the tree holds, since a
+/// `children()` that ran past its parent's end would otherwise never finish.
+fn paths_below(node: Node<'_>, path: &str, out: &mut Vec<String>, limit: usize) {
     for child in node.children() {
         let name = core::str::from_utf8(child.name()).unwrap();
         let child_path = if path == "/" {
@@ -58,7 +60,11 @@ fn paths_below(node: Node<'_>, path: &str, out: &mut Vec<String>) {
             format!("{path}/{name}")
         };
         out.push(child_path.clone());
-        paths_below(child, &child_path, out);
+        assert!(
+            out.len() <= limit,
+            "children() yielded more nodes than the tree holds"
+        );
+        paths_below(child, &child_path, out, limit);
     }
 }
 
@@ -72,7 +78,8 @@ fn the_walk_finds_every_node_and_property_of_the_source() {
     assert_eq!(source.len(), 34);
 
     let mut walked = vec![String::from("/")];
-    paths_below(tree.root(), "/", &mut walked);
+    // `walked` starts with the root, which `nodes()` counts, so the bound is the node count.
+    paths_below(tree.root(), "/", &mut walked, tree.nodes().count());
     let expected: Vec<String> = source.iter().map(|(path, _)| path.clone()).collect();
     assert_eq!(walked, expected);
 
@@ -101,7 +108,8 @@ fn the_aarch64_walk_reaches_every_node_both_ways() {
     let tree = DeviceTreeBlob::from_bytes(AARCH64).unwrap();
     assert_eq!(tree.nodes().count(), 57);
     let mut below = Vec::new();
-    paths_below(tree.root(), "/", &mut below);
+    // `below` leaves out the root, so the node count is a bound that is one too many, never too few.
+    paths_below(tree.root(), "/", &mut below, tree.nodes().count());
     assert_eq!(below.len() + 1, 57);
 }
 
