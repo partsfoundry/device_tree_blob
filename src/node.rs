@@ -1,6 +1,25 @@
 //! The node handle and the walks over nodes, children and properties.
 
+use core::num::NonZeroU32;
+
 use crate::{DeviceTreeBlob, Error, ErrorKind, Token, Tokens, lists_entry};
+
+/// How many ancestors below the root a `Node` remembers the begin of: a node up to
+/// `LINKED_ANCESTORS + 2` levels deep skips the walk from the root.
+pub(crate) const LINKED_ANCESTORS: usize = 6;
+
+/// Where the begin tokens of a node's ancestors below the root start, in the units of
+/// [`Tokens::token_at`]: slot `i` is the ancestor at depth `i + 2`. A slot is `None` when it is not
+/// an ancestor of the node or the way the node was found did not pass through that ancestor.
+pub(crate) type AncestorLinks = [Option<NonZeroU32>; LINKED_ANCESTORS];
+
+/// The links a node at `depth` carries: those of its ancestors, and no deeper slot.
+fn ancestors_only(mut links: AncestorLinks, depth: usize) -> AncestorLinks {
+    for slot in links.iter_mut().skip(depth.saturating_sub(2)) {
+        *slot = None;
+    }
+    links
+}
 
 /// One node of the tree: a handle to where it lies in the blob, which reads nothing until asked.
 ///
@@ -18,9 +37,11 @@ pub struct Node<'a> {
     pub(crate) contents_at: usize,
     /// The node's own depth: 1 for the root.
     pub(crate) depth: usize,
-    /// Where its parent's begin token starts, in the units of [`Tokens::token_at`], when the way
-    /// the node was found passed through the parent; `None` otherwise, and always for the root.
-    pub(crate) parent_begin_at: Option<u32>,
+    /// Where the begin tokens of its ancestors below the root start, in the units of
+    /// [`Tokens::token_at`]: slot `i` is the ancestor at depth `i + 2`. A slot is `None` when it is
+    /// not an ancestor of the node or the way the node was found did not pass through that
+    /// ancestor; every slot is `None` for the root.
+    pub(crate) ancestors_begin_at: AncestorLinks,
 }
 
 impl<'a> DeviceTreeBlob<'a> {
@@ -419,10 +440,19 @@ impl<'a> Node<'a> {
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
     pub fn children(&self) -> Children<'a> {
+        // The root's children need no link: the root's begin is known from the tree.
+        let mut ancestors_begin_at = self.ancestors_begin_at;
+        if let Some(slot) = self
+            .depth
+            .checked_sub(2)
+            .and_then(|index| ancestors_begin_at.get_mut(index))
+        {
+            *slot = self.begin_at().and_then(NonZeroU32::new);
+        }
         Children {
             tokens: Some(self.walk()),
             depth: self.depth,
-            parent_begin_at: self.begin_at(),
+            ancestors_begin_at,
         }
     }
 
@@ -766,9 +796,9 @@ impl core::iter::FusedIterator for StringList<'_> {}
 pub struct Nodes<'a> {
     /// `None` once the walk has ended.
     pub(crate) tokens: Option<Tokens<'a>>,
-    /// Where the begin token of the depth-two node last met starts: the parent of a depth-three
-    /// node that follows.
-    pub(crate) depth_two_begin_at: Option<u32>,
+    /// Where the begin token of the node last met at each depth below the root starts, slot `i` for
+    /// depth `i + 2`: the ancestors of the next node, at every depth above it.
+    pub(crate) open_begin_at: AncestorLinks,
 }
 
 impl<'a> Iterator for Nodes<'a> {
@@ -779,22 +809,25 @@ impl<'a> Iterator for Nodes<'a> {
         loop {
             match tokens.step() {
                 Ok(Some((depth, Token::BeginNode { name }))) => {
-                    // The blob is under `MAXIMUM_TOTAL_SIZE_BYTES`, which fits 32 bits.
-                    let begin_at = u32::try_from(tokens.token_at).ok();
-                    if depth == 2 {
-                        self.depth_two_begin_at = begin_at;
+                    let ancestors_begin_at = ancestors_only(self.open_begin_at, depth);
+                    // The blob is under `MAXIMUM_TOTAL_SIZE_BYTES`, which fits 32 bits. A slot
+                    // deeper than this node may hold a stale begin from an earlier subtree;
+                    // `ancestors_only` keeps it from reaching any node, and it is overwritten
+                    // before a node at that depth's children can read it.
+                    if let Some(slot) = depth
+                        .checked_sub(2)
+                        .and_then(|index| self.open_begin_at.get_mut(index))
+                    {
+                        *slot = u32::try_from(tokens.token_at)
+                            .ok()
+                            .and_then(NonZeroU32::new);
                     }
-                    let parent_begin_at = match depth {
-                        2 => tokens.tree.root().begin_at(),
-                        3 => self.depth_two_begin_at,
-                        _ => None,
-                    };
                     return Some(Node {
                         tree: tokens.tree,
                         name,
                         contents_at: tokens.at,
                         depth,
-                        parent_begin_at,
+                        ancestors_begin_at,
                     });
                 }
                 Ok(Some(_)) => {}
@@ -819,8 +852,8 @@ pub struct Children<'a> {
     pub(crate) tokens: Option<Tokens<'a>>,
     /// The parent's depth.
     pub(crate) depth: usize,
-    /// Where the parent's begin token starts; each child carries it.
-    pub(crate) parent_begin_at: Option<u32>,
+    /// The links each child carries: the parent's and the parent's own begin.
+    pub(crate) ancestors_begin_at: AncestorLinks,
 }
 
 impl<'a> Iterator for Children<'a> {
@@ -836,7 +869,7 @@ impl<'a> Iterator for Children<'a> {
                         name,
                         contents_at: tokens.at,
                         depth,
-                        parent_begin_at: self.parent_begin_at,
+                        ancestors_begin_at: self.ancestors_begin_at,
                     });
                 }
                 Ok(Some((depth, Token::EndNode))) if depth == self.depth => break,

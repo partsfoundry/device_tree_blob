@@ -5,6 +5,14 @@ sentence beside it.
 
 ## Unreleased
 
+- `Node::register_regions`, `Node::translate_to_root`, `Node::interrupt_parent` and the
+  Peripheral Component Interconnect (PCI) functions that read a node's parent skip the walk from
+  the root for a node up to eight levels deep, where 0.1.1 skipped it only two or three levels
+  deep. A node qualifies when it was found through its ancestors, as `find_node`, `children`,
+  `nodes` and `find_compatible` find it. On the JH7110 node `usb@0`, four levels deep,
+  `register_regions` drops from 5,757 to 344 nanoseconds. A `Node` is 16 bytes larger. Deeper
+  nodes still walk.
+
 ## 0.1.1 - 2026-12-13
 
 - `DeviceTreeBlob::aliases` lists every alias in `/aliases`, in blob order, each an `Alias` with
