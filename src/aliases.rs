@@ -143,9 +143,11 @@ impl<'a> DeviceTreeBlob<'a> {
     /// [`alias_path`](Self::alias_path) reads the empty name as naming no alias; every other
     /// property is listed, and two with one name are both listed, each with its own value; for the
     /// second, [`alias_path`](Self::alias_path) gives the first one's path. A `phandle` property in
-    /// `/aliases` is listed like any other, and its four-byte value makes [`Alias::path`] return
-    /// [`ErrorKind::BadValue`], as `alias_path("phandle")` does. A value that is not one absolute
-    /// path is reported by [`Alias::path`] at that alias, and the walk goes on to the next one.
+    /// `/aliases` is listed like any other, and [`Alias::path`] reads its four-byte cell as
+    /// `alias_path("phandle")` does: a cell below `0x2F00_0000`, which covers every phandle `dtc`
+    /// assigns, does not start with `/` and is [`ErrorKind::BadValue`]. A value that is not one
+    /// absolute path is reported by [`Alias::path`] at that alias, and the walk goes on to the next
+    /// one.
     ///
     /// # Examples
     ///

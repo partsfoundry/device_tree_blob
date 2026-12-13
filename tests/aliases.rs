@@ -372,6 +372,27 @@ fn a_repeated_name_comes_out_twice() {
     );
 }
 
+/// **A `phandle` in `/aliases` is listed, and its cell is read as a path value like any other: a small phandle is refused, and one whose bytes spell a path reads as that path.**
+#[test]
+fn a_phandle_in_aliases_is_listed_and_read_as_a_value() {
+    let blob = tree_with_aliases(&[(b"phandle", &[0, 0, 0, 1]), (b"a", b"/soc\0")]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let listed: Vec<_> = tree.aliases().collect();
+    let names: Vec<_> = listed.iter().map(|alias| alias.name()).collect();
+    assert_eq!(names, [&b"phandle"[..], &b"a"[..]]);
+    let error = listed[0].path().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::BadValue);
+    assert_eq!(error, tree.alias_path("phandle").unwrap_err());
+    assert_eq!(listed[1].path().unwrap(), b"/soc");
+
+    let blob = tree_with_aliases(&[(b"phandle", &[0x2F, 0x61, 0x62, 0x00])]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let listed: Vec<_> = tree.aliases().collect();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].path().unwrap(), b"/ab");
+    assert_eq!(tree.alias_path("phandle").unwrap(), Some(&b"/ab"[..]));
+}
+
 /// **`Debug` prints an alias's name and its value as text.**
 #[test]
 fn debug_prints_the_name_and_value() {
