@@ -5,6 +5,10 @@ sentence beside it.
 
 ## Unreleased
 
+- `DeviceTreeBlob::aliases` lists every alias in `/aliases`, in blob order, each an `Alias` with
+  `name()` and `path()`. `path()` reads the value as `alias_path` does, so a malformed value is
+  `ErrorKind::BadValue` at that alias and the aliases after it are still listed. A tree with no
+  `/aliases` lists none.
 - `Node::register_regions`, `Node::translate_to_root`, `Node::interrupt_parent` and the
   Peripheral Component Interconnect (PCI) functions that read a node's parent no longer walk the
   tree from the root for a node two or three levels deep, however it was found. On the JH7110 serial

@@ -131,6 +131,7 @@ mod error;
 mod pointer;
 mod read_options;
 
+pub use aliases::{Alias, Aliases};
 use bus_address::FromPair;
 pub use bus_address::{BusAddress, BusRegion};
 pub use cell_counts::MissingCellCounts;
