@@ -62,7 +62,7 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-`include_bytes!` reads a path relative to the source file naming it, so this compiles with the
+`include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
 `find_compatible`, `alias_path`, `aliases`, `find_device_path`, `Node::translate_to_root` and `cpus`.
 
