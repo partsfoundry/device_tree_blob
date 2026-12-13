@@ -40,11 +40,19 @@ struct NodeText {
 /// Every node of the tree, the root first, in the order `nodes` and `children` reach them.
 fn nodes_as_text(tree: &DeviceTreeBlob<'_>) -> Vec<NodeText> {
     let mut out = Vec::new();
-    collect(tree.root(), String::from("/"), &mut out);
+    collect(
+        tree.root(),
+        String::from("/"),
+        &mut out,
+        tree.nodes().count(),
+    );
     out
 }
 
-fn collect(node: Node<'_>, path: String, out: &mut Vec<NodeText>) {
+/// Walks the children below `node`, and panics as soon as `out` holds more than `limit` nodes,
+/// the number the tree holds: a `children()` that ran past its parent's end would otherwise
+/// never finish.
+fn collect(node: Node<'_>, path: String, out: &mut Vec<NodeText>, limit: usize) {
     let properties: Vec<String> = node.properties().map(property_name).collect();
     let name = if path == "/" {
         String::new()
@@ -56,6 +64,10 @@ fn collect(node: Node<'_>, path: String, out: &mut Vec<NodeText>) {
         name,
         properties,
     });
+    assert!(
+        out.len() <= limit,
+        "children() yielded more nodes than the tree holds"
+    );
     for child in node.children() {
         let child_name = std::str::from_utf8(child.name()).expect("ASCII node names");
         let child_path = if path == "/" {
@@ -63,7 +75,7 @@ fn collect(node: Node<'_>, path: String, out: &mut Vec<NodeText>) {
         } else {
             format!("{path}/{child_name}")
         };
-        collect(child, child_path, out);
+        collect(child, child_path, out, limit);
     }
 }
 

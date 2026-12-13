@@ -32,8 +32,24 @@ sentence beside it.
   checks more. Each item is a whole pair inside the value, past the one before. A region it hands
   out is nonempty and does not wrap, and nothing follows a refusal. The 0.1.0 proof took 24 bytes
   but stopped after two regions; the whole walk over 24 bytes runs the model checker out of memory.
+- `Node::register_regions`, `Node::translate_to_root`, `Node::interrupt_parent` and the
+  Peripheral Component Interconnect (PCI) functions that read a node's parent skip the walk from
+  the root for a node up to eight levels deep, where 0.1.1 skipped it only two or three levels
+  deep. A node qualifies when it was found through its ancestors, as `find_node`, `children`,
+  `nodes` and `find_compatible` find it. On the JH7110 node `usb@0`, four levels deep,
+  `register_regions` drops from 5,757 to 344 nanoseconds. A `Node` is 16 bytes larger. Deeper
+  nodes still walk.
 
-## 0.1.1 - 2026-12-12
+## 0.1.1 - 2026-12-13
+
+- `DeviceTreeBlob::aliases` lists every alias in `/aliases`, in blob order, each an `Alias` with
+  `name()` and `path()`. `path()` reads the value as `alias_path` does, so a malformed value is
+  `ErrorKind::BadValue` at that alias and the aliases after it are still listed. A tree with no
+  `/aliases` lists none.
+- `Node::register_regions`, `Node::translate_to_root`, `Node::interrupt_parent` and the
+  Peripheral Component Interconnect (PCI) functions that read a node's parent no longer walk the
+  tree from the root for a node two or three levels deep, however it was found. On the JH7110 serial
+  port `register_regions` drops from 4,038 to 226 nanoseconds. Deeper nodes still walk (#87).
 
 - `DeviceTreeBlob::stdout` returns the console that `/chosen`'s `stdout-path` names, as a
   `Stdout` with `node()` and `options()`. The part before the first `:` is a device path, read by

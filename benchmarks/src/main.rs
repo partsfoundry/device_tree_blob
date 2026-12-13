@@ -1,4 +1,5 @@
-//! Times the lookups on the repository's fixtures and on one generated large tree.
+//! Times the lookups on the repository's fixtures, on a generated large tree and on a generated
+//! deep tree.
 //!
 //! The crate is unpublished, like `fuzz/`, and holds no dependency beyond the crate it measures.
 //! Run it from the repository root:
@@ -8,8 +9,11 @@
 //! ```
 //!
 //! It prints one line per operation, `fixture,operation,nanoseconds_per_call`, with the fastest of
-//! seven samples of a loop. The last fixture, `large`, is built in memory: a root, 64 buses and
-//! 128 devices under each bus, with a property set a device tree usually carries.
+//! seven samples of a loop. The `large` rows are built in memory: a root, 64 buses and 128 devices
+//! under each bus, with a property set a device tree usually carries. The `deep` rows are built in
+//! memory too: the same buses and devices, with a chain of three `bridge` nodes between each bus
+//! and its devices, so a device is six levels deep. One more row times the JH7110 node
+//! `/soc/usb@10100000/usb@0`, four levels deep.
 
 use device_tree_blob::{DeviceTreeBlob, Node};
 use std::hint::black_box;
@@ -71,6 +75,8 @@ fn main() {
     }
 
     time_large_tree();
+    time_deep_tree();
+    time_jh7110_depth_four();
 }
 
 /// Times every operation on one fixture.
@@ -154,6 +160,19 @@ fn time_lookups(
             node.register_regions()
                 .try_for_each(|region| region.map(black_box).map(drop))
         }),
+    );
+
+    // The first region the node's `reg` gives, found once so only the translation is timed.
+    let region = node
+        .register_regions()
+        .next()
+        .expect("the target has a region")
+        .expect("the target has a reg");
+    let region = black_box(region);
+    report(
+        name,
+        "node.translate_to_root",
+        measure(samples, iterations, || node.translate_to_root(region)),
     );
 }
 
@@ -300,6 +319,63 @@ fn time_large_tree() {
     );
 }
 
+/// Times the generated deep tree at its first and last device, six levels deep, with no
+/// `from_bytes` row: the tree is the large tree's size.
+fn time_deep_tree() {
+    let blob = black_box(deep_tree());
+    let bytes = black_box(blob.as_slice());
+    let tree = DeviceTreeBlob::from_bytes(bytes).expect("the generated tree is whole");
+
+    let first_node = tree.find_node(DEEP_FIRST_PATH).expect("the first device");
+    time_lookups(
+        "deep-first-device",
+        tree,
+        DEEP_FIRST_PATH,
+        b"device@0",
+        first_node,
+        FIRST_HANDLE,
+        b"compatible",
+        LARGE_SAMPLES,
+        LARGE_ITERATIONS,
+    );
+
+    let last_path = deep_last_path();
+    let last_node_name = last_node_name();
+    let last_node = tree.find_node(&last_path).expect("the last device");
+    time_lookups(
+        "deep-last-device",
+        tree,
+        &last_path,
+        last_node_name.as_bytes(),
+        last_node,
+        LAST_HANDLE,
+        b"compatible",
+        LARGE_SAMPLES,
+        LARGE_ITERATIONS,
+    );
+}
+
+/// Times the JH7110 node `/soc/usb@10100000/usb@0`, four levels deep, which a node handed out by
+/// `find_node` reaches only through its ancestors.
+fn time_jh7110_depth_four() {
+    let fixture = &FIXTURES[2];
+    let tree = DeviceTreeBlob::from_bytes(fixture.bytes).expect("the fixture is a whole tree");
+    let target = target(&tree);
+    let path = "/soc/usb@10100000/usb@0";
+    let node = tree.find_node(path).expect("the depth-four node");
+    time_lookups(
+        "jh7110-starfive-visionfive-2-v1.3b-usb",
+        tree,
+        path,
+        b"usb@0",
+        node,
+        target.handle,
+        &target.handle_name,
+        SMALL_SAMPLES,
+        SMALL_ITERATIONS,
+    );
+}
+
 /// The fastest of `samples` loops of `iterations` calls, in nanoseconds per call. The fastest
 /// sample is the one the host interrupted least, so it reports the code's cost rather than the
 /// load on a shared machine.
@@ -331,6 +407,12 @@ const LAST_DEVICE_NUMBER: u32 = LAST_BUS * DEVICES_PER_BUS + LAST_DEVICE;
 const LAST_HANDLE: u32 = LAST_DEVICE_NUMBER + 1;
 const FIRST_PATH: &str = "/bus@0/device@0";
 const FIRST_HANDLE: u32 = 1;
+const BRIDGES: u32 = 3;
+const DEEP_FIRST_PATH: &str = "/bus@0/bridge/bridge/bridge/device@0";
+
+fn deep_last_path() -> String {
+    format!("/bus@{LAST_BUS:x}/bridge/bridge/bridge/device@{LAST_DEVICE_NUMBER:x}")
+}
 
 fn last_path() -> String {
     format!("/bus@{LAST_BUS:x}/device@{LAST_DEVICE_NUMBER:x}")
@@ -358,13 +440,57 @@ fn large_tree() -> Vec<u8> {
         builder.property("compatible", b"simple-bus\0");
         builder.property("ranges", &[]);
         builder.property("reg", &cells(&[0, bus, 0x10_0000]));
-        for device in 0..DEVICES_PER_BUS {
-            let number = bus * DEVICES_PER_BUS + device;
-            builder.begin_node(&format!("device@{number:x}"));
-            builder.property("compatible", b"large,device\0");
-            builder.property("reg", &cells(&[0, number, 0x100]));
-            builder.property("phandle", &cells(&[number + 1]));
-            builder.property("status", b"okay\0");
+        for in_bus in 0..DEVICES_PER_BUS {
+            let number = bus * DEVICES_PER_BUS + in_bus;
+            device(&mut builder, number);
+        }
+        builder.end_node();
+    }
+
+    builder.end_node();
+    builder.finish()
+}
+
+/// One device node, with the property set a device tree usually carries.
+fn device(builder: &mut TreeBuilder, number: u32) {
+    builder.begin_node(&format!("device@{number:x}"));
+    builder.property("compatible", b"large,device\0");
+    builder.property("reg", &cells(&[0, number, 0x100]));
+    builder.property("phandle", &cells(&[number + 1]));
+    builder.property("status", b"okay\0");
+    builder.end_node();
+}
+
+/// A whole flattened device tree of 8,449 nodes, built here as the large tree is: a root with 64
+/// buses, under each bus a chain of three `bridge` nodes, and 128 devices under the innermost
+/// bridge, so a device is six levels deep.
+fn deep_tree() -> Vec<u8> {
+    let mut builder = TreeBuilder::default();
+
+    builder.begin_node("");
+    builder.property("#address-cells", &cells(&[2]));
+    builder.property("#size-cells", &cells(&[1]));
+    builder.property("compatible", b"large,root\0");
+    builder.property("model", b"device_tree_blob benchmark\0");
+
+    for bus in 0..BUSES {
+        builder.begin_node(&format!("bus@{bus:x}"));
+        builder.property("#address-cells", &cells(&[2]));
+        builder.property("#size-cells", &cells(&[1]));
+        builder.property("compatible", b"simple-bus\0");
+        builder.property("ranges", &[]);
+        builder.property("reg", &cells(&[0, bus, 0x10_0000]));
+        for _ in 0..BRIDGES {
+            builder.begin_node("bridge");
+            builder.property("#address-cells", &cells(&[2]));
+            builder.property("#size-cells", &cells(&[1]));
+            builder.property("compatible", b"simple-bus\0");
+            builder.property("ranges", &[]);
+        }
+        for in_bus in 0..DEVICES_PER_BUS {
+            device(&mut builder, bus * DEVICES_PER_BUS + in_bus);
+        }
+        for _ in 0..BRIDGES {
             builder.end_node();
         }
         builder.end_node();

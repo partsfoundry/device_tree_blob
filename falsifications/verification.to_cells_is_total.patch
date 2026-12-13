@@ -5,10 +5,10 @@ Falsifies `device_tree_blob::verification::to_cells_is_total`.
 Expected to fail: `range end index 4 out of range for slice of length ...` from `split_at`, at the `let (cell, rest)` line, for any value Kani picks whose length is a whole number of cells.
 
 diff --git a/src/node.rs b/src/node.rs
-index f83e44a..33af0e4 100644
+index 7aef280..0f9e031 100644
 --- a/src/node.rs
 +++ b/src/node.rs
-@@ -703,9 +703,6 @@ impl<'a> Iterator for Cells<'a> {
+@@ -745,9 +745,6 @@ impl<'a> Iterator for Cells<'a> {
      type Item = u32;
  
      fn next(&mut self) -> Option<u32> {

@@ -161,6 +161,36 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
+
+    // `aliases` lists the properties of `/aliases` that have a name, in blob order, and each
+    // alias's path is the one `alias_path` reads for its name, unless an earlier property has the
+    // same name, which `alias_path` reads first.
+    let held: Vec<_> = dtb
+        .find_node(b"/aliases")
+        .map(|node| node.properties())
+        .into_iter()
+        .flatten()
+        .filter(|property| !property.name().is_empty())
+        .collect();
+    let listed: Vec<_> = dtb.aliases().collect();
+    assert_eq!(listed.len(), held.len());
+    for (index, (alias, property)) in listed.iter().zip(&held).enumerate() {
+        assert_eq!(alias.name(), property.name());
+        if held[..index]
+            .iter()
+            .any(|earlier| earlier.name() == property.name())
+        {
+            continue;
+        }
+        match (alias.path(), dtb.alias_path(alias.name())) {
+            (Ok(path), Ok(Some(read))) => assert_eq!(path, read),
+            (Err(error), Err(read)) => {
+                assert_eq!(error, read);
+                refused_inside_the_blob(error);
+            }
+            (listed, read) => panic!("alias {:?}: {listed:?} against {read:?}", alias.name()),
+        }
+    }
     if let Err(error) = dtb.alias_path(b"a") {
         refused_inside_the_blob(error);
     }

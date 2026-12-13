@@ -64,7 +64,7 @@ fn main() -> Result<(), Error> {
 
 `include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`find_compatible`, `alias_path`, `find_device_path`, `Node::translate_to_root` and `cpus`.
+`find_compatible`, `alias_path`, `aliases`, `find_device_path`, `Node::translate_to_root` and `cpus`.
 
 ## What it reads
 
@@ -81,7 +81,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | A node's own property, by name, as a typed value | `Node::property_u32`, `Node::property_u64`, `Node::property_str`, `Node::property_str_list`, `Node::property_cells` |
 | The `/chosen` node, and the console its `stdout-path` names | `initial_ramdisk`, `boot_arguments`, `stdout`, then `Stdout::node`, `Stdout::options` |
 | The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency_hertz`, `Cpu::clock_frequency_hertz` |
-| The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
+| Every alias and its path, and the node a device path names | `aliases`, then `Alias::name`, `Alias::path`, `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 | A node's interrupts and their parents | `Node::interrupts` |
@@ -93,7 +93,7 @@ address.
 
 A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
 `&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
-answer alike, and so do `find_compatible("ns16550a")` and `find_compatible(b"ns16550a")`.
+answer alike.
 
 A few behaviors a stranger may not expect:
 
@@ -104,9 +104,9 @@ A few behaviors a stranger may not expect:
 - A lookup on the tree walks the structure block from its first token and holds nothing between
   calls. A `Node` in hand remembers where its properties start, so `Node::property` walks from that
   node and not from the root; hold the `Node` from `find_node` or `find_compatible` to read several
-  properties of one node. `Node::register_regions` and `Node::translate_to_root` still walk from
-  the root, to read the cell counts and `ranges` above the node. The benchmark below measures the
-  forms.
+  properties of one node. `Node::register_regions` and `Node::translate_to_root` skip the
+  walk from the root for a node up to eight levels deep, and walk for a deeper one. The benchmark
+  below measures the forms.
 - The five region lookups need no buffer: each returns an iterator of `Result`, one region per
   item, and a refusal is the last.
 - `node_properties` fills a caller's slice and returns the count; a slice too short is
@@ -196,9 +196,8 @@ A few behaviors a stranger may not expect:
   `None`. `find_device_path` reads a device path as section 3.3 defines one: a path that does not
   start with `/` begins with an alias name from `/aliases`. On a tree that aliases `serial0` to
   `/soc/serial@10000000`, `find_device_path("serial0")` is that node, and `"serial0/port"`
-  continues below it. `alias_path` hands out the path itself. Both refuse an alias value that is
-  not one path from the root, ending in a zero byte, with `ErrorKind::BadValue` at the value. An
-  alias the tree does not declare is `Ok(None)`.
+  continues below it. `alias_path` hands out the path itself. Both refuse a malformed alias value
+  with `ErrorKind::BadValue`. An alias the tree does not declare is `Ok(None)`.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
   length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB. `from_pointer_with_options` takes that cap from
@@ -241,6 +240,7 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - An interrupt specifier is accepted exactly when the value holds its cells, read big-endian.
 - An `interrupt-map` entry's child and parent halves each consume exactly the cells their counts
   declare, or refuse `BadValue` at the entry, and no entry runs past its value.
+- An alias's value is accepted exactly when it starts with `/` and ends in its only zero byte, else `BadValue`.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
 turns the harness red. The walkers are not proved. The tests in `tests/interrupt_map.rs` and
@@ -268,7 +268,7 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured in one run on an x86_64 Linux machine with Kani 0.68.0, the twenty-three harnesses take
+Measured in one run on an x86_64 Linux machine with Kani 0.68.0, the twenty-four harnesses take
 about 30 minutes together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
 `region_pairs_stay_inside_their_value` takes about 600 seconds, `a_token_step_is_total_and_moves_forward`
 550 and `a_token_refusal_names_its_token` 455. `to_str_list_is_total` takes 65 and
@@ -279,7 +279,7 @@ A passing run prints two warnings that mean nothing: `use of an unstable feature
 lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
 purpose, and each harness ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
-is the last line, `Complete - 23 successfully verified harnesses, 0 failures, 23 total.`
+is the last line, `Complete - 24 successfully verified harnesses, 0 failures, 24 total.`
 To run one harness, give its full path:
 
 ```sh
@@ -302,39 +302,40 @@ where it was cut. The failing run prints `VERIFICATION:- FAILED` and `cargo kani
 ## Lookup cost
 
 `benchmarks/` times `from_bytes`, `find_node`, `node_property`, `Node::property`,
-`pointer_handle_property`, `node_register_regions` and `Node::register_regions` on the three
-fixtures and on one large tree built in memory. Run it from the repository root:
+`pointer_handle_property`, `node_register_regions`, `Node::register_regions` and
+`Node::translate_to_root` on the three fixtures, on a large tree and a deep tree built in memory,
+and on one node four levels deep. Run it from the repository root:
 
 ```sh
 cargo run --release --manifest-path benchmarks/Cargo.toml
 ```
 
-The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes. The target is each
-fixture's serial port. The `pointer_handle_property` column reads `compatible` of the first node
-that declares a handle and a `compatible`, which is not the serial port, so compare it with the
-other columns only on the large tree. The benchmark times the large tree at both the first device and the last, so a lookup that
-stops at the node shows its cost beside one that walks the whole tree. The numbers are nanoseconds
-per call, the fastest of seven samples. They come from an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon
-Platinum 8160 hosts at 2.10 gigahertz (GHz). The build was rustc
-1.100.1 in release mode, with fat link-time optimization and one code-generation unit.
+The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes, no deeper than
+three levels. The deep tree puts a chain of three `bridge` nodes between each bus and its devices,
+so a device is six levels deep: 8,449 nodes. The target is each fixture's serial port, except the
+row marked depth 4, the JH7110 node `/soc/usb@10100000/usb@0`. The `pointer_handle_property` column
+reads `compatible` of the first node that declares a handle and a `compatible`, which is not the
+serial port, so compare it with the other columns only on the generated trees. The numbers are
+nanoseconds per call, the fastest of seven samples in the fastest of four runs, on a loaded host.
+They come from an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon Platinum
+8160 hosts at 2.10 gigahertz (GHz). The build was rustc 1.100.1 in release mode, with fat
+link-time optimization and one code-generation unit.
 
-| Fixture | `from_bytes` | `find_node` | `node_property` | `Node::property` | `pointer_handle_property` | `node_register_regions` | `Node::register_regions` |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| qemu-riscv64-virt | 3,313 | 1,030 | 1,310 | 37 | 636 | 1,370 | 1,337 |
-| qemu-aarch64-virt | 5,434 | 2,393 | 2,999 | 41 | 2,866 | 3,256 | 2,967 |
-| jh7110-starfive-visionfive-2-v1.3b | 32,065 | 3,341 | 4,340 | 9 | 344 | 4,748 | 4,166 |
-| large, first device | 671,921 | 102 | 127 | 9 | 222 | 242 | 296 |
-| large, last device | 671,921 | 344,701 | 482,002 | 9 | 608,816 | 546,500 | 463,394 |
+| Fixture | `from_bytes` | `find_node` | `node_property` | `Node::property` | `pointer_handle_property` | `node_register_regions` | `Node::register_regions` | `Node::translate_to_root` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| qemu-riscv64-virt | 3,112 | 1,146 | 1,270 | 40 | 872 | 1,283 | 199 | 85 |
+| qemu-aarch64-virt | 5,194 | 2,874 | 3,074 | 40 | 5,480 | 3,277 | 241 | 8 |
+| jh7110-starfive-visionfive-2-v1.3b | 30,982 | 4,020 | 4,266 | 12 | 412 | 4,530 | 213 | 101 |
+| jh7110-starfive-visionfive-2-v1.3b, usb@0 (depth 4) | 30,982 | 5,535 | 6,044 | 11 | 385 | 6,666 | 344 | 644 |
+| large, first device | 667,683 | 145 | 148 | 13 | 427 | 254 | 212 | 99 |
+| large, last device | 667,683 | 433,220 | 503,814 | 12 | 701,358 | 507,357 | 210 | 100 |
+| deep, first device | - | 299 | 289 | 12 | 816 | 422 | 197 | 323 |
+| deep, last device | - | 459,182 | 511,779 | 11 | 715,656 | 527,070 | 188 | 311 |
 
-`find_node` and `node_property` stop when they reach the node, so the first device on the large
-tree costs 102 and 127 nanoseconds and the last costs 345 and 482 microseconds. `Node::property`
-holds the `Node` that `find_node` returned and starts at that node's first property, so it stays
-near 9 nanoseconds wherever the node sits: hold the `Node` when reading several properties of one
-node. The register pair is closer because `Node::register_regions` still walks from the root to the
-node for its parent's cell counts, and saves only the walk after it.
-
-These are one run's numbers. Absolute times move with the host, the toolchain and the build, so
-compare rows within one run rather than across machines.
+A node up to eight levels deep that was found through its ancestors skips the walk from the root,
+and a deeper node still walks. `Node::register_regions` on the JH7110 serial port fell from 4,038
+to 226 nanoseconds, on the JH7110 `usb@0` from 5,757 to 344, and on the deep tree's last device
+from 483,522 to 188. Compare rows within one run, as times move with the host.
 
 ## Using it
 
@@ -366,9 +367,9 @@ To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` 
 - Continuous integration builds the crate for a 32-bit target, `thumbv7em-none-eabi`, but runs no
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
-- `Node::register_regions` and `Node::translate_to_root` walk from the root to the node for the
-  cell counts and `ranges` above it, so their cost grows with the node's position in the tree. A
-  `Node` that remembers its ancestry would remove the walk; issue #50 tracks it.
+- A node deeper than eight levels still walks from the root for its ancestry: a `Node` holds the
+  begin of six ancestors below the root. Covering every depth would take about 250 bytes per
+  `Node`, or a caller buffer as `fdt-rs` uses.
 - The walkers are not proved.
 - The iterators of `DeviceTreeBlob::node_register_regions`, `memory_regions` and
   `reserved_memory_regions` hold about 2,100 bytes of the caller's stack in a `no_std` build: each

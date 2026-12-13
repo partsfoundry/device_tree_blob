@@ -243,6 +243,170 @@ fn an_empty_name_names_no_alias() {
     assert!(tree.find_device_path("/port").unwrap().is_none());
 }
 
+/// **The board's tree lists its nine aliases, in the order the blob holds them, each with the path
+/// `alias_path` reads for it.**
+#[test]
+fn the_visionfive_lists_its_nine_aliases() {
+    let tree = DeviceTreeBlob::from_bytes(VISIONFIVE_2).unwrap();
+    let listed: Vec<_> = tree
+        .aliases()
+        .map(|alias| (alias.name(), alias.path()))
+        .collect();
+    let held: Vec<_> = tree
+        .find_node("/aliases")
+        .unwrap()
+        .properties()
+        .map(|property| {
+            (
+                property.name(),
+                tree.alias_path(property.name()).map(|path| path.unwrap()),
+            )
+        })
+        .collect();
+    assert_eq!(listed, held);
+    assert_eq!(listed.len(), 9);
+    let mut as_set: Vec<(&str, &str)> = listed
+        .iter()
+        .map(|(name, path)| {
+            (
+                std::str::from_utf8(name).unwrap(),
+                std::str::from_utf8(path.as_ref().unwrap()).unwrap(),
+            )
+        })
+        .collect();
+    as_set.sort_unstable();
+    let mut expected = ALIASES;
+    expected.sort_unstable();
+    assert_eq!(as_set, expected);
+}
+
+/// **A tree with no `/aliases` node lists no alias, and keeps listing none once it has ended.**
+#[test]
+fn a_tree_without_aliases_lists_none() {
+    let mut builder = Blob::new();
+    builder.begin_node(b"");
+    builder.end_node();
+    let blob = builder.finish();
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let mut aliases = tree.aliases();
+    assert!(aliases.next().is_none());
+    assert!(aliases.next().is_none());
+}
+
+/// **An `/aliases` node with no property lists no alias.**
+#[test]
+fn an_empty_aliases_node_lists_none() {
+    let blob = tree_with_aliases(&[]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    assert_eq!(tree.aliases().count(), 0);
+}
+
+/// **Aliases come out in the order the blob holds them, not sorted by name.**
+#[test]
+fn several_aliases_come_out_in_blob_order() {
+    let blob = tree_with_aliases(&[
+        (b"zeta", b"/soc\0"),
+        (b"alpha", b"/soc/serial@1000\0"),
+        (b"mid", b"/\0"),
+    ]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let listed: Vec<_> = tree
+        .aliases()
+        .map(|alias| (alias.name(), alias.path().unwrap()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (&b"zeta"[..], &b"/soc"[..]),
+            (&b"alpha"[..], &b"/soc/serial@1000"[..]),
+            (&b"mid"[..], &b"/"[..]),
+        ]
+    );
+}
+
+/// **A malformed value is reported by `path` at that alias, with the error `alias_path` gives, and
+/// the aliases after it are still listed.**
+#[test]
+fn a_malformed_value_does_not_end_the_list() {
+    let blob = tree_with_aliases(&[(b"a", b"/x\0"), (b"b", b"x\0"), (b"c", b"/y\0")]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let listed: Vec<_> = tree.aliases().collect();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(listed[0].path().unwrap(), b"/x");
+    let error = listed[1].path().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::BadValue);
+    assert_eq!(tree.alias_path("b").unwrap_err(), error);
+    assert_eq!(listed[2].path().unwrap(), b"/y");
+}
+
+/// **A property with an empty name is no alias and is skipped.**
+#[test]
+fn an_empty_name_is_skipped() {
+    let blob = tree_with_aliases(&[(b"", b"/soc\0"), (b"a", b"/soc\0")]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let names: Vec<_> = tree.aliases().map(|alias| alias.name()).collect();
+    assert_eq!(names, [b"a"]);
+}
+
+/// **Two properties with one name are both listed, each with its own path.**
+#[test]
+fn a_repeated_name_comes_out_twice() {
+    let blob = tree_with_aliases(&[(b"a", b"/soc\0"), (b"a", b"/soc/serial@1000\0")]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+
+    let listed: Vec<_> = tree
+        .aliases()
+        .map(|alias| (alias.name(), alias.path().unwrap()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (&b"a"[..], &b"/soc"[..]),
+            (&b"a"[..], &b"/soc/serial@1000"[..])
+        ]
+    );
+}
+
+/// **A `phandle` in `/aliases` is listed, and its cell is read as a path value like any other: a small phandle is refused, and one whose bytes spell a path reads as that path.**
+#[test]
+fn a_phandle_in_aliases_is_listed_and_read_as_a_value() {
+    let blob = tree_with_aliases(&[(b"phandle", &[0, 0, 0, 1]), (b"a", b"/soc\0")]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let listed: Vec<_> = tree.aliases().collect();
+    let names: Vec<_> = listed.iter().map(|alias| alias.name()).collect();
+    assert_eq!(names, [&b"phandle"[..], &b"a"[..]]);
+    let error = listed[0].path().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::BadValue);
+    assert_eq!(error, tree.alias_path("phandle").unwrap_err());
+    assert_eq!(listed[1].path().unwrap(), b"/soc");
+
+    let blob = tree_with_aliases(&[(b"phandle", &[0x2F, 0x61, 0x62, 0x00])]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    let listed: Vec<_> = tree.aliases().collect();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].path().unwrap(), b"/ab");
+    assert_eq!(tree.alias_path("phandle").unwrap(), Some(&b"/ab"[..]));
+}
+
+/// **`Debug` prints an alias's name and its value as text.**
+#[test]
+fn debug_prints_the_name_and_value() {
+    let tree = DeviceTreeBlob::from_bytes(VISIONFIVE_2).unwrap();
+    let serial = tree
+        .aliases()
+        .find(|alias| alias.name() == b"serial0")
+        .unwrap();
+
+    let text = format!("{serial:?}");
+    assert!(text.contains("serial0"), "{text}");
+    assert!(text.contains("/soc/serial@10000000"), "{text}");
+}
+
 /// A device tree assembled from parts: a 40-byte header, an empty reservation block, the structure
 /// block, then the strings block.
 struct Blob {
