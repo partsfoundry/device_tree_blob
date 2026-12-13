@@ -1449,7 +1449,7 @@ impl<'a> DeviceTreeBlob<'a> {
             name: self.root_name,
             contents_at: self.root_at,
             depth: 1,
-            parent_begin_at: None,
+            ancestors_begin_at: [None; LINKED_ANCESTORS],
         }
     }
 
@@ -1480,7 +1480,7 @@ impl<'a> DeviceTreeBlob<'a> {
     pub fn nodes(&self) -> Nodes<'a> {
         Nodes {
             tokens: Some(self.tokens()),
-            depth_two_begin_at: None,
+            open_begin_at: [None; LINKED_ANCESTORS],
         }
     }
 
@@ -1608,6 +1608,7 @@ pub use cpus::{Cpu, Cpus, EnableMethods, HardwareIds};
 
 mod node;
 
+use node::LINKED_ANCESTORS;
 pub use node::{Cells, Children, CompatibleNodes, Node, Nodes, Properties, Property, StringList};
 
 mod interrupt;

@@ -6,14 +6,16 @@
 //! first child. A walk that kept every ancestor's declarations in arrays one slot per depth held
 //! kilobytes on the stack; this one holds a quarter of a kilobyte and reads a few properties again.
 //!
-//! The walk starts at the root. It is skipped for a node two or three levels deep, since
-//! the node carries its parent's begin and the root's begin is known from the tree; a deeper node
-//! still walks.
+//! The walk starts at the root. It is skipped for a node up to eight levels deep that was found
+//! through its ancestors, since the node carries where six of them begin and the root's begin is
+//! known from the tree; a deeper node still walks.
 
 use crate::cell_counts::{SPECIFICATION_DEFAULTS, children_count};
+use crate::node::{AncestorLinks, LINKED_ANCESTORS};
 use crate::{
     DEPTH_SLOTS, DeviceTreeBlob, Error, ErrorKind, MAXIMUM_TOTAL_SIZE_BYTES, Node, Token, Tokens,
 };
+use core::num::NonZeroU32;
 
 // A begin token's offset is held in 32 bits, so the largest blob must fit them.
 const _: () = assert!(MAXIMUM_TOTAL_SIZE_BYTES <= u32::MAX as usize);
@@ -52,8 +54,9 @@ impl<'t, 'a> Ancestry<'t, 'a> {
     /// Record where each of `node`'s ancestors begins; `false` when `node` is never met, as the
     /// root, or a node of another tree, is never met.
     ///
-    /// A node two or three levels deep skips the walk from the root: it carries its parent's
-    /// begin, and the root's begin is known from the tree. A deeper node still walks.
+    /// A node up to eight levels deep that was found through its ancestors skips the walk from the
+    /// root: it carries where its ancestors below the root begin, and the root's begin is known
+    /// from the tree. A deeper node still walks.
     pub(crate) fn walk_to(&mut self, node: &Node<'_>) -> Result<bool, Error> {
         if self.fill_from_links(node) {
             return Ok(true);
@@ -62,8 +65,8 @@ impl<'t, 'a> Ancestry<'t, 'a> {
     }
 
     /// Fill the slots from the links a node of this tree carries, and return `true`; return
-    /// `false` and write nothing for the root, a node of another tree, a node deeper than three
-    /// levels, and a depth-three node that does not know its parent.
+    /// `false` and write nothing for the root, a node of another tree, a node deeper than eight
+    /// levels, and a node that does not know every ancestor below the root.
     fn fill_from_links(&mut self, node: &Node<'_>) -> bool {
         // Compares address and length: a node of another tree must take the walk.
         if !core::ptr::eq(node.tree.bytes, self.tree.bytes) {
@@ -72,13 +75,20 @@ impl<'t, 'a> Ancestry<'t, 'a> {
         let Some(root) = self.tree.root().begin_at() else {
             return false;
         };
-        match (node.depth, node.parent_begin_at) {
-            (2, _) => self.begin_at[1] = root,
-            (3, Some(parent)) => {
-                self.begin_at[1] = root;
-                self.begin_at[2] = parent;
+        let Some(linked) = node.depth.checked_sub(2) else {
+            return false;
+        };
+        let Some(links) = node.ancestors_begin_at.get(..linked) else {
+            return false;
+        };
+        if links.iter().any(Option::is_none) {
+            return false;
+        }
+        self.begin_at[1] = root;
+        for (slot, link) in self.begin_at[2..].iter_mut().zip(links) {
+            if let Some(begin) = link {
+                *slot = begin.get();
             }
-            _ => return false,
         }
         true
     }
@@ -154,6 +164,19 @@ impl<'t, 'a> Ancestry<'t, 'a> {
         self.declared_by(depth).interrupt_cells
     }
 
+    /// The links a node open at `depth` carries: the begin of each ancestor at depth two and below,
+    /// as far as there are slots; the root's slot is never written.
+    fn links_above(&self, depth: usize) -> AncestorLinks {
+        let mut links = [None; LINKED_ANCESTORS];
+        for (link, begin) in links
+            .iter_mut()
+            .zip(self.begin_at.get(2..depth).unwrap_or(&[]))
+        {
+            *link = NonZeroU32::new(*begin);
+        }
+        links
+    }
+
     /// The node open at `depth`, read from its begin token.
     pub(crate) fn node(&self, depth: usize) -> Option<Node<'a>> {
         let begin_at = self.begin_at(depth);
@@ -170,8 +193,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
                 name,
                 contents_at: tokens.at,
                 depth,
-                // Slot `depth - 1` is the parent's begin; the root's slot is never written.
-                parent_begin_at: (depth >= 2).then(|| self.begin_at[depth - 1]),
+                ancestors_begin_at: self.links_above(depth),
             }),
             _ => None,
         }
@@ -270,9 +292,10 @@ mod tests {
         structure.extend_from_slice(&2u32.to_be_bytes());
     }
 
-    /// A tree five levels deep, with an `FDT_NOP` before the root's begin token, before `a`'s and
+    /// A tree nine levels deep, with an `FDT_NOP` before the root's begin token, before `a`'s and
     /// before `b`'s, so a begin token's start is not always just after the previous token's end:
-    /// `/a/b/c/d`, `/a/e`, `/f`.
+    /// `/a/b/c/d/g/h/i/j`, then `/a/e/k/l`, which is met after a deeper subtree so that
+    /// `Nodes::open_begin_at` holds a stale slot from `/a/b/...` when `k` and `l` are met, then `/f`.
     fn deep_tree() -> Vec<u8> {
         let mut structure = Vec::new();
         structure.extend_from_slice(&4u32.to_be_bytes());
@@ -281,13 +304,18 @@ mod tests {
         begin(&mut structure, b"a");
         structure.extend_from_slice(&4u32.to_be_bytes());
         begin(&mut structure, b"b");
-        begin(&mut structure, b"c");
-        begin(&mut structure, b"d");
-        for _ in 0..3 {
+        for name in [b"c", b"d", b"g", b"h", b"i", b"j"] {
+            begin(&mut structure, name);
+        }
+        for _ in 0..7 {
             end(&mut structure);
         }
         begin(&mut structure, b"e");
-        end(&mut structure);
+        begin(&mut structure, b"k");
+        begin(&mut structure, b"l");
+        for _ in 0..3 {
+            end(&mut structure);
+        }
         end(&mut structure);
         begin(&mut structure, b"f");
         end(&mut structure);
@@ -366,13 +394,12 @@ mod tests {
                 );
             }
         }
-        assert!(deepest >= 5);
+        assert!(deepest >= 9);
     }
 
     #[test]
-    fn a_node_at_depth_two_or_three_skips_the_walk() {
-        let mut two = 0;
-        let mut three = 0;
+    fn a_node_up_to_eight_levels_deep_skips_the_walk() {
+        let mut seen = [0usize; 10];
         for bytes in blobs() {
             let tree = DeviceTreeBlob::from_bytes(&bytes).expect("a whole blob");
             let mut by_children = Vec::new();
@@ -380,44 +407,51 @@ mod tests {
             let by_nodes: Vec<Node<'_>> = tree.nodes().collect();
             for node in by_children.into_iter().chain(by_nodes) {
                 let filled = Ancestry::new(&tree).fill_from_links(&node);
-                assert_eq!(filled, (2..=3).contains(&node.depth), "{node:?}");
-                two += usize::from(node.depth == 2);
-                three += usize::from(node.depth == 3);
+                let skips = (2..=LINKED_ANCESTORS + 2).contains(&node.depth);
+                assert_eq!(filled, skips, "{node:?}");
+                if let Some(count) = seen.get_mut(node.depth) {
+                    *count += 1;
+                }
             }
         }
-        assert!(two > 0 && three > 0);
+        assert!(seen[2..=8].iter().all(|&count| count > 0), "{seen:?}");
+        assert!(seen[9] > 0, "{seen:?}");
+    }
+
+    /// The links a node at `depth` should carry, from a walk to it.
+    fn expected_links(walked: &Ancestry<'_, '_>, depth: usize) -> AncestorLinks {
+        let mut links = [None; LINKED_ANCESTORS];
+        for (index, link) in links.iter_mut().enumerate() {
+            if index + 2 < depth {
+                *link = NonZeroU32::new(walked.begin_at[index + 2]);
+            }
+        }
+        links
     }
 
     #[test]
-    fn a_link_names_the_parent_the_walk_finds() {
+    fn the_links_name_the_ancestors_the_walk_finds() {
         for bytes in blobs() {
             let tree = DeviceTreeBlob::from_bytes(&bytes).expect("a whole blob");
             let mut by_children = Vec::new();
             collect_children(tree.root(), &mut by_children);
             let by_nodes: Vec<Node<'_>> = tree.nodes().collect();
-            // The root is never a child; `children()` carries a link at every depth, and `nodes()`
-            // carries one at depth two and three only.
-            for (index, node) in by_children.iter().chain(&by_nodes).enumerate() {
-                let from_nodes = index >= by_children.len();
+            for node in by_children.iter().chain(&by_nodes) {
                 let mut walked = Ancestry::new(&tree);
                 assert_eq!(walked.walk_from_root(node), Ok(true));
-                let expected = (node.depth >= 2 && (!from_nodes || node.depth <= 3))
-                    .then(|| walked.begin_at[node.depth - 1]);
-                assert_eq!(node.parent_begin_at, expected, "{node:?}");
+                let expected = expected_links(&walked, node.depth);
+                assert_eq!(node.ancestors_begin_at, expected, "{node:?}");
             }
-            // A node read back from the ancestry knows its parent too.
+            // A node read back from the ancestry carries the links the walk gives it too.
             for node in &by_nodes {
                 let mut ancestry = Ancestry::new(&tree);
                 assert_eq!(ancestry.walk_from_root(node), Ok(true));
                 for depth in 2..node.depth {
                     let ancestor = ancestry.node(depth).expect("an ancestor's begin token");
-                    assert_eq!(
-                        ancestor.parent_begin_at,
-                        Some(ancestry.begin_at[depth - 1]),
-                        "{ancestor:?}"
-                    );
+                    let expected = expected_links(&ancestry, depth);
+                    assert_eq!(ancestor.ancestors_begin_at, expected, "{ancestor:?}");
                     let filled = Ancestry::new(&tree).fill_from_links(&ancestor);
-                    assert_eq!(filled, depth <= 3, "{ancestor:?}");
+                    assert_eq!(filled, depth <= LINKED_ANCESTORS + 2, "{ancestor:?}");
                 }
             }
         }
