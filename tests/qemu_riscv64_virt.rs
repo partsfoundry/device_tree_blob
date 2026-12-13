@@ -11,13 +11,16 @@
 
 use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, ErrorKind, Region};
 
+mod common;
+use common::fill;
+
 const QEMU_RISCV_VIRT: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
 
 #[test]
 fn finds_the_ram() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV_VIRT).unwrap();
     let mut regions = [Region::default(); 8];
-    let n = tree.memory_regions(&mut regions).unwrap();
+    let n = fill(tree.memory_regions(), &mut regions).unwrap();
 
     assert_eq!(n, 1, "riscv virt has one memory node");
     assert_eq!(
@@ -35,7 +38,7 @@ fn finds_the_ram() {
 fn finds_the_plic_nested_under_soc() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV_VIRT).unwrap();
     let mut regions = [BusRegion::default(); 4];
-    let n = tree.node_register_regions(b"plic", &mut regions).unwrap();
+    let n = fill(tree.node_register_regions(b"plic"), &mut regions).unwrap();
 
     assert_eq!(n, 1, "the PLIC has one register block (the GIC has two)");
     assert_eq!(
@@ -115,7 +118,7 @@ fn finds_the_parent_of_a_compatible_node() {
 fn finds_opensbis_reserved_memory() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV_VIRT).unwrap();
     let mut regions = [Region::default(); 8];
-    let n = tree.reserved_memory_regions(&mut regions).unwrap();
+    let n = fill(tree.reserved_memory_regions(), &mut regions).unwrap();
 
     assert_eq!(n, 2, "OpenSBI reserves two regions on virt");
     assert_eq!(regions[0], Region::new(0x8000_0000, 0x4_0000));
@@ -132,7 +135,7 @@ fn finds_the_rtc_by_compatible() {
 
     assert_eq!(
         tree.find_compatible(b"google,goldfish-rtc")
-            .map_or(Ok(0), |node| node.register_regions(&mut regs))
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut regs))
             .unwrap(),
         1
     );
@@ -150,7 +153,7 @@ fn the_pl031_is_absent_on_riscv() {
     let mut regs = [BusRegion::default(); 2];
     assert_eq!(
         tree.find_compatible(b"arm,pl031")
-            .map_or(Ok(0), |node| node.register_regions(&mut regs))
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut regs))
             .unwrap(),
         0
     );
@@ -197,7 +200,7 @@ fn reads_a_property_from_every_matching_node() {
 }
 
 /// **More matching nodes than slots is refused, not hidden.** A caller that under-provisions its
-/// array gets `BufferTooSmall`, as the region lookups give it, rather than a count it must compare
+/// array gets `BufferTooSmall` rather than a count it must compare
 /// with the array to tell "this machine has eight virtio devices and I read two" from "this
 /// machine has two".
 #[test]

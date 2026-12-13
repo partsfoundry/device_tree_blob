@@ -6,6 +6,9 @@
 
 use device_tree_blob::{DeviceTreeBlob, ErrorKind, Region};
 
+mod common;
+use common::fill;
+
 /// Enough of a device tree to reach the structure block, built from parts.
 ///
 /// The header is 40 bytes of big-endian u32s, then the memory-reservation block (one all-zero entry
@@ -173,32 +176,6 @@ fn a_refusal_names_the_byte_offset_where_the_walk_stopped() {
         Some((ErrorKind::Truncated, structure_end))
     );
 
-    // Two memory banks and room for one: the refusal is at the second bank's `reg` value.
-    let mut b = Blob::new();
-    b.begin_node(b"");
-    b.prop(b"#address-cells", &2u32.to_be_bytes());
-    b.prop(b"#size-cells", &2u32.to_be_bytes());
-    b.begin_node(b"memory@0");
-    b.prop(b"reg", &register_pair(0x1000, 0x1000));
-    b.end_node();
-    b.begin_node(b"memory@8000000");
-    b.prop(b"reg", &register_pair(0x800_0000, 0x2000));
-    b.end_node();
-    b.end_node();
-    let blob = b.finish();
-    let second = register_pair(0x800_0000, 0x2000);
-    let second_at = blob
-        .windows(second.len())
-        .position(|window| window == second)
-        .unwrap();
-    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
-    let mut out = [Region::default(); 1];
-    let error = tree.memory_regions(&mut out).unwrap_err();
-    assert_eq!(
-        (error.kind(), error.offset()),
-        (ErrorKind::BufferTooSmall, second_at)
-    );
-
     // A `reg` of two pairs whose second wraps is refused at the second pair, not the first.
     let pairs = [
         register_pair(0x1000, 0x1000),
@@ -220,7 +197,7 @@ fn a_refusal_names_the_byte_offset_where_the_walk_stopped() {
         .unwrap();
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let mut out = [Region::default(); 4];
-    let error = tree.memory_regions(&mut out).unwrap_err();
+    let error = fill(tree.memory_regions(), &mut out).unwrap_err();
     assert_eq!(
         (error.kind(), error.offset()),
         (ErrorKind::RegionOverflow, value_at + 16)

@@ -7,6 +7,9 @@ use device_tree_blob::{
     Region,
 };
 
+mod common;
+use common::fill;
+
 /// A flattened tree assembled token by token: the header, an empty reservation block, the
 /// structure block and the strings block.
 #[derive(Default)]
@@ -139,7 +142,7 @@ fn agreeing_silent_bus(mode: MissingCellCounts) {
     .unwrap();
     let device = tree.find_node(b"/bus/device").unwrap();
     let mut out = [BusRegion::default(); 3];
-    assert_eq!(device.register_regions(&mut out), Ok(2));
+    assert_eq!(fill(device.register_regions(), &mut out), Ok(2));
     assert_eq!(
         out[..2],
         [
@@ -147,7 +150,7 @@ fn agreeing_silent_bus(mode: MissingCellCounts) {
             BusRegion::new(BusAddress::new(0x1800), 0x80),
         ]
     );
-    assert_eq!(tree.node_register_regions(b"device", &mut out), Ok(2));
+    assert_eq!(fill(tree.node_register_regions(b"device"), &mut out), Ok(2));
     assert_eq!(
         device.translate_to_root(out[0]),
         Ok(Region::new(0x9000_0100, 0x100))
@@ -197,8 +200,7 @@ fn a_silent_bus_under_other_counts_is_refused_and_its_siblings_still_read() {
         .unwrap();
         let mut out = [BusRegion::default(); 3];
         let device = tree.find_node(b"/bus/device").unwrap();
-        device
-            .register_regions(&mut out)
+        fill(device.register_regions(), &mut out)
             .map(|count| out[..count].to_vec())
             .map_err(|error| error.kind())
     };
@@ -234,9 +236,12 @@ fn a_silent_bus_under_other_counts_is_refused_and_its_siblings_still_read() {
         let device = tree.find_node(b"/bus/device").unwrap();
         let mut out = [BusRegion::default(); 3];
         let refusal = |result: Result<usize, Error>| result.map_err(|e| (e.kind(), e.offset()));
-        assert_eq!(refusal(device.register_regions(&mut out)), ambiguous);
         assert_eq!(
-            refusal(tree.node_register_regions(b"device", &mut out)),
+            refusal(fill(device.register_regions(), &mut out)),
+            ambiguous
+        );
+        assert_eq!(
+            refusal(fill(tree.node_register_regions(b"device"), &mut out)),
             ambiguous
         );
         assert_eq!(
@@ -245,9 +250,9 @@ fn a_silent_bus_under_other_counts_is_refused_and_its_siblings_still_read() {
         );
 
         let uart = tree.find_node(b"/uart").unwrap();
-        assert_eq!(uart.register_regions(&mut out), Ok(1));
+        assert_eq!(fill(uart.register_regions(), &mut out), Ok(1));
         assert_eq!(out[0], BusRegion::new(BusAddress::new(0x2000), 0x10));
-        assert_eq!(tree.node_register_regions(b"uart", &mut out), Ok(1));
+        assert_eq!(fill(tree.node_register_regions(b"uart"), &mut out), Ok(1));
         assert_eq!(translated(&uart, out[0]), Ok(Region::new(0x2000, 0x10)));
     }
 }
@@ -272,7 +277,7 @@ fn a_silent_bus_above_a_declaring_bridge_stops_translation() {
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
     let device = tree.find_node(b"/bus/bridge/device").unwrap();
     let mut out = [BusRegion::default(); 1];
-    assert_eq!(device.register_regions(&mut out), Ok(1));
+    assert_eq!(fill(device.register_regions(), &mut out), Ok(1));
     let region = out[0];
     assert_eq!(region, BusRegion::new(BusAddress::new(0x1100), 0x100));
     assert_eq!(
@@ -322,7 +327,7 @@ fn a_root_that_declares_no_counts_refuses_its_children() {
             let device = tree.find_node(b"/device").unwrap();
             let mut out = [BusRegion::default(); 3];
             assert_eq!(
-                device.register_regions(&mut out),
+                fill(device.register_regions(), &mut out),
                 Ok(pairs),
                 "{root:?} {mode:?}"
             );
@@ -333,7 +338,7 @@ fn a_root_that_declares_no_counts_refuses_its_children() {
         if root == [("#address-cells", 2)] {
             let device = tree.find_node(b"/device").unwrap();
             let mut out = [BusRegion::default(); 3];
-            assert_eq!(device.register_regions(&mut out), Ok(2), "{root:?}");
+            assert_eq!(fill(device.register_regions(), &mut out), Ok(2), "{root:?}");
             continue;
         }
         // The structure block starts where the header says, with the root's begin token.
@@ -343,12 +348,12 @@ fn a_root_that_declares_no_counts_refuses_its_children() {
         let mut out = [BusRegion::default(); 3];
         let refusal = |result: Result<usize, Error>| result.map_err(|e| (e.kind(), e.offset()));
         assert_eq!(
-            refusal(device.register_regions(&mut out)),
+            refusal(fill(device.register_regions(), &mut out)),
             Err(ambiguous),
             "{root:?}"
         );
         assert_eq!(
-            refusal(tree.node_register_regions(b"device", &mut out)),
+            refusal(fill(tree.node_register_regions(b"device"), &mut out)),
             Err(ambiguous),
             "{root:?}"
         );
@@ -373,7 +378,7 @@ fn under<T>(
 fn named(name: &'static [u8]) -> impl Fn(&DeviceTreeBlob<'_>) -> Result<Vec<BusRegion>, Error> {
     move |tree| {
         let mut out = [BusRegion::default(); 4];
-        let found = tree.node_register_regions(name, &mut out)?;
+        let found = fill(tree.node_register_regions(name), &mut out)?;
         Ok(out[..found].to_vec())
     }
 }
@@ -446,7 +451,7 @@ fn compatible_reads_a_silent_bus_as_each_mode_says() {
         let mut out = [BusRegion::default(); 4];
         let found = tree
             .find_compatible(b"example,testdev")
-            .map_or(Ok(0), |node| node.register_regions(&mut out))?;
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut out))?;
         Ok(out[..found].to_vec())
     };
 
@@ -489,16 +494,19 @@ fn reserved_memory_reads_a_silent_node_as_each_mode_says() {
     };
     let reserved = |tree: &DeviceTreeBlob<'_>| {
         let mut out = [Region::default(); 4];
-        let found = tree.reserved_memory_regions(&mut out)?;
+        let found = fill(tree.reserved_memory_regions(), &mut out)?;
         Ok(out[..found].to_vec())
     };
     let firmware = vec![Region::new(0x8000_0000, 0x4_0000)];
 
     let disagreeing = tree(1, &[0x8000_0000, 0x4_0000]);
-    let refused = DeviceTreeBlob::from_bytes(&disagreeing)
-        .unwrap()
-        .reserved_memory_regions(&mut [Region::default(); 4])
-        .unwrap_err();
+    let refused = fill(
+        DeviceTreeBlob::from_bytes(&disagreeing)
+            .unwrap()
+            .reserved_memory_regions(),
+        &mut [Region::default(); 4],
+    )
+    .unwrap_err();
     assert_eq!(
         (refused.kind(), refused.offset()),
         (
@@ -549,15 +557,18 @@ fn memory_reads_a_silent_root_as_each_mode_says() {
     };
     let memory = |tree: &DeviceTreeBlob<'_>| {
         let mut out = [Region::default(); 4];
-        let found = tree.memory_regions(&mut out)?;
+        let found = fill(tree.memory_regions(), &mut out)?;
         Ok(out[..found].to_vec())
     };
 
     let silent = tree(None);
-    let refused = DeviceTreeBlob::from_bytes(&silent)
-        .unwrap()
-        .memory_regions(&mut [Region::default(); 4])
-        .unwrap_err();
+    let refused = fill(
+        DeviceTreeBlob::from_bytes(&silent)
+            .unwrap()
+            .memory_regions(),
+        &mut [Region::default(); 4],
+    )
+    .unwrap_err();
     assert_eq!(
         (refused.kind(), refused.offset()),
         (ErrorKind::AmbiguousCellCounts, structure_at(&silent))
@@ -625,7 +636,7 @@ fn a_size_count_no_node_declares_is_one_in_every_mode() {
         .unwrap();
         let device = tree.find_node(b"/bus/device").unwrap();
         let mut out = [BusRegion::default(); 3];
-        assert_eq!(device.register_regions(&mut out), Ok(2), "{mode:?}");
+        assert_eq!(fill(device.register_regions(), &mut out), Ok(2), "{mode:?}");
         assert_eq!(
             device.translate_to_root(out[0]),
             Ok(Region::new(0x9000_0100, 0x100)),
@@ -643,7 +654,7 @@ fn a_size_count_no_node_declares_is_one_in_every_mode() {
     let device = tree.find_node(b"/device").unwrap();
     let mut out = [BusRegion::default(); 1];
     assert_eq!(
-        device.register_regions(&mut out).map_err(|e| e.kind()),
+        fill(device.register_regions(), &mut out).map_err(|e| e.kind()),
         Err(ErrorKind::AmbiguousCellCounts)
     );
 }

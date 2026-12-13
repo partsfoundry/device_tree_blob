@@ -36,18 +36,18 @@ fn main() -> Result<(), Error> {
     let blob = include_bytes!("qemu-riscv64-virt.dtb");
     let tree = DeviceTreeBlob::from_bytes(blob)?;
 
-    let mut ram = [Region::default(); 4];
-    let banks = tree.memory_regions(&mut ram)?;
-    assert_eq!(&ram[..banks], [Region::new(0x8000_0000, 0x800_0000)]);
+    // The memory banks, one at a time, with no count to guess.
+    for bank in tree.memory_regions() {
+        assert_eq!(bank?, Region::new(0x8000_0000, 0x800_0000));
+    }
 
     // A device found by what it is. Its `reg` is an address on the bus it sits on.
     let serial = tree.find_compatible("ns16550a").expect("QEMU's UART");
-    let mut uart = [BusRegion::default(); 1];
-    let found = serial.register_regions(&mut uart)?;
-    assert_eq!(&uart[..found], [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
+    let windows: Vec<BusRegion> = serial.register_regions().collect::<Result<_, Error>>()?;
+    assert_eq!(windows, [BusRegion::new(BusAddress::new(0x1000_0000), 0x100)]);
 
     // Translated through every `ranges` above it, it is a processor physical address.
-    assert_eq!(serial.translate_to_root(uart[0])?, Region::new(0x1000_0000, 0x100));
+    assert_eq!(serial.translate_to_root(windows[0])?, Region::new(0x1000_0000, 0x100));
 
     // Every CPU node, with the hardware ID that names it to the firmware and the clock that
     // times it. On RISC-V the ID is the hart ID.
@@ -107,10 +107,10 @@ A few behaviors a stranger may not expect:
   properties of one node. `Node::register_regions` and `Node::translate_to_root` skip the
   walk from the root for a node up to eight levels deep, and walk for a deeper one. The benchmark
   below measures the forms.
-- Output goes into a caller's `&mut [Region]` or `&mut [BusRegion]` (or, for `node_properties`, a
-  slice of values) and
-  the count comes back, because the crate has no allocator. A slice too short is
-  `ErrorKind::BufferTooSmall` for all six, never a silent truncation.
+- The five region lookups need no buffer: each returns an iterator of `Result`, one region per
+  item, and a refusal is the last.
+- `node_properties` fills a caller's slice and returns the count; a slice too short is
+  `ErrorKind::BufferTooSmall`, never a silent truncation.
 - An `Error` carries the kind of fault, `Error::kind`, and the byte offset into the blob where the
   walk stopped, `Error::offset`: the header field, the reservation entry, the token, the value or
   the `reg` pair. Match on the kind; `ErrorKind` and its variants with fields are
@@ -224,8 +224,8 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - The alignment helper rounds up to a multiple of four, and the cursor skip never wraps, on a 64-bit
   or a 32-bit `usize`.
 - One token step is total and advances, so a walk ends.
-- A cell value wider than 64 bits is `BadValue`, and the region decoder never writes past its
-  output.
+- A cell value wider than 64 bits is `BadValue`. Over any `reg` of up to 16 bytes, the pair decoder
+  yields whole pairs in order as nonempty regions that do not wrap, and stops at a refusal.
 - The header checks give a tree or an error for any buffer of up to 64 bytes, and the tree lies
   inside the buffer. An error from them names one of the header's 4-byte fields. A tree they
   return has its blocks after the header, aligned, in the specification's order and apart. The walk that
@@ -268,15 +268,14 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the twenty-four harnesses take
-about 17 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
-Two harnesses take most of that: `a_token_step_is_total_and_moves_forward` about 360 seconds and
-`a_token_refusal_names_its_token` about 350. `decode_regions_stays_inside_its_output`
-takes about 100 seconds, `to_str_list_is_total` about 60, `interrupt_map_entries_stay_inside_their_value`
-about 45, and each of the other nineteen under 25.
+Measured in one run on an x86_64 Linux machine with Kani 0.68.0, the twenty-four harnesses take
+about 30 minutes together. They peak at 10.9 GiB of resident memory; give the run 14 GiB.
+`region_pairs_stay_inside_their_value` takes about 600 seconds, `a_token_step_is_total_and_moves_forward`
+550 and `a_token_refusal_names_its_token` 455. `to_str_list_is_total` takes 65 and
+`interrupt_map_entries_stay_inside_their_value` 45; the rest under 35. CI runs two shards.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
-`register_tool`, and `Found the following unsupported constructs`. It also prints about 5,700
+`register_tool`, and `Found the following unsupported constructs`. It also prints thousands of
 lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
 purpose, and each harness ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
@@ -372,12 +371,11 @@ To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` 
   begin of six ancestors below the root. Covering every depth would take about 250 bytes per
   `Node`, or a caller buffer as `fdt-rs` uses.
 - The walkers are not proved.
-- `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
-  stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
-  counts in arrays of one slot per depth. These three fit a 4 KiB stack with little to spare. Every
-  other lookup stays under 1 KiB, and `stack-check/frames` checks it. Run it from the repository
-  root; its header lists the nightly toolchain with `llvm-tools` and the two bare-metal targets
-  that it needs.
+- The iterators of `DeviceTreeBlob::node_register_regions`, `memory_regions` and
+  `reserved_memory_regions` hold about 2,100 bytes of the caller's stack in a `no_std` build: each
+  open node's cell counts, one slot per depth. They fit a 4 KiB stack with little to spare. Every
+  other lookup stays under 1 KiB. `stack-check/frames` checks it from the repository root; its
+  header names the nightly toolchain and the two bare-metal targets it needs.
 - `initial_ramdisk` does not refuse an end below the start or a start with no end; it answers
   `Ok(None)`.
 - `Node::translate_to_root` does not read a PCI bus's `ranges`, whose child addresses carry a

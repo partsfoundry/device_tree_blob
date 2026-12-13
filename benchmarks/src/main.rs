@@ -15,7 +15,7 @@
 //! and its devices, so a device is six levels deep. One more row times the JH7110 node
 //! `/soc/usb@10100000/usb@0`, four levels deep.
 
-use device_tree_blob::{BusRegion, DeviceTreeBlob, Node};
+use device_tree_blob::{DeviceTreeBlob, Node};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -149,25 +149,26 @@ fn time_lookups(
         name,
         "node_register_regions",
         measure(samples, iterations, || {
-            let mut out = [BusRegion::default(); 4];
-            tree.node_register_regions(node_name, &mut out)
+            tree.node_register_regions(node_name)
+                .try_for_each(|region| region.map(black_box).map(drop))
         }),
     );
     report(
         name,
         "node.register_regions",
         measure(samples, iterations, || {
-            let mut out = [BusRegion::default(); 4];
-            node.register_regions(&mut out)
+            node.register_regions()
+                .try_for_each(|region| region.map(black_box).map(drop))
         }),
     );
 
     // The first region the node's `reg` gives, found once so only the translation is timed.
-    let mut found = [BusRegion::default(); 4];
-    let count = node
-        .register_regions(&mut found)
+    let region = node
+        .register_regions()
+        .next()
+        .expect("the target has a region")
         .expect("the target has a reg");
-    let region = black_box(*found[..count].first().expect("the target has a region"));
+    let region = black_box(region);
     report(
         name,
         "node.translate_to_root",

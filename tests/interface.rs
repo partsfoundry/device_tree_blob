@@ -3,6 +3,9 @@
 use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Error, ErrorKind, Region};
 use std::collections::HashSet;
 
+mod common;
+use common::fill;
+
 const RISCV: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
 
 /// **The tree is `Copy`, so two consumers each hold one and read the same answers.**
@@ -13,8 +16,8 @@ fn a_tree_copies_and_both_copies_answer_alike() {
     let mut first = [Region::default(); 4];
     let mut second = [Region::default(); 4];
     assert_eq!(
-        tree.memory_regions(&mut first),
-        copy.memory_regions(&mut second)
+        fill(tree.memory_regions(), &mut first),
+        fill(copy.memory_regions(), &mut second)
     );
     assert_eq!(first, second);
 }

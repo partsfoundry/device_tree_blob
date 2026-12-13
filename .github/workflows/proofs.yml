@@ -20,3 +20,6 @@ jobs:
     with:
       # A falsification patch that applies only at a shifted line or with fuzz fails the job.
       exact-falsification-patches: true
+      # The harnesses take about 15 minutes in one job, over half its 25-minute timeout, so they run
+      # in two shards, balanced by `.github/kani-harness-seconds`.
+      kani-shards: 2

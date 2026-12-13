@@ -8,6 +8,9 @@
 
 use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, ErrorKind, Region};
 
+mod common;
+use common::fill;
+
 const QEMU_VIRT: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt.dtb");
 
 #[test]
@@ -20,7 +23,7 @@ fn parses_the_header() {
 fn finds_the_ram() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
     let mut regions = [Region::default(); 8];
-    let n = tree.memory_regions(&mut regions).unwrap();
+    let n = fill(tree.memory_regions(), &mut regions).unwrap();
 
     assert_eq!(n, 1, "virt has one memory node");
 
@@ -38,7 +41,7 @@ fn qemu_virt_reserves_nothing() {
     let mut regions = [Region::default(); 8];
 
     // QEMU's virt leaves the reservation block empty; real firmware often does not.
-    assert_eq!(tree.memory_reservations(&mut regions).unwrap(), 0);
+    assert_eq!(fill(tree.memory_reservations(), &mut regions).unwrap(), 0);
 }
 
 #[test]
@@ -63,19 +66,6 @@ fn rejects_a_truncated_blob() {
     match DeviceTreeBlob::from_bytes(&QEMU_VIRT[..32]).map_err(|error| error.kind()) {
         Err(ErrorKind::Truncated) => {}
         other => panic!("expected Truncated, got {other:?}"),
-    }
-}
-
-#[test]
-fn refuses_to_overflow_the_callers_slice() {
-    let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
-    let mut too_small: [Region; 0] = [];
-    match tree
-        .memory_regions(&mut too_small)
-        .map_err(|error| error.kind())
-    {
-        Err(ErrorKind::BufferTooSmall) => {}
-        other => panic!("expected BufferTooSmall, got {other:?}"),
     }
 }
 
@@ -117,7 +107,7 @@ fn an_initial_ramdisk_does_not_disturb_the_memory_map() {
     // the same token stream. A bug in one must not corrupt the other.
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT_INITIAL_RAMDISK).unwrap();
     let mut regions = [Region::default(); 8];
-    assert_eq!(tree.memory_regions(&mut regions).unwrap(), 1);
+    assert_eq!(fill(tree.memory_regions(), &mut regions).unwrap(), 1);
     assert_eq!(regions[0].start(), 0x4000_0000);
 }
 
@@ -128,7 +118,7 @@ fn finds_the_interrupt_controller() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
     let mut regs = [BusRegion::default(); 4];
 
-    let n = tree.node_register_regions(b"intc", &mut regs).unwrap();
+    let n = fill(tree.node_register_regions(b"intc"), &mut regs).unwrap();
 
     // The GIC has TWO register blocks, and the order is part of the binding.
     assert_eq!(
@@ -154,7 +144,10 @@ fn finds_the_uart_the_console_hardcodes() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
     let mut regs = [BusRegion::default(); 2];
 
-    assert_eq!(tree.node_register_regions(b"pl011", &mut regs).unwrap(), 1);
+    assert_eq!(
+        fill(tree.node_register_regions(b"pl011"), &mut regs).unwrap(),
+        1
+    );
     assert_eq!(regs[0].start(), BusAddress::new(0x0900_0000));
 }
 
@@ -163,7 +156,7 @@ fn a_missing_node_is_zero_regions_not_an_error() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
     let mut regs = [BusRegion::default(); 2];
     assert_eq!(
-        tree.node_register_regions(b"nonesuch", &mut regs).unwrap(),
+        fill(tree.node_register_regions(b"nonesuch"), &mut regs).unwrap(),
         0
     );
 }
@@ -180,11 +173,14 @@ fn from_ptr_agrees_with_from_bytes() {
 
     let mut a = [Region::default(); 4];
     let mut b = [Region::default(); 4];
-    DeviceTreeBlob::from_bytes(QEMU_VIRT)
-        .unwrap()
-        .memory_regions(&mut a)
-        .unwrap();
-    via_ptr.memory_regions(&mut b).unwrap();
+    fill(
+        DeviceTreeBlob::from_bytes(QEMU_VIRT)
+            .unwrap()
+            .memory_regions(),
+        &mut a,
+    )
+    .unwrap();
+    fill(via_ptr.memory_regions(), &mut b).unwrap();
     assert_eq!(a, b);
 }
 
@@ -195,7 +191,7 @@ fn no_reserved_memory_node_is_zero_regions() {
     // zero regions, not an error: this is the answer the aarch64 boot gets every time.
     let tree = DeviceTreeBlob::from_bytes(QEMU_VIRT).unwrap();
     let mut regs = [Region::default(); 2];
-    assert_eq!(tree.reserved_memory_regions(&mut regs).unwrap(), 0);
+    assert_eq!(fill(tree.reserved_memory_regions(), &mut regs).unwrap(), 0);
 }
 
 /// **The real-time clock (RTC), found by binding rather than by label**. The aarch64 `virt` board
@@ -214,7 +210,7 @@ fn finds_the_rtc_by_compatible() {
 
     assert_eq!(
         tree.find_compatible(b"arm,pl031")
-            .map_or(Ok(0), |node| node.register_regions(&mut regs))
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut regs))
             .unwrap(),
         1
     );
@@ -232,7 +228,7 @@ fn the_goldfish_rtc_is_absent_on_aarch64() {
     let mut regs = [BusRegion::default(); 2];
     assert_eq!(
         tree.find_compatible(b"google,goldfish-rtc")
-            .map_or(Ok(0), |node| node.register_regions(&mut regs))
+            .map_or(Ok(0), |node| fill(node.register_regions(), &mut regs))
             .unwrap(),
         0
     );
