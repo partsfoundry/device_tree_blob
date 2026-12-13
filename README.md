@@ -323,19 +323,17 @@ link-time optimization and one code-generation unit.
 
 | Fixture | `from_bytes` | `find_node` | `node_property` | `Node::property` | `pointer_handle_property` | `node_register_regions` | `Node::register_regions` | `Node::translate_to_root` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| qemu-riscv64-virt | 3,112 | 1,146 | 1,270 | 40 | 872 | 1,283 | 199 | 85 |
-| qemu-aarch64-virt | 5,194 | 2,874 | 3,074 | 40 | 5,480 | 3,277 | 241 | 8 |
-| jh7110-starfive-visionfive-2-v1.3b | 30,982 | 4,020 | 4,266 | 12 | 412 | 4,530 | 213 | 101 |
-| jh7110-starfive-visionfive-2-v1.3b, usb@0 (depth 4) | 30,982 | 5,535 | 6,044 | 11 | 385 | 6,666 | 344 | 644 |
-| large, first device | 667,683 | 145 | 148 | 13 | 427 | 254 | 212 | 99 |
-| large, last device | 667,683 | 433,220 | 503,814 | 12 | 701,358 | 507,357 | 210 | 100 |
-| deep, first device | - | 299 | 289 | 12 | 816 | 422 | 197 | 323 |
-| deep, last device | - | 459,182 | 511,779 | 11 | 715,656 | 527,070 | 188 | 311 |
+| qemu-riscv64-virt | 2,639 | 1,119 | 1,215 | 42 | 884 | 1,434 | 212 | 84 |
+| qemu-aarch64-virt | 4,679 | 2,660 | 2,913 | 43 | 5,663 | 3,337 | 247 | 7 |
+| jh7110-starfive-visionfive-2-v1.3b | 28,864 | 3,866 | 4,069 | 11 | 390 | 5,144 | 230 | 97 |
+| jh7110-starfive-visionfive-2-v1.3b, usb@0 (depth 4) | 28,864 | 5,386 | 5,947 | 11 | 380 | 7,316 | 378 | 628 |
+| large, first device | 546,337 | 128 | 127 | 11 | 416 | 291 | 222 | 95 |
+| large, last device | 546,337 | 396,916 | 462,460 | 11 | 685,102 | 551,086 | 220 | 94 |
+| deep, first device | - | 304 | 281 | 11 | 809 | 458 | 199 | 310 |
+| deep, last device | - | 403,026 | 468,799 | 11 | 701,535 | 566,769 | 201 | 308 |
 
 A node up to eight levels deep that was found through its ancestors skips the walk from the root,
-and a deeper node still walks. `Node::register_regions` on the JH7110 serial port fell from 4,038
-to 226 nanoseconds, on the JH7110 `usb@0` from 5,757 to 344, and on the deep tree's last device
-from 483,522 to 188. Compare rows within one run, as times move with the host.
+and a deeper node still walks. Compare rows within one run, as times move with the host.
 
 ## Using it
 
