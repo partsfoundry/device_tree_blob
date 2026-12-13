@@ -5,10 +5,10 @@ Falsifies `device_tree_blob::verification::device_path_accepts_exactly_one_absol
 Expected to fail: `assertion failed: valid` in the harness's `Ok` arm, for a value Kani picks with a zero byte before its last byte.
 
 diff --git a/src/aliases.rs b/src/aliases.rs
-index 8648af0..1ae7145 100644
+index 564017a..3c278c8 100644
 --- a/src/aliases.rs
 +++ b/src/aliases.rs
-@@ -304,7 +304,7 @@ pub(crate) fn device_path(value: &[u8], value_at: usize) -> Result<&[u8], Error>
+@@ -306,7 +306,7 @@ pub(crate) fn device_path(value: &[u8], value_at: usize) -> Result<&[u8], Error>
      let Some(path) = value.strip_suffix(&[0]) else {
          return Err(refused);
      };

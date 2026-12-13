@@ -1,8 +1,8 @@
 diff --git a/src/ancestry.rs b/src/ancestry.rs
-index 1c70fd8..ce85468 100644
+index ca1b590..0e96899 100644
 --- a/src/ancestry.rs
 +++ b/src/ancestry.rs
-@@ -34,6 +34,8 @@ pub(crate) struct Ancestry<'t, 'a> {
+@@ -38,6 +38,8 @@ pub(crate) struct Ancestry<'t, 'a> {
      /// Where the begin token of the node open at each depth starts. A slot at or below the walked
      /// node's own depth is not written.
      begin_at: [u32; DEPTH_SLOTS],
@@ -11,7 +11,7 @@ index 1c70fd8..ce85468 100644
  }
  
  impl<'t, 'a> Ancestry<'t, 'a> {
-@@ -42,6 +44,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
+@@ -46,6 +48,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
          Self {
              tree,
              begin_at: [0; DEPTH_SLOTS],
@@ -19,11 +19,11 @@ index 1c70fd8..ce85468 100644
          }
      }
  
-@@ -50,7 +53,13 @@ impl<'t, 'a> Ancestry<'t, 'a> {
-     pub(crate) fn walk_to(&mut self, node: &Node<'_>) -> Result<bool, Error> {
+@@ -87,7 +90,13 @@ impl<'t, 'a> Ancestry<'t, 'a> {
+     fn walk_from_root(&mut self, node: &Node<'_>) -> Result<bool, Error> {
          let mut tokens = self.tree.tokens();
          while let Some((depth, token)) = tokens.step()? {
-+            if let Token::Property { name, value } = token
++            if let Token::Property { name, value, .. } = token
 +                && name.is(b"ranges")
 +            {
 +                self.ranges[depth] = Some(value);
@@ -33,7 +33,7 @@ index 1c70fd8..ce85468 100644
                  // Where a node's contents start names it: no two nodes share one.
                  if tokens.at == node.contents_at {
                      return Ok(true);
-@@ -104,7 +113,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
+@@ -141,7 +150,7 @@ impl<'t, 'a> Ancestry<'t, 'a> {
  
      /// The `ranges` value of the node open at `depth`, when it has one.
      pub(crate) fn ranges(&self, depth: usize) -> Option<&'a [u8]> {
