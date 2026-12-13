@@ -5,6 +5,8 @@ sentence beside it.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-13
+
 - **Breaking:** the five region lookups return iterators instead of filling a caller's slice.
   `memory_reservations`, `memory_regions`, `reserved_memory_regions`, `node_register_regions` and
   `Node::register_regions` keep their names and take no output slice. Each hands out a `Region`,
