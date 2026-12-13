@@ -9,6 +9,9 @@ sentence beside it.
   `name()` and `path()`. `path()` reads the value as `alias_path` does, so a malformed value is
   `ErrorKind::BadValue` at that alias and the aliases after it are still listed. A tree with no
   `/aliases` lists none.
+
+## 0.1.1 - 2026-12-12
+
 - `DeviceTreeBlob::stdout` returns the console that `/chosen`'s `stdout-path` names, as a
   `Stdout` with `node()` and `options()`. The part before the first `:` is a device path, read by
   `find_device_path`, and `options()` is the bytes after the `:`, or `None` when the value has no
