@@ -1,0 +1,19 @@
+Falsifies `device_tree_blob::verification::device_path_accepts_exactly_one_absolute_path`.
+
+**`device_path` accepts a zero byte before the last byte.** The check that refuses an interior zero byte is gone, so a value such as `/a\0b\0` comes back as one path with a zero byte inside it, where it is two strings and no path.
+
+Expected to fail: `assertion failed: valid` in the harness's `Ok` arm, for a value Kani picks with a zero byte before its last byte.
+
+diff --git a/src/aliases.rs b/src/aliases.rs
+index 564017a..3c278c8 100644
+--- a/src/aliases.rs
++++ b/src/aliases.rs
+@@ -306,7 +306,7 @@ pub(crate) fn device_path(value: &[u8], value_at: usize) -> Result<&[u8], Error>
+     let Some(path) = value.strip_suffix(&[0]) else {
+         return Err(refused);
+     };
+-    if !path.starts_with(b"/") || path.contains(&0) {
++    if !path.starts_with(b"/") {
+         return Err(refused);
+     }
+     Ok(path)

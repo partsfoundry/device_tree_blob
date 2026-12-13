@@ -349,9 +349,21 @@ mod tests {
     }
 
     fn collect_children<'a>(node: Node<'a>, found: &mut Vec<Node<'a>>) {
+        let limit = found.len() + node.tree.nodes().count();
+        collect_children_within(node, found, limit);
+    }
+
+    /// The recursive walk, which panics as soon as `found` holds more than `limit` nodes. A
+    /// `children()` that ran past its parent's end would visit nodes again and again, so without
+    /// the bound the walk would not end.
+    fn collect_children_within<'a>(node: Node<'a>, found: &mut Vec<Node<'a>>, limit: usize) {
+        assert!(
+            found.len() <= limit,
+            "children() yielded more nodes than the tree holds"
+        );
         found.push(node);
         for child in node.children() {
-            collect_children(child, found);
+            collect_children_within(child, found, limit);
         }
     }
 

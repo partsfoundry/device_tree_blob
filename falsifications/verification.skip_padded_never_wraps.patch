@@ -8,10 +8,10 @@ Expected to fail: the harness's own `assert!(next >= at)`, for a position and le
 sum passes `usize::MAX`.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index 1add00d..fa7bc91 100644
+index d018f63..ee4417e 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1875,7 +1875,7 @@ fn align4(n: usize) -> Option<usize> {
+@@ -1876,7 +1876,7 @@ fn align4(n: usize) -> Option<usize> {
  /// Where the token after `n` bytes of padded data at `at` starts, or `Truncated` when the sum wraps.
  fn skip_padded(at: usize, n: usize) -> Result<usize, ErrorKind> {
      align4(n)

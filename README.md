@@ -64,7 +64,7 @@ fn main() -> Result<(), Error> {
 
 `include_bytes!` reads a path relative to the source file that names it, so this compiles with the
 fixture copied beside that file. The same lookups run as doctests on `memory_regions`,
-`find_compatible`, `alias_path`, `find_device_path`, `Node::translate_to_root` and `cpus`.
+`find_compatible`, `alias_path`, `aliases`, `find_device_path`, `Node::translate_to_root` and `cpus`.
 
 ## What it reads
 
@@ -81,7 +81,7 @@ fixture copied beside that file. The same lookups run as doctests on `memory_reg
 | A node's own property, by name, as a typed value | `Node::property_u32`, `Node::property_u64`, `Node::property_str`, `Node::property_str_list`, `Node::property_cells` |
 | The `/chosen` node, and the console its `stdout-path` names | `initial_ramdisk`, `boot_arguments`, `stdout`, then `Stdout::node`, `Stdout::options` |
 | The CPU nodes, their hardware identifiers (IDs), `status`, `enable-method` and frequencies | `cpus`, then `Cpu::hardware_ids`, `Cpu::status`, `Cpu::enable_method`, `Cpu::timebase_frequency_hertz`, `Cpu::clock_frequency_hertz` |
-| The path an alias names, and the node a device path that starts with one names | `alias_path`, `find_device_path` |
+| Every alias and its path, and the node a device path names | `aliases`, then `Alias::name`, `Alias::path`, `alias_path`, `find_device_path` |
 | Any node, by path, by `compatible` or by walking the tree, and its children and properties | `root`, `nodes`, `find_node`, `find_compatible`, `compatible_nodes`, then `Node::children`, `Node::properties`, `Node::property` |
 | The windows of a Peripheral Component Interconnect (PCI) host bridge, its `ranges` | `Node::pci_host_bridge_ranges` |
 | A node's interrupts and their parents | `Node::interrupts` |
@@ -93,7 +93,7 @@ address.
 
 A lookup that takes a node name, a path or a `compatible` entry takes `impl AsRef<[u8]>`, so a
 `&str` reads as well as the bytes: `find_node("/soc/serial")` and `find_node(b"/soc/serial")`
-answer alike, and so do `find_compatible("ns16550a")` and `find_compatible(b"ns16550a")`.
+answer alike.
 
 A few behaviors a stranger may not expect:
 
@@ -196,9 +196,8 @@ A few behaviors a stranger may not expect:
   `None`. `find_device_path` reads a device path as section 3.3 defines one: a path that does not
   start with `/` begins with an alias name from `/aliases`. On a tree that aliases `serial0` to
   `/soc/serial@10000000`, `find_device_path("serial0")` is that node, and `"serial0/port"`
-  continues below it. `alias_path` hands out the path itself. Both refuse an alias value that is
-  not one path from the root, ending in a zero byte, with `ErrorKind::BadValue` at the value. An
-  alias the tree does not declare is `Ok(None)`.
+  continues below it. `alias_path` hands out the path itself. Both refuse a malformed alias value
+  with `ErrorKind::BadValue`. An alias the tree does not declare is `Ok(None)`.
 - `from_bytes` accepts a buffer longer than the blob and trims it to `totalsize`. `from_pointer`
   reads eight bytes through the pointer before it validates anything, then trusts the header's
   length up to `MAXIMUM_TOTAL_SIZE_BYTES`, 2 MiB. `from_pointer_with_options` takes that cap from
@@ -241,6 +240,7 @@ Kani harnesses in `src/verification.rs` prove the leaf readers and the token ste
 - An interrupt specifier is accepted exactly when the value holds its cells, read big-endian.
 - An `interrupt-map` entry's child and parent halves each consume exactly the cells their counts
   declare, or refuse `BadValue` at the entry, and no entry runs past its value.
+- An alias's value is accepted exactly when it starts with `/` and ends in its only zero byte, else `BadValue`.
 
 Each harness has a falsification patch in `falsifications/` that breaks the code under proof and
 turns the harness red. The walkers are not proved. The tests in `tests/interrupt_map.rs` and
@@ -268,19 +268,19 @@ network access. Then run every harness:
 cargo kani
 ```
 
-Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the twenty-three harnesses take
+Measured one at a time on an x86_64 Linux machine with Kani 0.68.0, the twenty-four harnesses take
 about 17 minutes of wall time together. They peak at 8.2 GiB of resident memory; give the run 12 GiB.
 Two harnesses take most of that: `a_token_step_is_total_and_moves_forward` about 360 seconds and
 `a_token_refusal_names_its_token` about 350. `decode_regions_stays_inside_its_output`
 takes about 100 seconds, `to_str_list_is_total` about 60, `interrupt_map_entries_stay_inside_their_value`
-about 45, and each of the other eighteen under 25.
+about 45, and each of the other nineteen under 25.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
 `register_tool`, and `Found the following unsupported constructs`. It also prints about 5,700
 lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
 purpose, and each harness ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
-is the last line, `Complete - 23 successfully verified harnesses, 0 failures, 23 total.`
+is the last line, `Complete - 24 successfully verified harnesses, 0 failures, 24 total.`
 To run one harness, give its full path:
 
 ```sh

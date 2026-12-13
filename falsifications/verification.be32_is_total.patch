@@ -10,10 +10,10 @@ Kani picks near `usize::MAX`. The harness's own body is nothing but the call, so
 nothing else in it that could fail first.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index cd98720..76bbc8f 100644
+index c4f9dea..195e34a 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -185,7 +185,7 @@ fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {
+@@ -186,7 +186,7 @@ fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {
      // `at + 4` is a checked add, not a bare one: `at` comes straight out of the (untrusted) blob,
      // and a near-`usize::MAX` offset would otherwise panic on the overflow before `get` ever runs.
      // Proved total in the verification module.
