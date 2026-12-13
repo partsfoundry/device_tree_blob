@@ -5,6 +5,11 @@ sentence beside it.
 
 ## Unreleased
 
+- `Node::register_regions`, `Node::translate_to_root`, `Node::interrupt_parent` and the
+  Peripheral Component Interconnect (PCI) functions that read a node's parent no longer walk the
+  tree from the root for a node two or three levels deep, however it was found. On the JH7110 serial
+  port `register_regions` drops from 4,038 to 226 nanoseconds. Deeper nodes still walk (#87).
+
 ## 0.1.1 - 2026-12-12
 
 - `DeviceTreeBlob::stdout` returns the console that `/chosen`'s `stdout-path` names, as a

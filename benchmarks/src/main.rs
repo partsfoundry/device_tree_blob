@@ -155,6 +155,18 @@ fn time_lookups(
             node.register_regions(&mut out)
         }),
     );
+
+    // The first region the node's `reg` gives, found once so only the translation is timed.
+    let mut found = [BusRegion::default(); 4];
+    let count = node
+        .register_regions(&mut found)
+        .expect("the target has a reg");
+    let region = black_box(*found[..count].first().expect("the target has a region"));
+    report(
+        name,
+        "node.translate_to_root",
+        measure(samples, iterations, || node.translate_to_root(region)),
+    );
 }
 
 /// The first node whose `compatible` names a serial port, with its path, and the first node that
