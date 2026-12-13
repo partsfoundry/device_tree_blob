@@ -275,9 +275,9 @@ about 30 minutes together. They peak at 10.9 GiB of resident memory; give the ru
 `interrupt_map_entries_stay_inside_their_value` 45; the rest under 35. CI runs two shards.
 
 A passing run prints two warnings that mean nothing: `use of an unstable feature` for
-`register_tool`, and `Found the following unsupported constructs`. It also prints about 4,000
+`register_tool`, and `Found the following unsupported constructs`. It also prints thousands of
 lines that begin `aborting path on assume(false)`, one for each path the harnesses rule out on
-purpose, and a harness that finishes still ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
+purpose, and each harness ends with `VERIFICATION:- SUCCESSFUL`. Kani describes some of the checks it
 lists as `unreachable code`; those are check results, and each says `SUCCESS`. The answer
 is the last line, `Complete - 23 successfully verified harnesses, 0 failures, 23 total.`
 To run one harness, give its full path:
