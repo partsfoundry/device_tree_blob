@@ -207,9 +207,9 @@ fn header_field(bytes: &[u8], at: usize) -> Result<u32, Error> {
 /// pass over the tree and holds nothing between calls. `Node::property`, `Node::properties` and
 /// `Node::children` walk from that node's first property instead, so reading several properties of
 /// one node does not search from the root again. `Node::register_regions` and
-/// `Node::translate_to_root` read the cell counts and `ranges` above the node: a node two or three
-/// levels deep skips the walk from the root, and a deeper node still
-/// walks. Every walk refuses the same faults when it reaches them:
+/// `Node::translate_to_root` read the cell counts and `ranges` above the node: a node up to eight
+/// levels deep that was found through its ancestors skips the walk from the root, and a deeper node
+/// still walks. Every walk refuses the same faults when it reaches them:
 /// a tree whose nesting does not balance ([`ErrorKind::BadStructure`]), one nested deeper than
 /// [`MAXIMUM_DEPTH`] ([`ErrorKind::TooDeep`]), and a structure block that ends before its end token
 /// ([`ErrorKind::Truncated`]). A lookup that finds its answer first returns it without walking on.

@@ -7,8 +7,10 @@ sentence beside it.
 
 - `Node::register_regions`, `Node::translate_to_root`, `Node::interrupt_parent` and the
   Peripheral Component Interconnect (PCI) functions that read a node's parent no longer walk the
-  tree from the root for a node two or three levels deep, however it was found. On the JH7110 serial
-  port `register_regions` drops from 4,038 to 226 nanoseconds. Deeper nodes still walk (#87).
+  tree from the root for a node up to eight levels deep. A node qualifies when it was found through
+  its ancestors, as `find_node`, `children`, `nodes` and `find_compatible` find it. On the JH7110
+  serial port `register_regions` drops from 4,038 to 226 nanoseconds. On a node four levels deep it
+  drops from 5,757 to 344. A `Node` is 16 bytes larger. Deeper nodes still walk.
 
 ## 0.1.1 - 2026-12-12
 

@@ -105,7 +105,8 @@ A few behaviors a stranger may not expect:
   calls. A `Node` in hand remembers where its properties start, so `Node::property` walks from that
   node and not from the root; hold the `Node` from `find_node` or `find_compatible` to read several
   properties of one node. `Node::register_regions` and `Node::translate_to_root` skip the
-  walk from the root for a node two or three levels deep, and walk for a deeper one. The benchmark below measures the forms.
+  walk from the root for a node up to eight levels deep, and walk for a deeper one. The benchmark
+  below measures the forms.
 - Output goes into a caller's `&mut [Region]` or `&mut [BusRegion]` (or, for `node_properties`, a
   slice of values) and
   the count comes back, because the crate has no allocator. A slice too short is
@@ -303,36 +304,39 @@ where it was cut. The failing run prints `VERIFICATION:- FAILED` and `cargo kani
 
 `benchmarks/` times `from_bytes`, `find_node`, `node_property`, `Node::property`,
 `pointer_handle_property`, `node_register_regions`, `Node::register_regions` and
-`Node::translate_to_root` on the three fixtures and on one large tree built in memory. Run it from
-the repository root:
+`Node::translate_to_root` on the three fixtures, on a large tree and a deep tree built in memory,
+and on one node four levels deep. Run it from the repository root:
 
 ```sh
 cargo run --release --manifest-path benchmarks/Cargo.toml
 ```
 
-The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes. The target is each
-fixture's serial port. The `pointer_handle_property` column reads `compatible` of the first node
-that declares a handle and a `compatible`, which is not the serial port, so compare it with the
-other columns only on the large tree. The table lists its first and last device. The numbers are nanoseconds per call, the fastest of seven samples in the
-fastest of four runs, on a loaded host. They come from an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon
-Platinum 8160 hosts at 2.10 gigahertz (GHz). The build was rustc
-1.100.1 in release mode, with fat link-time optimization and one code-generation unit.
+The large tree is a root, 64 buses and 128 devices under each bus: 8,257 nodes, no deeper than
+three levels. The deep tree puts a chain of three `bridge` nodes between each bus and its devices,
+so a device is six levels deep: 8,449 nodes. The target is each fixture's serial port, except the
+row marked depth 4, the JH7110 node `/soc/usb@10100000/usb@0`. The `pointer_handle_property` column
+reads `compatible` of the first node that declares a handle and a `compatible`, which is not the
+serial port, so compare it with the other columns only on the generated trees. The numbers are
+nanoseconds per call, the fastest of seven samples in the fastest of four runs, on a loaded host.
+They come from an x86_64 Linux virtual machine with 80 virtual processors, on Intel Xeon Platinum
+8160 hosts at 2.10 gigahertz (GHz). The build was rustc 1.100.1 in release mode, with fat
+link-time optimization and one code-generation unit.
 
 | Fixture | `from_bytes` | `find_node` | `node_property` | `Node::property` | `pointer_handle_property` | `node_register_regions` | `Node::register_regions` | `Node::translate_to_root` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| qemu-riscv64-virt | 3,405 | 1,210 | 1,630 | 48 | 1,042 | 1,541 | 238 | 95 |
-| qemu-aarch64-virt | 6,167 | 2,930 | 3,413 | 46 | 6,393 | 3,677 | 268 | 8 |
-| jh7110-starfive-visionfive-2-v1.3b | 33,974 | 4,065 | 4,753 | 11 | 418 | 4,700 | 226 | 103 |
-| large, first device | 696,787 | 124 | 136 | 12 | 421 | 276 | 234 | 99 |
-| large, last device | 696,787 | 446,786 | 535,709 | 13 | 710,039 | 568,460 | 254 | 116 |
+| qemu-riscv64-virt | 3,112 | 1,146 | 1,270 | 40 | 872 | 1,283 | 199 | 85 |
+| qemu-aarch64-virt | 5,194 | 2,874 | 3,074 | 40 | 5,480 | 3,277 | 241 | 8 |
+| jh7110-starfive-visionfive-2-v1.3b | 30,982 | 4,020 | 4,266 | 12 | 412 | 4,530 | 213 | 101 |
+| jh7110-starfive-visionfive-2-v1.3b, usb@0 (depth 4) | 30,982 | 5,535 | 6,044 | 11 | 385 | 6,666 | 344 | 644 |
+| large, first device | 667,683 | 145 | 148 | 13 | 427 | 254 | 212 | 99 |
+| large, last device | 667,683 | 433,220 | 503,814 | 12 | 701,358 | 507,357 | 210 | 100 |
+| deep, first device | - | 299 | 289 | 12 | 816 | 422 | 197 | 323 |
+| deep, last device | - | 459,182 | 511,779 | 11 | 715,656 | 527,070 | 188 | 311 |
 
-On the large tree, `find_node` and `node_property` stop when they reach the node, so the first
-device costs about 130 nanoseconds and the last about half a millisecond. `Node::property` starts at
-the node's first property and stays near 12 nanoseconds wherever the node sits there; the table
-shows 11 to 48 across fixtures, the larger values on the two QEMU fixtures. A node two or three
-levels deep skips the walk from the root for its cell counts, and a deeper node still walks (#87). `Node::register_regions` on the JH7110 serial port fell from 4,038 to 226
-nanoseconds, and on the large tree's last device from 450,065 to 254. Absolute times move with the
-host, the toolchain and the build, so compare rows within one run.
+A node up to eight levels deep that was found through its ancestors skips the walk from the root,
+and a deeper node still walks. `Node::register_regions` on the JH7110 serial port fell from 4,038
+to 226 nanoseconds, on the JH7110 `usb@0` from 5,757 to 344, and on the deep tree's last device
+from 483,522 to 188. Compare rows within one run, as times move with the host.
 
 ## Using it
 
@@ -364,8 +368,9 @@ To run it by hand you need a nightly toolchain and cargo-fuzz; `fuzz/README.md` 
 - Continuous integration builds the crate for a 32-bit target, `thumbv7em-none-eabi`, but runs no
   tests there. Kani proves the cursor arithmetic for a 32-bit `usize`, and the tests pass on
   `i686-unknown-linux-musl` when run by hand.
-- A node deeper than three levels still walks from the root for its ancestry. Fixing that needs
-  either a caller buffer, as `fdt-rs` uses, or more than four bytes per `Node`. Issue #87 tracks it.
+- A node deeper than eight levels still walks from the root for its ancestry: a `Node` holds the
+  begin of six ancestors below the root. Covering every depth would take about 250 bytes per
+  `Node`, or a caller buffer as `fdt-rs` uses.
 - The walkers are not proved.
 - `DeviceTreeBlob::node_register_regions`, `memory_regions` and `reserved_memory_regions` keep a
   stack frame of about 2,500 bytes in a `no_std` build, because they track each open node's cell
