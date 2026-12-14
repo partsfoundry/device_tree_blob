@@ -17,7 +17,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: partsfoundry/crate-workflows/.github/workflows/check.yml@63f81d75eddb35064d807bd9860e7336401fa15b
+    uses: partsfoundry/crate-workflows/.github/workflows/check.yml@1b3d3407534d653e553f78b410db900745938c56 # v19
     with:
       # Bare-metal targets the crate builds for, space-separated; empty for a host-only crate.
       # thumbv7em-none-eabi is the 32-bit one: a build there catches a `usize` assumed to be 64 bits.
