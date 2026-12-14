@@ -341,7 +341,7 @@ Add it with `cargo add device_tree_blob`, or name it in `Cargo.toml`:
 
 ```toml
 [dependencies]
-device_tree_blob = "0.1"
+device_tree_blob = "0.2"
 ```
 
 `CHANGELOG.md` says what each release changed, and a release that breaks the interface says how
