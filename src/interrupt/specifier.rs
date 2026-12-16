@@ -9,6 +9,8 @@ use crate::{DeviceTreeBlob, Error, ErrorKind, MAXIMUM_CELLS, Node};
 /// [`Node::interrupts`] hands these out. The fields are private and read through
 /// [`interrupt_parent`](Self::interrupt_parent) and [`specifier`](Self::specifier), so a later field or a
 /// change of representation breaks no caller.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy)]
 pub struct Interrupt<'a> {
     interrupt_parent: Node<'a>,
@@ -45,6 +47,8 @@ impl<'a> Interrupt<'a> {
     /// assert_eq!(interrupt.interrupt_parent().name(), b"plic@c000000");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "iparent")]
     pub fn interrupt_parent(&self) -> Node<'a> {
         self.interrupt_parent
@@ -69,6 +73,8 @@ impl<'a> Interrupt<'a> {
     /// assert_eq!(interrupt.specifier(), [0, 1, 4]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn specifier(&self) -> &[u32] {
         &self.specifier[..self.cell_count]
     }
@@ -103,6 +109,8 @@ enum Source<'a> {
 ///
 /// Each item is an [`Interrupt`] or the refusal of one. The walk ends after a refusal, so a
 /// malformed entry is never skipped and nothing after it is read.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Interrupts<'a> {
@@ -209,12 +217,10 @@ pub(crate) fn next_specifier(
 impl<'a> Node<'a> {
     /// The node's interrupts, one specifier at a time; `Ok(None)` with neither property.
     ///
-    /// The Devicetree Specification (release 0.4, section 2.4.1) gives both rules. A node's
-    /// `interrupts-extended` wins over its `interrupts`; each entry names an interrupt parent's
+    /// The Devicetree Specification (release 0.4, section 2.4.1) gives both rules. A node's `interrupts-extended` wins over its `interrupts`; each entry names an interrupt parent's
     /// handle, and that parent's `#interrupt-cells` gives the specifier its width. A plain
     /// `interrupts` belongs to the node's own `interrupt-parent`, or else to its devicetree parent
-    /// when that has `#interrupt-cells`, the search otherwise repeating from there. A device under
-    /// a bus that is an interrupt controller belongs to the bus, whatever the root names.
+    /// when that has `#interrupt-cells`, the search otherwise repeating from there. A device under a bus that is an interrupt controller belongs to the bus, whatever the root names.
     ///
     /// # Errors
     ///
@@ -247,6 +253,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(interrupt.specifier(), [10]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "interrupts-extended")]
     #[doc(alias = "interrupt-parent")]
     #[doc(alias = "of_irq_parse_one")]

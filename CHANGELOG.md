@@ -5,6 +5,12 @@ sentence beside it.
 
 ## Unreleased
 
+- **Breaking:** `PciBusAddressHighCell` becomes `PciAddressHighCell` because the cell holds the
+  address space and three attribute bits as well as the bus, device, function and register
+  numbers. `PciRange::pci_bus_address_high_cell` becomes `pci_address_high_cell` because it
+  follows the type it returns. A caller renames the type and the method, and `PciRange`'s `Debug`
+  output names the field `pci_address_high_cell`.
+
 ## 0.2.0 - 2026-12-13
 
 - **Breaking:** the five region lookups return iterators instead of filling a caller's slice.

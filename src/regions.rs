@@ -131,6 +131,8 @@ fn next_pair<R: FromPair>(
 /// The list ends at the all-zero entry that terminates it, which yields no region. A wrapping
 /// entry was already refused by [`DeviceTreeBlob::from_bytes`](crate::DeviceTreeBlob::from_bytes),
 /// so the walk of an accepted tree yields regions alone.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct MemoryReservations<'a> {
@@ -179,6 +181,8 @@ impl core::iter::FusedIterator for MemoryReservations<'_> {}
 ///
 /// A memory node is a child of the root named `memory` or `memory@<address>`, or one that says
 /// `device_type = "memory"`, and is not disabled. Its `reg` is read with the root's cell counts.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct MemoryRegions<'a> {
@@ -297,6 +301,8 @@ impl core::iter::FusedIterator for MemoryRegions<'_> {}
 
 /// The regions of the first node below the root that a name matches, one at a time;
 /// [`DeviceTreeBlob::node_register_regions`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct NodeRegisterRegions<'a, 'c> {
@@ -400,6 +406,8 @@ impl core::iter::FusedIterator for NodeRegisterRegions<'_, '_> {}
 
 /// The children of `/reserved-memory`, one region at a time;
 /// [`DeviceTreeBlob::reserved_memory_regions`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct ReservedMemoryRegions<'a> {
@@ -497,6 +505,8 @@ impl Iterator for ReservedMemoryRegions<'_> {
 impl core::iter::FusedIterator for ReservedMemoryRegions<'_> {}
 
 /// The `reg` of a node in hand, one region at a time; [`Node::register_regions`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct RegisterRegions<'a> {

@@ -30,6 +30,8 @@ const MAXIMUM_CHILD_CELLS: usize = MAXIMUM_CELL_COMPONENT * 2;
 /// [`Node::interrupt_map`] hands these out. Each component is the cells the tree holds, as `u32`s;
 /// a component the binding does not use is empty. The fields are private and read through
 /// accessors, so a later field or a change of representation breaks no caller.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy)]
 pub struct InterruptMapEntry<'a> {
     child_unit: [u32; MAXIMUM_CELL_COMPONENT],
@@ -67,6 +69,8 @@ impl<'a> InterruptMapEntry<'a> {
     /// assert_eq!(entry.child_unit_address(), [0, 0, 0]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "child unit address")]
     pub fn child_unit_address(&self) -> &[u32] {
         &self.child_unit[..self.child_unit_cells]
@@ -74,6 +78,8 @@ impl<'a> InterruptMapEntry<'a> {
 
     /// The interrupt specifier of the child node being mapped: the cells the nexus's
     /// `#interrupt-cells` declares. A PCI bridge's is the one-cell pin, 1 to 4.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn child_specifier(&self) -> &[u32] {
         &self.child_specifier[..self.child_specifier_cells]
     }
@@ -81,12 +87,16 @@ impl<'a> InterruptMapEntry<'a> {
     /// **Interrupt parent** (Devicetree Specification section 2.4): the node the entry's `phandle`
     /// cell points at. It may be a controller, or another nexus whose own map translates the
     /// parent specifier further.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn interrupt_parent(&self) -> Node<'a> {
         self.parent
     }
 
     /// **Parent unit address** (`parent_unit_address`, Devicetree Specification section 2.4.3):
     /// the cells the parent's `#address-cells` declares, and empty when it declares zero.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "parent unit address")]
     pub fn parent_unit_address(&self) -> &[u32] {
         &self.parent_unit[..self.parent_unit_cells]
@@ -94,6 +104,8 @@ impl<'a> InterruptMapEntry<'a> {
 
     /// The interrupt specifier in the parent's domain: the cells the parent's `#interrupt-cells`
     /// declares.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn parent_specifier(&self) -> &[u32] {
         &self.parent_specifier[..self.parent_specifier_cells]
     }
@@ -140,6 +152,8 @@ impl core::fmt::Debug for InterruptMapEntry<'_> {
 ///
 /// [`Node::interrupt_map`] has decoded every entry before it hands this out, and refused the map
 /// if any entry did not decode, so each item is a whole [`InterruptMapEntry`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct InterruptMap<'a> {
@@ -467,11 +481,9 @@ fn required_cell_count(node: &Node<'_>, name: &[u8]) -> Option<u32> {
 impl<'a> Node<'a> {
     /// The entries of this node's `interrupt-map`; `Ok(None)` without one.
     ///
-    /// The node is an interrupt nexus: its own `#address-cells` and `#interrupt-cells` size the
-    /// child half of each entry, and the parent each entry names sizes the parent half by its own
+    /// The node is an interrupt nexus: its own `#address-cells` and `#interrupt-cells` size the child half of each entry, and the parent each entry names sizes the parent half by its own
     /// counts, so entries of one map can differ. [`MissingCellCounts`](crate::MissingCellCounts)
-    /// does not apply: section 2.4.3 requires both counts on a nexus and on an interrupt parent,
-    /// and a parent without `#address-cells` takes 0, as Linux and FreeBSD read it.
+    /// does not apply: section 2.4.3 requires both counts on a nexus and on an interrupt parent, and a parent without `#address-cells` takes 0, as Linux and FreeBSD read it.
     ///
     /// The call decodes every entry first and refuses a map that does not decode whole: an entry
     /// read at the wrong width shows only in the entries after it, so a map refused at its fifth
@@ -505,6 +517,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(entries.count(), 15);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "interrupt-map")]
     #[doc(alias = "ofw_bus_search_intrmap")]
     #[doc(alias = "of_irq_parse_raw")]
@@ -531,8 +545,7 @@ impl<'a> Node<'a> {
     /// The lookup applies `interrupt-map-mask` cell by cell to both the incoming pair and each
     /// entry's child components, and the first entry whose bits all agree is the answer. An
     /// absent mask leaves every bit set, as section 2.5.1.2 of the specification says of the
-    /// generic mask and FreeBSD's `ofw_bus_search_intrmap` reads it. The pair's widths must equal
-    /// the nexus's own `#address-cells` and `#interrupt-cells`.
+    /// generic mask and FreeBSD's `ofw_bus_search_intrmap` reads it. The pair's widths must equal the nexus's own `#address-cells` and `#interrupt-cells`.
     ///
     /// # Errors
     ///
@@ -564,6 +577,8 @@ impl<'a> Node<'a> {
     /// assert!(bridge.find_interrupt_map_entry(&[0, 0, 0], &[5])?.is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn find_interrupt_map_entry(
         &self,
         child_unit_address: &[u32],

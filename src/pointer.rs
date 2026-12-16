@@ -6,8 +6,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// Parse the blob at `pointer`, whose length the blob's own header gives.
     ///
     /// Reads the first 8 bytes alone, the magic and `totalsize`, and builds a slice over the
-    /// whole blob only once the magic matches and the size is at most
-    /// [`MAXIMUM_TOTAL_SIZE_BYTES`](crate::MAXIMUM_TOTAL_SIZE_BYTES). Every read is byte-wise, so `pointer` needs no alignment.
+    /// whole blob only once the magic matches and the size is at most [`MAXIMUM_TOTAL_SIZE_BYTES`](crate::MAXIMUM_TOTAL_SIZE_BYTES). Every read is byte-wise, so `pointer` needs no alignment.
     ///
     /// # Safety
     ///
@@ -19,8 +18,7 @@ impl<'a> DeviceTreeBlob<'a> {
     /// - nothing may write to those bytes, neither this program nor a device nor other firmware,
     ///   since the tree hands out `&'a [u8]` borrows of them.
     ///
-    /// The 8 bytes are read before anything is validated, which is the one leap of faith: a wrong
-    /// pointer almost certainly fails the magic check that follows, but an unreadable one faults.
+    /// The 8 bytes are read before anything is validated, which is the one leap of faith: a wrong pointer almost certainly fails the magic check that follows, but an unreadable one faults.
     ///
     /// # Errors
     ///
@@ -43,6 +41,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(tree.total_size_bytes(), blob.len());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "from_ptr")]
     pub unsafe fn from_pointer(pointer: *const u8) -> Result<Self, Error> {
         // SAFETY: the caller's contract for `from_pointer` is the one `from_pointer_with_options`
@@ -75,6 +75,8 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// Those of [`from_bytes`](Self::from_bytes), and [`ErrorKind::TooLarge`] when the header's
     /// `totalsize` is above the options' cap, which [`ReadOptions::maximum_total_size_bytes`] sets.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub unsafe fn from_pointer_with_options(
         pointer: *const u8,
         options: ReadOptions,

@@ -37,6 +37,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(ids, [0, 1, 2, 3]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn cpus(&self) -> Cpus<'a> {
         let cpus = self.find_node(b"/cpus");
         Cpus {
@@ -47,6 +49,8 @@ impl<'a> DeviceTreeBlob<'a> {
 }
 
 /// Every CPU node of a tree; [`DeviceTreeBlob::cpus`] hands this out.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Cpus<'a> {
@@ -77,6 +81,8 @@ impl core::iter::FusedIterator for Cpus<'_> {}
 /// [`DeviceTreeBlob::cpus`] hands these out. The handle reads nothing until asked, and every walk
 /// from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so none of its methods fails
 /// on the shape of the tree; a method fails only on the shape of a value it reads.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy)]
 pub struct Cpu<'a> {
     node: Node<'a>,
@@ -111,12 +117,16 @@ impl<'a> Cpu<'a> {
     /// assert_eq!(tree.cpus().next().map(|cpu| cpu.name()), Some(&b"cpu@0"[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn name(&self) -> &'a [u8] {
         self.node.name()
     }
 
     /// The CPU node as a plain [`Node`], for anything this handle does not read. A property by
     /// name is [`Node::property`] on it, such as `cpu.node().property("riscv,isa")`.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn node(&self) -> Node<'a> {
         self.node
     }
@@ -148,6 +158,8 @@ impl<'a> Cpu<'a> {
     /// assert_eq!(cpu.hardware_ids()?.collect::<Vec<u64>>(), [0]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn hardware_ids(&self) -> Result<HardwareIds<'a>, Error> {
         let value = self
             .node
@@ -177,6 +189,8 @@ impl<'a> Cpu<'a> {
     /// assert_eq!(cpu.status()?, Some("okay"));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn status(&self) -> Result<Option<&'a str>, Error> {
         self.string_property(b"status")
     }
@@ -201,6 +215,8 @@ impl<'a> Cpu<'a> {
     /// assert_eq!(cpu.enable_method()?.and_then(|mut methods| methods.next()), Some("psci"));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn enable_method(&self) -> Result<Option<EnableMethods<'a>>, Error> {
         self.string_list_property(b"enable-method")
     }
@@ -211,6 +227,8 @@ impl<'a> Cpu<'a> {
     ///
     /// The value is four or eight bytes, whichever the property is; another length is
     /// [`ErrorKind::BadValue`] at the value.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "timebase-frequency")]
     pub fn timebase_frequency_hertz(&self) -> Result<Option<u64>, Error> {
         self.integer_property(b"timebase-frequency")
@@ -221,6 +239,8 @@ impl<'a> Cpu<'a> {
     ///
     /// The value is four or eight bytes, whichever the property is; another length is
     /// [`ErrorKind::BadValue`] at the value.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "clock-frequency")]
     pub fn clock_frequency_hertz(&self) -> Result<Option<u64>, Error> {
         self.integer_property(b"clock-frequency")
@@ -311,6 +331,8 @@ impl<'a> Cpu<'a> {
 /// cells are joined big-endian into one value. The iterator was checked before it was built, so
 /// it yields no error: a value it could not read is [`ErrorKind::BadValue`] from
 /// [`Cpu::hardware_ids`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct HardwareIds<'a> {
@@ -344,6 +366,8 @@ impl core::iter::FusedIterator for HardwareIds<'_> {}
 ///
 /// The value was checked as a whole before the iterator was built, so it yields no error: a
 /// value that is not a string list is [`ErrorKind::BadValue`] from [`Cpu::enable_method`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct EnableMethods<'a> {

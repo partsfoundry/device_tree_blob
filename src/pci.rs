@@ -39,24 +39,35 @@ const PCI_BUS_ADDRESS_CELLS: u32 = 3;
 ///
 /// The binding gives the field two bits and a meaning to each of the four values, so the enum is
 /// exhaustive and a match on it needs no wildcard arm.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PciAddressSpace {
     /// Configuration space, `ss` 0.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "SPACE_CONFIG")]
     Configuration,
     /// Input and output (I/O) space, `ss` 1.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "SPACE_IO")]
     Io,
     /// Memory space addressed with 32 bits, `ss` 2.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "MEM32")]
     Memory32Bit,
     /// Memory space addressed with 64 bits, `ss` 3.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "MEM64")]
     Memory64Bit,
 }
 
 /// The first cell of a PCI address, `phys.hi` in the binding: the address space, three attribute
-/// bits, and the bus, device, function and register numbers.
+/// bits, and the bus, device, function and register numbers. The type names that binding field
+/// (`PciAddressHighCell`, the PCI bus binding to IEEE standard 1275).
 ///
 /// Each accessor reads one field of the raw cell, and [`bits`](Self::bits) gives the cell back
 /// whole, so a field this type does not name stays reachable. Any 32-bit value is one: building
@@ -65,33 +76,37 @@ pub enum PciAddressSpace {
 /// # Examples
 ///
 /// ```
-/// use device_tree_blob::{PciBusAddressHighCell, PciAddressSpace};
+/// use device_tree_blob::{PciAddressHighCell, PciAddressSpace};
 ///
 /// // A prefetchable 64-bit memory window, as a JH7110 PCIe bridge's `ranges` names one.
-/// let cell = PciBusAddressHighCell::from_bits(0xc300_0000);
+/// let cell = PciAddressHighCell::from_bits(0xc300_0000);
 /// assert_eq!(cell.space(), PciAddressSpace::Memory64Bit);
 /// assert!(cell.is_prefetchable());
 /// assert!(!cell.is_relocatable());
 /// assert_eq!(cell.bits(), 0xc300_0000);
 /// ```
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "phys.hi")]
 #[doc(alias = "pci_hi")]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PciBusAddressHighCell(u32);
+pub struct PciAddressHighCell(u32);
 
-impl PciBusAddressHighCell {
+impl PciAddressHighCell {
     /// The cell whose raw value is `bits`.
     ///
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert_eq!(PciBusAddressHighCell::from_bits(0x0100_0000).bits(), 0x0100_0000);
+    /// assert_eq!(PciAddressHighCell::from_bits(0x0100_0000).bits(), 0x0100_0000);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn from_bits(bits: u32) -> Self {
-        PciBusAddressHighCell(bits)
+        PciAddressHighCell(bits)
     }
 
     /// The raw cell, every bit as the tree holds it.
@@ -99,10 +114,12 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert_eq!(PciBusAddressHighCell::from_bits(0x8200_0000).bits(), 0x8200_0000);
+    /// assert_eq!(PciAddressHighCell::from_bits(0x8200_0000).bits(), 0x8200_0000);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn bits(self) -> u32 {
         self.0
     }
@@ -112,11 +129,13 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::{PciBusAddressHighCell, PciAddressSpace};
+    /// use device_tree_blob::{PciAddressHighCell, PciAddressSpace};
     ///
-    /// assert_eq!(PciBusAddressHighCell::from_bits(0x0100_0000).space(), PciAddressSpace::Io);
-    /// assert_eq!(PciBusAddressHighCell::from_bits(0x8200_0000).space(), PciAddressSpace::Memory32Bit);
+    /// assert_eq!(PciAddressHighCell::from_bits(0x0100_0000).space(), PciAddressSpace::Io);
+    /// assert_eq!(PciAddressHighCell::from_bits(0x8200_0000).space(), PciAddressSpace::Memory32Bit);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "ss")]
     pub const fn space(self) -> PciAddressSpace {
         match (self.0 >> SPACE_SHIFT) & 0b11 {
@@ -132,11 +151,13 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert!(PciBusAddressHighCell::from_bits(0x4300_0000).is_prefetchable());
-    /// assert!(!PciBusAddressHighCell::from_bits(0x0300_0000).is_prefetchable());
+    /// assert!(PciAddressHighCell::from_bits(0x4300_0000).is_prefetchable());
+    /// assert!(!PciAddressHighCell::from_bits(0x0300_0000).is_prefetchable());
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "p")]
     pub const fn is_prefetchable(self) -> bool {
         self.0 & PREFETCHABLE_BIT != 0
@@ -148,11 +169,13 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert!(PciBusAddressHighCell::from_bits(0x0200_0000).is_relocatable());
-    /// assert!(!PciBusAddressHighCell::from_bits(0x8200_0000).is_relocatable());
+    /// assert!(PciAddressHighCell::from_bits(0x0200_0000).is_relocatable());
+    /// assert!(!PciAddressHighCell::from_bits(0x8200_0000).is_relocatable());
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "n")]
     #[doc(alias = "NONRELOCATABLE")]
     pub const fn is_relocatable(self) -> bool {
@@ -167,11 +190,13 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert!(PciBusAddressHighCell::from_bits(0xa100_0000).is_aliased_or_below_limit());
-    /// assert!(!PciBusAddressHighCell::from_bits(0x8100_0000).is_aliased_or_below_limit());
+    /// assert!(PciAddressHighCell::from_bits(0xa100_0000).is_aliased_or_below_limit());
+    /// assert!(!PciAddressHighCell::from_bits(0x8100_0000).is_aliased_or_below_limit());
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "ALIASED")]
     #[doc(alias = "t")]
     pub const fn is_aliased_or_below_limit(self) -> bool {
@@ -183,10 +208,12 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert_eq!(PciBusAddressHighCell::from_bits(0x0012_3456).bus_number(), 0x12);
+    /// assert_eq!(PciAddressHighCell::from_bits(0x0012_3456).bus_number(), 0x12);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn bus_number(self) -> u8 {
         (self.0 >> BUS_NUMBER_SHIFT) as u8
     }
@@ -196,10 +223,12 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert_eq!(PciBusAddressHighCell::from_bits(0x0012_3456).device_number(), 6);
+    /// assert_eq!(PciAddressHighCell::from_bits(0x0012_3456).device_number(), 6);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn device_number(self) -> u8 {
         ((self.0 >> DEVICE_NUMBER_SHIFT) & 0b1_1111) as u8
     }
@@ -209,10 +238,12 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert_eq!(PciBusAddressHighCell::from_bits(0x0012_3456).function_number(), 4);
+    /// assert_eq!(PciAddressHighCell::from_bits(0x0012_3456).function_number(), 4);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn function_number(self) -> u8 {
         ((self.0 >> FUNCTION_NUMBER_SHIFT) & 0b111) as u8
     }
@@ -223,19 +254,21 @@ impl PciBusAddressHighCell {
     /// # Examples
     ///
     /// ```
-    /// use device_tree_blob::PciBusAddressHighCell;
+    /// use device_tree_blob::PciAddressHighCell;
     ///
-    /// assert_eq!(PciBusAddressHighCell::from_bits(0x0012_3456).register_number(), 0x56);
+    /// assert_eq!(PciAddressHighCell::from_bits(0x0012_3456).register_number(), 0x56);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn register_number(self) -> u8 {
         self.0 as u8
     }
 }
 
-impl core::fmt::Debug for PciBusAddressHighCell {
+impl core::fmt::Debug for PciAddressHighCell {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
-            .debug_struct("PciBusAddressHighCell")
+            .debug_struct("PciAddressHighCell")
             .field("bits", &format_args!("{:#010x}", self.0))
             .field("space", &self.space())
             .field("prefetchable", &self.is_prefetchable())
@@ -260,11 +293,17 @@ impl core::fmt::Debug for PciBusAddressHighCell {
 /// The fields are private and read through accessors, so a later check on a decoded value or a
 /// change of representation breaks no caller. [`Node::pci_host_bridge_ranges`] builds them; there
 /// is no public constructor.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "of_pci_range")]
 #[doc(alias = "ofw_pci_range")]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PciRange {
-    pci_bus_address_high_cell: PciBusAddressHighCell,
+    /// The window's first cell, `phys.hi` in the binding (`pci_address_high_cell`, the PCI bus
+    /// binding to IEEE standard 1275).
+    #[doc(alias = "phys.hi")]
+    #[doc(alias = "pci_hi")]
+    pci_address_high_cell: PciAddressHighCell,
     pci_bus_address: u64,
     parent_bus_address: BusAddress,
     size_bytes: u64,
@@ -276,7 +315,7 @@ impl core::fmt::Debug for PciRange {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("PciRange")
-            .field("pci_bus_address_high_cell", &self.pci_bus_address_high_cell)
+            .field("pci_address_high_cell", &self.pci_address_high_cell)
             .field(
                 "pci_bus_address",
                 &format_args!("{:#x}", self.pci_bus_address),
@@ -288,12 +327,20 @@ impl core::fmt::Debug for PciRange {
 }
 
 impl PciRange {
-    /// The window's first cell: its address space and attributes.
-    pub const fn pci_bus_address_high_cell(&self) -> PciBusAddressHighCell {
-        self.pci_bus_address_high_cell
+    /// The window's first cell, `phys.hi` in the binding: its address space and attributes. The
+    /// name follows the binding field (`pci_address_high_cell`, the PCI bus binding to IEEE
+    /// standard 1275).
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "phys.hi")]
+    #[doc(alias = "pci_hi")]
+    pub const fn pci_address_high_cell(&self) -> PciAddressHighCell {
+        self.pci_address_high_cell
     }
 
     /// The window's first PCI address, from the cells the binding calls `phys.mid` and `phys.lo`.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "child-bus-address")]
     #[doc(alias = "phys.mid")]
     #[doc(alias = "phys.lo")]
@@ -303,6 +350,8 @@ impl PciRange {
     }
 
     /// Where the window's first byte lies on the bridge's parent bus.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "parent-bus-address")]
     #[doc(alias = "phys_base")]
     #[doc(alias = "host")]
@@ -312,6 +361,8 @@ impl PciRange {
     }
 
     /// The window's length in bytes.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "length")]
     #[doc(alias = "size")]
     pub const fn size_bytes(&self) -> u64 {
@@ -329,23 +380,23 @@ impl PciRange {
     /// ```
     /// use device_tree_blob::{BusAddress, DeviceTreeBlob, PciAddressSpace};
     ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
+    /// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let bridge = tree.find_node("/soc/pci").expect("QEMU's PCI host bridge");
     /// let input_output = bridge
     ///     .pci_host_bridge_ranges()?
     ///     .expect("the bridge has `ranges`")
     ///     .find_map(|range| range.ok().filter(|range| {
-    ///         range.pci_bus_address_high_cell().space() == PciAddressSpace::Io
+    ///         range.pci_address_high_cell().space() == PciAddressSpace::Io
     ///     }))
     ///     .expect("QEMU maps an input and output window");
     /// assert_eq!(input_output.parent_bus_address_of(0x3f8), Some(BusAddress::new(0x0300_03f8)));
     /// assert_eq!(input_output.parent_bus_address_of(0x1_0000), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     #[doc(alias = "cpu_address")]
     #[doc(alias = "host")]
@@ -366,6 +417,8 @@ impl PciRange {
 ///
 /// Each item is a [`PciRange`] or the refusal of its entry. The walk ends after a refusal, so a
 /// malformed entry is never skipped and nothing after it is read.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct PciRanges<'a> {
@@ -428,7 +481,7 @@ impl<'a> PciRanges<'a> {
             return Err(refused(ErrorKind::RegionOverflow));
         }
         Ok(PciRange {
-            pci_bus_address_high_cell: PciBusAddressHighCell(high),
+            pci_address_high_cell: PciAddressHighCell(high),
             pci_bus_address,
             parent_bus_address: BusAddress::new(parent_bus_address),
             size_bytes,
@@ -481,7 +534,7 @@ impl<'a> Node<'a> {
     /// cells cannot have, and OpenBSD's `pciecam` driver fails to attach on it. The bridge must
     /// declare its own `#address-cells`, which must be 3, and its own `#size-cells`, because nothing
     /// above it describes its children's PCI addresses; a parent bus address takes the count its own
-    /// `reg` does. Each entry's first cell keeps every bit, in a [`PciBusAddressHighCell`].
+    /// `reg` does. Each entry's first cell keeps every bit, in a [`PciAddressHighCell`].
     ///
     /// # Errors
     ///
@@ -500,20 +553,20 @@ impl<'a> Node<'a> {
     /// ```
     /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, PciAddressSpace, Region};
     ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
+    /// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let bridge = tree.find_node("/soc/pci").expect("a host bridge");
     /// let window = bridge.pci_host_bridge_ranges()?.expect("a `ranges`").nth(1).unwrap()?;
-    /// assert_eq!(window.pci_bus_address_high_cell().space(), PciAddressSpace::Memory32Bit);
+    /// assert_eq!(window.pci_address_high_cell().space(), PciAddressSpace::Memory32Bit);
     /// assert_eq!(window.parent_bus_address(), BusAddress::new(0x4000_0000));
     /// // The window is on the bridge's bus; translate it to the root's address space.
     /// let on_bus = BusRegion::new(window.parent_bus_address(), window.size_bytes());
     /// assert_eq!(bridge.translate_to_root(on_bus)?, Region::new(0x4000_0000, 0x4000_0000));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "ranges")]
     #[doc(alias = "of_pci_range_parser")]
     #[doc(alias = "ofw_pci_range")]

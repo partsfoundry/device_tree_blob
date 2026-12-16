@@ -15,6 +15,8 @@ use crate::{Error, ErrorKind, MAXIMUM_TOTAL_SIZE_BYTES, MissingCellCounts};
 /// let options = ReadOptions::default().missing_cell_counts(MissingCellCounts::Inherited);
 /// assert_ne!(options, ReadOptions::default());
 /// ```
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ReadOptions {
@@ -34,6 +36,8 @@ impl Default for ReadOptions {
 impl ReadOptions {
     /// These options with `missing_cell_counts` as the way to read a node that declares no
     /// `#address-cells` or `#size-cells`. [`MissingCellCounts::Strict`] is the default.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     #[doc(alias = "#address-cells")]
     #[doc(alias = "#size-cells")]
@@ -68,6 +72,8 @@ impl ReadOptions {
     /// assert_eq!(tree.total_size_bytes(), blob.len());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     #[doc(alias = "MAX_FDT_SIZE")]
     pub const fn maximum_total_size_bytes(mut self, maximum_total_size_bytes: usize) -> Self {

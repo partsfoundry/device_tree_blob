@@ -10,9 +10,10 @@ Expected to fail: the harness's `assert_eq!(consumed, cell_count as usize * 4)` 
 for any count in 1 to `MAXIMUM_CELLS` and a value at least the count's bytes long.
 
 diff --git a/src/interrupt/specifier.rs b/src/interrupt/specifier.rs
+index cf999e0..e798bba 100644
 --- a/src/interrupt/specifier.rs
 +++ b/src/interrupt/specifier.rs
-@@ -199,7 +199,7 @@ pub(crate) fn next_specifier(
+@@ -207,7 +207,7 @@ pub(crate) fn next_specifier(
      if !(1..=MAXIMUM_CELLS).contains(&cell_count) {
          return Err(refused);
      }

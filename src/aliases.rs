@@ -54,6 +54,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(tree.alias_path("no-such-alias")?, None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "fdt_get_alias")]
     #[doc(alias = "fdt_get_alias_namelen")]
     pub fn alias_path(&self, alias: impl AsRef<[u8]>) -> Result<Option<&'a [u8]>, Error> {
@@ -111,6 +113,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert!(tree.find_device_path("no-such-alias")?.is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "fdt_path_offset")]
     #[doc(alias = "of_find_node_by_path")]
     pub fn find_device_path(&self, path: impl AsRef<[u8]>) -> Result<Option<Node<'a>>, Error> {
@@ -170,6 +174,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(tree.aliases().count(), 9);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "of_alias_scan")]
     pub fn aliases(&self) -> Aliases<'a> {
         Aliases {
@@ -179,6 +185,8 @@ impl<'a> DeviceTreeBlob<'a> {
 }
 
 /// Every alias of a tree; [`DeviceTreeBlob::aliases`] hands this out.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Aliases<'a> {
@@ -211,6 +219,8 @@ impl core::iter::FusedIterator for Aliases<'_> {}
 /// [`DeviceTreeBlob::aliases`] hands these out. The item is an `Alias` and not a `Result` so that
 /// a malformed value is reported by [`path`](Self::path) while the caller still holds the alias's
 /// name, and the walk goes on to the next property.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy)]
 pub struct Alias<'a> {
     name: &'a [u8],
@@ -246,6 +256,8 @@ impl<'a> Alias<'a> {
     /// assert_eq!(first.name(), b"ethernet0");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn name(&self) -> &'a [u8] {
         self.name
     }
@@ -277,6 +289,8 @@ impl<'a> Alias<'a> {
     /// assert_eq!(serial.path()?, b"/soc/serial@10000000");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn path(&self) -> Result<&'a [u8], Error> {
         device_path(self.value, self.value_at)
     }
