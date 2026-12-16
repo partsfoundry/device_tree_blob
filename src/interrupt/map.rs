@@ -602,6 +602,28 @@ impl<'a> Node<'a> {
 mod tests {
     use super::*;
 
+    /// **A map whose entry names a parent that is no node refuses with `NotFound` at the entry.**
+    /// `Node::interrupt_map` documents two refusals: `BadValue` for an entry that does not decode,
+    /// and `NotFound` for one whose handle is the `phandle` of no node. The second is the one a
+    /// walk of the map has to allow, and the case below is the smallest blob that produces it.
+    #[test]
+    fn a_map_whose_entry_names_no_node_refuses_with_not_found() {
+        let blob = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/interrupt-map-parent-names-no-node.dtb"
+        ));
+        let tree = DeviceTreeBlob::from_bytes(blob).expect("the blob is well formed");
+        let error = tree
+            .root()
+            .interrupt_map()
+            .expect_err("the entry's parent names no node");
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert!(
+            error.offset() < blob.len(),
+            "the entry lies inside the blob"
+        );
+    }
+
     /// **A count of zero or above the maximum is refused by `EntryWidths::new`.** Both address
     /// counts may be zero, and both interrupt counts must be at least one and at most the maximum.
     #[test]
