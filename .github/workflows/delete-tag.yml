@@ -59,11 +59,36 @@ jobs:
             echo "delete-tag: $TAG points at $sha, not $COMMIT; refusing"
             exit 1
           }
-          curl -fsS "https://crates.io/api/v1/crates/$crate/versions" |
-            VERSION="$version" python3 -c 'import json, os, sys; nums = {v["num"] for v in json.load(sys.stdin)["versions"]}; sys.exit(1 if os.environ["VERSION"] in nums else 0)' || {
-              echo "delete-tag: crates.io has $crate $version; refusing"
-              exit 1
-            }
+          # crates.io answers 403 to a request without a User-Agent, so this lookup names one and
+          # tells 404 (never published) apart from every other failure, as helpers/existing_tag.py
+          # does. The first dispatch, run 49901725997, read a 403 as "published" and refused; this
+          # can no longer lie that way.
+          CRATE="$crate" VERSION="$version" python3 - <<'PY'
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          crate = os.environ["CRATE"]
+          version = os.environ["VERSION"]
+          url = "https://crates.io/api/v1/crates/%s/%s" % (
+              urllib.parse.quote(crate, safe=""),
+              urllib.parse.quote(version, safe=""),
+          )
+          request = urllib.request.Request(
+              url, headers={"User-Agent": "partsfoundry/device_tree_blob delete-tag"}
+          )
+          try:
+              urllib.request.urlopen(request, timeout=30)
+          except urllib.error.HTTPError as error:
+              if error.code == 404:
+                  sys.exit(0)
+              sys.exit("delete-tag: crates.io answered %s for %s %s; refusing" % (error.code, crate, version))
+          except OSError as error:
+              sys.exit("delete-tag: crates.io lookup failed (%s); refusing" % error)
+          sys.exit("delete-tag: crates.io has %s %s; refusing" % (crate, version))
+          PY
       - name: mint the release app's installation token
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
