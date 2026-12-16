@@ -9,7 +9,7 @@ Expected to fail: the harness's `assert!(cell.device_number() < 32 && ...)` and 
 `assert_eq!(rebuilt, bits)`, for any cell whose bit 16 is set.
 
 diff --git a/src/pci.rs b/src/pci.rs
-index 539bfc7..3574687 100644
+index e736614..0054181 100644
 --- a/src/pci.rs
 +++ b/src/pci.rs
 @@ -229,7 +229,7 @@ impl PciAddressHighCell {
