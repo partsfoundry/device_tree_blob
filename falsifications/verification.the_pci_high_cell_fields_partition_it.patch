@@ -9,10 +9,10 @@ Expected to fail: the harness's `assert!(cell.device_number() < 32 && ...)` and 
 `assert_eq!(rebuilt, bits)`, for any cell whose bit 16 is set.
 
 diff --git a/src/pci.rs b/src/pci.rs
-index e736614..0054181 100644
+index 927efe8..93af63d 100644
 --- a/src/pci.rs
 +++ b/src/pci.rs
-@@ -229,7 +229,7 @@ impl PciAddressHighCell {
+@@ -230,7 +230,7 @@ impl PciAddressHighCell {
      ///
      /// Name: ratified 2026-12-16 (UTC).
      pub const fn device_number(self) -> u8 {

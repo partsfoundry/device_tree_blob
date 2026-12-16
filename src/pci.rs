@@ -66,7 +66,8 @@ pub enum PciAddressSpace {
 }
 
 /// The first cell of a PCI address, `phys.hi` in the binding: the address space, three attribute
-/// bits, and the bus, device, function and register numbers. The type names that binding field (`PciAddressHighCell`, the PCI bus binding to IEEE standard 1275).
+/// bits, and the bus, device, function and register numbers. The type names that binding field
+/// (`PciAddressHighCell`, the PCI bus binding to IEEE standard 1275).
 ///
 /// Each accessor reads one field of the raw cell, and [`bits`](Self::bits) gives the cell back
 /// whole, so a field this type does not name stays reachable. Any 32-bit value is one: building
@@ -298,7 +299,8 @@ impl core::fmt::Debug for PciAddressHighCell {
 #[doc(alias = "ofw_pci_range")]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PciRange {
-    /// The window's first cell, `phys.hi` in the binding (`pci_address_high_cell`, the PCI bus binding to IEEE standard 1275).
+    /// The window's first cell, `phys.hi` in the binding (`pci_address_high_cell`, the PCI bus
+    /// binding to IEEE standard 1275).
     #[doc(alias = "phys.hi")]
     #[doc(alias = "pci_hi")]
     pci_address_high_cell: PciAddressHighCell,
@@ -325,7 +327,9 @@ impl core::fmt::Debug for PciRange {
 }
 
 impl PciRange {
-    /// The window's first cell, `phys.hi` in the binding: its address space and attributes. The name follows the binding field (`pci_address_high_cell`, the PCI bus binding to IEEE standard 1275).
+    /// The window's first cell, `phys.hi` in the binding: its address space and attributes. The
+    /// name follows the binding field (`pci_address_high_cell`, the PCI bus binding to IEEE
+    /// standard 1275).
     ///
     /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "phys.hi")]
