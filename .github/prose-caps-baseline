@@ -1,0 +1,8 @@
+# Prose caps this repository cannot pay yet, read by helpers/prose_caps.py --baseline. One finding
+# a row: <path> <cap> <measured> <reason>. A row holds exactly the number it records, so a document
+# that grows fails, and a row whose finding is gone fails until the row is dropped.
+
+README.md near-cap 2944 the README is 2944 words of 3000, and paying it means moving a whole section into docs/, which is a page-shape change this pin does not make
+docs/stranger-test-run-2026-12-01.md longest 45 the task text a stranger was given, quoted as it was sent
+docs/stranger-test-run-2026-12-10.md longest 44 the task text a stranger was given, quoted as it was sent
+docs/stranger-test.md longest 67 the run's result is one record of one pass: tests, targets, proofs, fuzz and two programs
