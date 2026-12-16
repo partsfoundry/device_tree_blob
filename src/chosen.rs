@@ -10,6 +10,8 @@ use crate::{DeviceTreeBlob, Error, ErrorKind, Node};
 /// The console that `/chosen`'s `stdout-path` names: its node, and the options after the `:`.
 ///
 /// [`DeviceTreeBlob::stdout`] hands one out. It is `Copy` and borrows the blob, as [`Node`] does.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy, Debug)]
 pub struct Stdout<'a> {
     node: Node<'a>,
@@ -18,6 +20,8 @@ pub struct Stdout<'a> {
 
 impl<'a> Stdout<'a> {
     /// The node the device path before the `:` names.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn node(&self) -> Node<'a> {
         self.node
     }
@@ -27,6 +31,8 @@ impl<'a> Stdout<'a> {
     ///
     /// A value that ends in a bare `:` has an empty slice here, so `"serial0"` and `"serial0:"` are
     /// told apart. The bytes are the console's to read: the specification gives them no format.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn options(&self) -> Option<&'a [u8]> {
         self.options
     }
@@ -71,6 +77,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(console.options(), Some(&b"115200n8"[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "stdout-path")]
     #[doc(alias = "linux,stdout-path")]
     #[doc(alias = "of_stdout")]

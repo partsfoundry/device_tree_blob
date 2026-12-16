@@ -29,6 +29,8 @@ fn ancestors_only(mut links: AncestorLinks, depth: usize) -> AncestorLinks {
 /// walk from it finds only what [`DeviceTreeBlob::from_bytes`] accepted, so no walk from it meets a
 /// malformed token. A method that returns a `Result` fails only on the shape of a value it reads or
 /// on a full output slice.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy)]
 pub struct Node<'a> {
     pub(crate) tree: DeviceTreeBlob<'a>,
@@ -79,6 +81,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert!(tree.find_pointer_handle(0).is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "phandle")]
     #[doc(alias = "fdt_node_offset_by_phandle")]
     #[doc(alias = "of_find_node_by_phandle")]
@@ -115,6 +119,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert!(tree.find_compatible("ns16550").is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "fdt_node_offset_by_compatible")]
     #[doc(alias = "of_find_compatible_node")]
     #[doc(alias = "fdt_find_compatible")]
@@ -142,6 +148,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(tree.compatible_nodes("virtio,mmio").count(), 8);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "for_each_compatible_node")]
     pub fn compatible_nodes<'c>(
         &self,
@@ -181,6 +189,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(serial.name(), b"serial@10000000");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn name(&self) -> &'a [u8] {
         self.name
     }
@@ -203,6 +213,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(chosen.property("no-such-property"), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn property(&self, name: impl AsRef<[u8]>) -> Option<&'a [u8]> {
         self.property_bytes(name.as_ref())
     }
@@ -264,6 +276,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(node.property_u32("clock-frequency")?, Some(3_686_400));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "OF_getpropint")]
     #[doc(alias = "of_property_read_u32")]
     pub fn property_u32(&self, name: impl AsRef<[u8]>) -> Result<Option<u32>, Error> {
@@ -295,6 +309,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(point.property_u64("opp-hz")?, Some(1_500_000_000));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "of_property_read_u64")]
     pub fn property_u64(&self, name: impl AsRef<[u8]>) -> Result<Option<u64>, Error> {
         self.find_property(name.as_ref())
@@ -325,6 +341,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(root.property_str("serial-number")?, None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "of_property_read_string")]
     pub fn property_str(&self, name: impl AsRef<[u8]>) -> Result<Option<&'a str>, Error> {
         self.find_property(name.as_ref())
@@ -354,6 +372,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(names, ["sifive,plic-1.0.0", "riscv,plic0"]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "of_property_read_string_array")]
     pub fn property_str_list(
         &self,
@@ -386,6 +406,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(buses, [0, 0xff]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "of_property_read_u32_array")]
     pub fn property_cells(&self, name: impl AsRef<[u8]>) -> Result<Option<Cells<'a>>, Error> {
         self.find_property(name.as_ref())
@@ -412,6 +434,8 @@ impl<'a> Node<'a> {
     /// }
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn properties(&self) -> Properties<'a> {
         Properties {
             tokens: Some(self.walk()),
@@ -439,6 +463,8 @@ impl<'a> Node<'a> {
     /// assert!(harts >= 1);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn children(&self) -> Children<'a> {
         // The root's children need no link: the root's begin is known from the tree.
         let mut ancestors_begin_at = self.ancestors_begin_at;
@@ -503,6 +529,8 @@ impl<'a> Node<'a> {
 /// up front. The readers are `to_` rather than `as_` because each one validates the value and
 /// returns a `Result`: the Rust API guidelines keep `as_` for free conversions, and
 /// [`CStr::to_str`](core::ffi::CStr::to_str) is the standard library's validating reader.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Property<'a> {
     pub(crate) name: &'a [u8],
@@ -532,6 +560,8 @@ impl<'a> Property<'a> {
     /// assert_eq!(compatible.value(), b"ns16550a\0");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn name(&self) -> &'a [u8] {
         self.name
     }
@@ -556,6 +586,8 @@ impl<'a> Property<'a> {
     /// assert_eq!(compatible.value(), b"ns16550a\0");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn value(&self) -> &'a [u8] {
         self.value
     }
@@ -583,6 +615,8 @@ impl<'a> Property<'a> {
     /// assert_eq!(cells.to_u32()?, 2);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn to_u32(&self) -> Result<u32, Error> {
         if self.value.len() != 4 {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
@@ -617,6 +651,8 @@ impl<'a> Property<'a> {
     /// assert_eq!(hertz.to_u64()?, 1_500_000_000);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn to_u64(&self) -> Result<u64, Error> {
         if self.value.len() != 8 {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
@@ -649,6 +685,8 @@ impl<'a> Property<'a> {
     /// assert_eq!(model.to_str()?, "riscv-virtio,qemu");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn to_str(&self) -> Result<&'a str, Error> {
         let Some(&0) = self.value.last() else {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
@@ -685,6 +723,8 @@ impl<'a> Property<'a> {
     /// assert_eq!(names, ["riscv-virtio"]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn to_str_list(&self) -> Result<StringList<'a>, Error> {
         if self.value.last() != Some(&0) {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
@@ -724,6 +764,8 @@ impl<'a> Property<'a> {
     /// assert_eq!(counted, [2]);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn to_cells(&self) -> Result<Cells<'a>, Error> {
         if !self.value.len().is_multiple_of(4) {
             return Err(Error::new(ErrorKind::BadValue, self.value_at));
@@ -735,6 +777,8 @@ impl<'a> Property<'a> {
 /// An iterator over the 32-bit big-endian cells of a property value.
 ///
 /// [`Property::to_cells`] hands these out.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Cells<'a> {
@@ -764,6 +808,8 @@ impl core::iter::FusedIterator for Cells<'_> {}
 /// A NUL-terminated list of NUL-terminated strings: each entry is a `&str` without its NUL byte.
 ///
 /// [`Property::to_str_list`] hands these out.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct StringList<'a> {
@@ -791,6 +837,8 @@ impl<'a> Iterator for StringList<'a> {
 impl core::iter::FusedIterator for StringList<'_> {}
 
 /// Every node of a tree, in the order the blob holds them; [`DeviceTreeBlob::nodes`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Nodes<'a> {
@@ -845,6 +893,8 @@ impl<'a> Iterator for Nodes<'a> {
 impl core::iter::FusedIterator for Nodes<'_> {}
 
 /// The children of one node; [`Node::children`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Children<'a> {
@@ -885,6 +935,8 @@ impl<'a> Iterator for Children<'a> {
 impl core::iter::FusedIterator for Children<'_> {}
 
 /// The properties of one node; [`Node::properties`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct Properties<'a> {
@@ -927,6 +979,8 @@ impl core::iter::FusedIterator for Properties<'_> {}
 
 /// The nodes whose `compatible` property lists one entry, in document order;
 /// [`DeviceTreeBlob::compatible_nodes`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "iterators are lazy and do nothing unless consumed"]
 #[derive(Clone, Debug)]
 pub struct CompatibleNodes<'a, 'c> {

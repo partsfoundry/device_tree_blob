@@ -5,8 +5,8 @@
 //! beside it says how it was built and carries its license.
 
 use device_tree_blob::{
-    BusAddress, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, Node, PciAddressSpace,
-    PciBusAddressHighCell, PciRange, ReadOptions,
+    BusAddress, DeviceTreeBlob, Error, ErrorKind, MissingCellCounts, Node, PciAddressHighCell,
+    PciAddressSpace, PciRange, ReadOptions,
 };
 
 const QEMU_RISCV64_VIRT: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
@@ -25,7 +25,7 @@ type Window = (u32, u64, u64, u64);
 
 fn window(range: &PciRange) -> Window {
     (
-        range.pci_bus_address_high_cell().bits(),
+        range.pci_address_high_cell().bits(),
         range.pci_bus_address(),
         range.parent_bus_address().untranslated(),
         range.size_bytes(),
@@ -65,7 +65,7 @@ fn qemu_aarch64_virt_maps_input_output_and_both_memory_windows() {
     let spaces: Vec<_> = ranges(bridge)
         .unwrap()
         .iter()
-        .map(|range| range.pci_bus_address_high_cell().space())
+        .map(|range| range.pci_address_high_cell().space())
         .collect();
     assert_eq!(
         spaces,
@@ -98,12 +98,12 @@ fn the_jh7110_maps_a_32_bit_window_and_a_prefetchable_64_bit_window() {
     let [memory, prefetchable] = ranges(bridge).unwrap()[..] else {
         panic!("two windows");
     };
-    let memory = memory.pci_bus_address_high_cell();
+    let memory = memory.pci_address_high_cell();
     assert_eq!(memory.space(), PciAddressSpace::Memory32Bit);
     assert!(!memory.is_prefetchable());
     assert!(!memory.is_relocatable());
     assert!(!memory.is_aliased_or_below_limit());
-    let prefetchable = prefetchable.pci_bus_address_high_cell();
+    let prefetchable = prefetchable.pci_address_high_cell();
     assert_eq!(prefetchable.space(), PciAddressSpace::Memory64Bit);
     assert!(prefetchable.is_prefetchable());
     assert!(!prefetchable.is_relocatable());
@@ -569,14 +569,14 @@ fn a_window_translates_the_bus_addresses_inside_it_and_no_others() {
 
 #[test]
 fn the_first_cell_decodes_each_field() {
-    let cell = PciBusAddressHighCell::from_bits(0x00ab_cdef);
+    let cell = PciAddressHighCell::from_bits(0x00ab_cdef);
     assert_eq!(cell.bus_number(), 0xab);
     assert_eq!(cell.device_number(), 0b11001);
     assert_eq!(cell.function_number(), 0b101);
     assert_eq!(cell.register_number(), 0xef);
     assert_eq!(cell.space(), PciAddressSpace::Configuration);
     assert!(cell.is_relocatable() && !cell.is_prefetchable() && !cell.is_aliased_or_below_limit());
-    let all = PciBusAddressHighCell::from_bits(u32::MAX);
+    let all = PciAddressHighCell::from_bits(u32::MAX);
     assert_eq!(
         (
             all.bus_number(),
@@ -591,10 +591,10 @@ fn the_first_cell_decodes_each_field() {
 
 #[test]
 fn the_first_cell_prints_its_bits_in_hexadecimal_and_its_space() {
-    let cell = PciBusAddressHighCell::from_bits(0xc300_0000);
+    let cell = PciAddressHighCell::from_bits(0xc300_0000);
     assert_eq!(
         format!("{cell:?}"),
-        "PciBusAddressHighCell { bits: 0xc3000000, space: Memory64Bit, prefetchable: true, \
+        "PciAddressHighCell { bits: 0xc3000000, space: Memory64Bit, prefetchable: true, \
          relocatable: false, aliased: false, bus_number: 0, device_number: 0, \
          function_number: 0, register_number: 0 }"
     );

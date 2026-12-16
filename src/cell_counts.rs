@@ -28,6 +28,8 @@ use crate::{DEPTH_SLOTS, Error, ErrorKind, PropertyName};
 /// Choose [`Inherited`](Self::Inherited) to read a tree as Linux boots it, and
 /// [`SpecificationDefaults`](Self::SpecificationDefaults) to read it as the specification and
 /// libfdt do.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 #[doc(alias = "#address-cells")]
@@ -38,15 +40,21 @@ pub enum MissingCellCounts {
     /// declares a size count, they take 1, which both give. Otherwise, and where no node on the
     /// path declares an address count, a lookup that needs the count fails with
     /// [`ErrorKind::AmbiguousCellCounts`].
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[default]
     Strict,
     /// A silent node's children take its nearest declaring ancestor's count, and 1 and 1 when no
     /// node on the path declares one, as Linux's `of_n_addr_cells` and `of_n_size_cells` read a
     /// tree.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "of_n_addr_cells")]
     Inherited,
     /// A silent node's children take the specification's defaults, 2 and 1, whatever its
     /// ancestors declare, as libfdt's `fdt_address_cells` and the `fdt` crate read a tree.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "fdt_address_cells")]
     SpecificationDefaults,
 }

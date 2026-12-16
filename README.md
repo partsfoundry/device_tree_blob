@@ -162,7 +162,7 @@ A few behaviors a stranger may not expect:
   counts come from the tree: the bridge's own `#address-cells`, which must be 3, and
   `#size-cells`, and its parent's `#address-cells`. It hands out each window as a `PciRange`, read through accessors, or the
   refusal of its entry, and stops after a refusal. The window's first cell is a
-  `PciBusAddressHighCell`, whose `space` is a `PciAddressSpace` and whose `bits` keep every bit.
+  `PciAddressHighCell`, whose `space` is a `PciAddressSpace` and whose `bits` keep every bit.
   `PciRange::parent_bus_address_of` translates a PCI address inside the window, in a constant
   expression. The node must say `device_type = "pci"`, so a `simple-bus` with a `ranges` is refused
   rather than read as a bridge.

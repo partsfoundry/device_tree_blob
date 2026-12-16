@@ -7,14 +7,12 @@
 //! [`Error`] rather than a panic. The crate is pure logic with no target code, so its tests run on
 //! the host against trees dumped from QEMU's `virt` machines and against hand-built hostile blobs.
 //!
-//! The format is the flattened one that chapter 5 of the Devicetree Specification (release 0.4)
-//! defines, and the one libfdt reads. The crate never writes one: writing, editing, overlays and an
+//! The format is the flattened one that chapter 5 of the Devicetree Specification (release 0.4) defines, and the one libfdt reads. The crate never writes one: writing, editing, overlays and an
 //! owned tree are out of scope. `dtoolkit` edits a blob and applies overlays; `vm-fdt` writes one.
 //!
 //! # Examples
 //!
-//! Parse a blob once, then ask it questions. QEMU's riscv64 `virt` machine, as the crate's test
-//! fixture holds it:
+//! Parse a blob once, then ask it questions. QEMU's riscv64 `virt` machine, as the crate's test fixture holds it:
 //!
 //! ```
 //! use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Region};
@@ -38,6 +36,8 @@
 //! assert_eq!(serial.translate_to_root(uart)?, Region::new(0x1000_0000, 0x100));
 //! # Ok::<(), device_tree_blob::Error>(())
 //! ```
+//!
+//! Name: ratified 2026-12-16 (UTC).
 
 #![no_std]
 
@@ -53,6 +53,8 @@
 /// [`size_bytes`](Self::size_bytes), so a later check on a decoded value, or a later field (the
 /// node a region came from, say), breaks no caller. Build one with [`Region::new`] or
 /// [`Region::default`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Region {
     start: u64,
@@ -87,17 +89,23 @@ impl Region {
     /// let mut out = [Region::default(); 8];
     /// out[0] = uart;
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn new(start: u64, size_bytes: u64) -> Self {
         Region { start, size_bytes }
     }
 
     /// The address of the first byte.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn start(&self) -> u64 {
         self.start
     }
 
     /// Length in bytes.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn size_bytes(&self) -> u64 {
         self.size_bytes
     }
@@ -118,6 +126,8 @@ impl Region {
     /// assert_eq!(Region::new(0x1000, 0x100).end(), 0x1100);
     /// assert_eq!(Region::new(u64::MAX, 2).end(), u64::MAX);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn end(&self) -> u64 {
         self.start.saturating_add(self.size_bytes)
     }
@@ -170,12 +180,16 @@ const RESERVATION_ENTRY_BYTES: usize = 16;
 /// The specification states no maximum, so 2 MiB is this crate's own choice; QEMU's `virt` blobs are
 /// under 64 KiB. A caller that knows its tree is larger raises the cap with
 /// [`DeviceTreeBlob::from_pointer_with_options`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "MAX_FDT_SIZE")]
 #[doc(alias = "totalsize")]
 pub const MAXIMUM_TOTAL_SIZE_BYTES: usize = 2 * 1024 * 1024;
 
 /// The most cells a `#address-cells` or `#size-cells` declaration may give a `reg` value, as
 /// libfdt's `FDT_MAX_NCELLS`. A `reg` read under a larger count is [`ErrorKind::BadValue`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "FDT_MAX_NCELLS")]
 pub const MAXIMUM_CELLS: u32 = 4;
 
@@ -185,6 +199,8 @@ pub const MAXIMUM_CELLS: u32 = 4;
 /// A lookup keeps a few words per open node on the caller's stack, so the nesting has a bound. A
 /// tree nested deeper is refused with [`ErrorKind::TooDeep`] by every lookup alike, rather than read by
 /// some and not others. Real trees nest well under ten deep.
+///
+/// Name: ratified 2026-12-16 (UTC).
 pub const MAXIMUM_DEPTH: usize = 64;
 
 fn be32(bytes: &[u8], at: usize) -> Result<u32, ErrorKind> {
@@ -222,6 +238,8 @@ fn header_field(bytes: &[u8], at: usize) -> Result<u32, Error> {
 ///
 /// The tree is `Copy`: it is a borrow of the blob and a few offsets, so two consumers can each hold
 /// one. Its `Debug` prints the total size and the block offsets, never the blob's bytes.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy)]
 pub struct DeviceTreeBlob<'a> {
     bytes: &'a [u8],
@@ -261,11 +279,9 @@ impl core::fmt::Debug for DeviceTreeBlob<'_> {
 }
 
 impl<'a> DeviceTreeBlob<'a> {
-    /// Parse a blob already in hand as a safe slice. The pointer reads build one once they have
-    /// trusted the header, and call [`from_bytes_with_options`](Self::from_bytes_with_options).
+    /// Parse a blob already in hand as a safe slice. The pointer reads build one once they have trusted the header, and call [`from_bytes_with_options`](Self::from_bytes_with_options).
     ///
-    /// A `bytes` longer than the header's `totalsize` is accepted and trimmed to it, so a blob
-    /// read into a larger buffer parses as itself. The pointer reads' cap bounds them only: a
+    /// A `bytes` longer than the header's `totalsize` is accepted and trimmed to it, so a blob read into a larger buffer parses as itself. The pointer reads' cap bounds them only: a
     /// slice in hand is already as long as it is.
     ///
     /// It checks the header at least as strictly as libfdt's `fdt_check_header`, though it does not
@@ -301,6 +317,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(tree.total_size_bytes(), blob.len());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, Error> {
         Self::from_bytes_with_options(bytes, ReadOptions::default())
     }
@@ -329,6 +347,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(tree.total_size_bytes(), blob.len());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn from_bytes_with_options(bytes: &'a [u8], options: ReadOptions) -> Result<Self, Error> {
         let mut tree = Self::from_header(bytes)?;
         tree.missing_cell_counts = options.missing_cell_counts;
@@ -529,6 +549,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(keep.size_bytes(), blob.len() as u64);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn total_size_bytes(&self) -> usize {
         self.bytes.len()
     }
@@ -571,19 +593,19 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(kept_bytes, 0);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn memory_reservations(&self) -> MemoryReservations<'a> {
         MemoryReservations::new(*self)
     }
 
     /// Every memory node's `reg` property: the actual RAM, one region at a time.
     ///
-    /// A memory node is a child of the root that is named `memory` or `memory@<address>`, or that
-    /// says `device_type = "memory"`, and that the firmware has not disabled: a `status` other than
+    /// A memory node is a child of the root that is named `memory` or `memory@<address>`, or that says `device_type = "memory"`, and that the firmware has not disabled: a `status` other than
     /// `"okay"` (or the older `"ok"`) leaves the node out. Its `reg` is decoded with the root's
     /// cell counts; where the root declares none, [`MissingCellCounts`] says how to read it.
     /// Linux's `linux,usable-memory`, which a kexec loader writes to narrow a bank, is not read.
-    /// fdt's `FdtNode::reg` iterates a node's `reg` in the same way, and OpenBSD's `fdt_get_reg`
-    /// reads one entry by index on demand.
+    /// fdt's `FdtNode::reg` iterates a node's `reg` in the same way, and OpenBSD's `fdt_get_reg` reads one entry by index on demand.
     ///
     /// # Errors
     ///
@@ -615,15 +637,15 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(ram_bytes, 128 << 20);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn memory_regions(&self) -> MemoryRegions<'a> {
         MemoryRegions::new(self)
     }
 
-    /// The register regions (`reg`, the specification's abbreviation) of the first node below the
-    /// root that `node` names, searched at any depth, one region at a time.
+    /// The register regions (`reg`, the specification's abbreviation) of the first node below the root that `node` names, searched at any depth, one region at a time.
     ///
-    /// `node` is a full name (`"serial@10000000"`) or the name without its unit address (`"serial"`
-    /// names `serial@10000000`, never `serial-bus`), as the Devicetree Specification's section 2.2.1
+    /// `node` is a full name (`"serial@10000000"`) or the name without its unit address (`"serial"` names `serial@10000000`, never `serial-bus`), as the Devicetree Specification's section 2.2.1
     /// allows and libfdt's `fdt_subnode_offset` matches. An empty `node` names no node.
     ///
     /// Decodes with the node's **parent**'s `#address-cells` and `#size-cells`, or as the tree's
@@ -659,6 +681,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(windows.next(), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "reg")]
     #[doc(alias = "fdt_get_reg")]
     pub fn node_register_regions<'c>(
@@ -698,6 +722,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(sources, Some(&0x5f_u32.to_be_bytes()[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn node_property_compatible(
         &self,
         compatible: impl AsRef<[u8]>,
@@ -738,6 +764,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(cells, Some(&2_u32.to_be_bytes()[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn parent_property_compatible(
         &self,
         compatible: impl AsRef<[u8]>,
@@ -827,6 +855,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(console, Some(&b"/soc/serial@10000000\0"[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn node_property(
         &self,
         node: impl AsRef<[u8]>,
@@ -900,6 +930,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(timebase, Some(&10_000_000_u32.to_be_bytes()[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn node_property_inherited(
         &self,
         node: impl AsRef<[u8]>,
@@ -988,6 +1020,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(sources, Some(&0x5f_u32.to_be_bytes()[..]));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "phandle")]
     pub fn pointer_handle_property(
         &self,
@@ -1040,6 +1074,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// # Errors
     ///
     /// [`ErrorKind::BufferTooSmall`] when `out` is full before the last matching node.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn node_properties(
         &self,
         node: impl AsRef<[u8]>,
@@ -1100,8 +1136,7 @@ impl<'a> DeviceTreeBlob<'a> {
         Ok(matched)
     }
 
-    /// The regions carved out by the root's `reserved-memory` node's children, one region at a
-    /// time. A node of that name anywhere deeper is not the reservation list and is not read.
+    /// The regions carved out by the root's `reserved-memory` node's children, one region at a time. A node of that name anywhere deeper is not the reservation list and is not read.
     ///
     /// The other place firmware names memory the OS must not touch, beside the block
     /// [`memory_reservations`](Self::memory_reservations) reads; on RISC-V, `OpenSBI` reserves its physical-memory-protection-guarded
@@ -1123,8 +1158,7 @@ impl<'a> DeviceTreeBlob<'a> {
     ///
     /// # Examples
     ///
-    /// A kernel marks each carved region before its allocator hands out a page. QEMU's riscv64
-    /// `virt` test fixture holds the two regions `OpenSBI` reserves:
+    /// A kernel marks each carved region before its allocator hands out a page. QEMU's riscv64 `virt` test fixture holds the two regions `OpenSBI` reserves:
     ///
     /// ```
     /// use device_tree_blob::{DeviceTreeBlob, Region};
@@ -1140,6 +1174,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(kept.next(), None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn reserved_memory_regions(&self) -> ReservedMemoryRegions<'a> {
         ReservedMemoryRegions::new(self)
     }
@@ -1178,6 +1214,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(tree.initial_ramdisk()?, None);
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn initial_ramdisk(&self) -> Result<Option<Region>, Error> {
         let mut start: Option<u64> = None;
         let mut end: Option<u64> = None;
@@ -1248,6 +1286,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert_eq!(command_line, b"");
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "bootargs")]
     pub fn boot_arguments(&self) -> Result<Option<&'a [u8]>, Error> {
         let mut in_chosen = false;
@@ -1296,6 +1336,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert!(root.children().any(|child| child.name() == b"chosen"));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn root(&self) -> Node<'a> {
         Node {
             tree: *self,
@@ -1330,6 +1372,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert!(enabled <= tree.nodes().count());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn nodes(&self) -> Nodes<'a> {
         Nodes {
             tokens: Some(self.tokens()),
@@ -1363,6 +1407,8 @@ impl<'a> DeviceTreeBlob<'a> {
     /// assert!(tree.find_node("soc").is_none());
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn find_node(&self, path: impl AsRef<[u8]>) -> Option<Node<'a>> {
         self.find_node_bytes(path.as_ref())
     }
@@ -1470,7 +1516,7 @@ pub use interrupt::{Interrupt, InterruptMap, InterruptMapEntry, Interrupts};
 
 mod pci;
 
-pub use pci::{PciAddressSpace, PciBusAddressHighCell, PciRange, PciRanges};
+pub use pci::{PciAddressHighCell, PciAddressSpace, PciRange, PciRanges};
 
 /// One slot per depth a walk can reach, and one for depth 0 above the root, so a per-depth stack
 /// indexed by a depth [`Tokens`] hands out is never out of bounds.

@@ -10,9 +10,10 @@ Expected to fail: `assert!(total <= isize::MAX as usize)`, for a cap above `isiz
 `totalsize` between the two.
 
 diff --git a/src/read_options.rs b/src/read_options.rs
+index df2efe2..a27fade 100644
 --- a/src/read_options.rs
 +++ b/src/read_options.rs
-@@ -80,7 +80,7 @@
+@@ -86,7 +86,7 @@ impl ReadOptions {
  /// whatever the cap, at the size field. `from_raw_parts` requires a length of at most
  /// `isize::MAX`, which a 32-bit `usize` can exceed. Proved exact in the verification module.
  pub(crate) fn check_total_size(total: usize, maximum: usize) -> Result<(), Error> {

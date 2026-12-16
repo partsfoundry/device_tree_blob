@@ -24,6 +24,8 @@ use crate::{
 /// assert_eq!(error.offset(), 0);
 /// assert_eq!(error.to_string(), "bad device tree magic 0x00000000 at byte offset 0x0");
 /// ```
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Error {
@@ -57,6 +59,8 @@ impl Error {
     /// let error = DeviceTreeBlob::from_bytes(&[0xd0, 0x0d]).unwrap_err();
     /// assert_eq!(error.kind(), ErrorKind::Truncated);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn kind(&self) -> ErrorKind {
         self.kind
     }
@@ -66,8 +70,7 @@ impl Error {
     /// - A fault in the header: the header field at fault. That is 0 for the magic, 4 for a
     ///   `totalsize` the blob does not hold or [`from_pointer`](DeviceTreeBlob::from_pointer)
     ///   will not believe, 24 for a `last_compatible_version` above 17, 20 for a `version` too
-    ///   old, the field that places a block for a block out of place, and the field that places a
-    ///   block (or gives its size) for a block outside the blob.
+    ///   old, the field that places a block for a block out of place, and the field that places a block (or gives its size) for a block outside the blob.
     /// - A fault in the memory reservation block: the entry that wraps the address space, or the
     ///   one that would cross into the structure block.
     /// - A fault in the structure block's tokens, names or nesting: the token. A block that ends
@@ -100,6 +103,8 @@ impl Error {
     /// ));
     /// assert_eq!(error.offset(), 24);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn offset(&self) -> usize {
         self.offset
     }
@@ -120,29 +125,43 @@ impl core::error::Error for Error {}
 /// The enum is `#[non_exhaustive]`: a later fault gets its own variant without breaking a caller.
 /// So is each variant with fields, so a later field breaks no caller either; match one with
 /// `{ .. }`.
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ErrorKind {
     /// The first four bytes were not `0xd00dfeed`. Either the pointer is wrong or the
     /// bootloader did not hand over a device tree at all.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     BadMagic {
         /// The first four bytes, read big-endian.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         found: u32,
     },
     /// The blob claims a version this parser does not read: its `last_compatible_version` is above
     /// 17, or its `version` is below 17 or below its own `last_compatible_version`.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     UnsupportedVersion {
         /// The header's `version`.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         version: u32,
         /// The header's `last_compatible_version`.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         last_compatible_version: u32,
     },
     /// The blob, or one of its blocks, ends before something it must hold: a block the header
     /// places runs past the blob's end, the strings block runs past the blob's end, a property's name
     /// offset lies past the strings block, a property's value runs past the structure block, or the
     /// walk reaches the end of the structure block without its end token.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     Truncated,
     /// A value has the wrong shape for what it holds: an integer property that is neither 4 nor 8
     /// bytes long, a node or property name with no terminating zero byte inside its block, a `reg`
@@ -153,31 +172,47 @@ pub enum ErrorKind {
     /// node's `reg` also does not fit for a zero cell count or an empty value.
     /// [`Node::pci_host_bridge_ranges`] lists how a `ranges` does not, and [`Node::interrupt_map`]
     /// how an `interrupt-map` entry does not.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     BadValue,
     /// A token this parser does not recognize. The structure block is malformed.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     BadToken {
         /// The token as read, big-endian.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         token: u32,
     },
     /// The caller's output slice was full before
     /// [`node_properties`](DeviceTreeBlob::node_properties) had written a value for every matching
     /// node.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     BufferTooSmall,
     /// The structure block is not one tree: a node closes when none is open, the block's end
     /// token arrives while a node is still open, there is no root node or a second one, or a
     /// property lies outside every node or after its node's first child.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     BadStructure,
     /// The structure block nests deeper than [`MAXIMUM_DEPTH`].
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     TooDeep,
     /// The header's `totalsize` is larger than the cap the pointer read was given,
     /// [`MAXIMUM_TOTAL_SIZE_BYTES`] unless [`ReadOptions::maximum_total_size_bytes`] changes it, so
     /// [`from_pointer`](DeviceTreeBlob::from_pointer) or
     /// [`from_pointer_with_options`](DeviceTreeBlob::from_pointer_with_options) refused to build a
     /// slice of that length over memory nobody has checked.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     TooLarge {
         /// The size the header claims.
+        ///
+        /// Name: ratified 2026-12-16 (UTC).
         total_size_bytes: usize,
     },
     /// A `reg` pair whose `start + size` does not fit in 64 bits, so the region names memory that
@@ -187,12 +222,16 @@ pub enum ErrorKind {
     /// Refused rather than clamped, and here rather than left to [`Region::end`]: a caller deciding
     /// where RAM is should be told the firmware's memory map is impossible rather than quietly
     /// work around it.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     RegionOverflow,
     /// The header places its blocks where the specification forbids (section 5.1): a block starts
     /// inside the header, the memory reservation block is not on an 8-byte boundary or the
     /// structure block not on a 4-byte one, or the blocks are not in the order reservation,
     /// structure, strings, or one overlaps the next. A reservation list whose terminator does not
     /// end by the start of the structure block overlaps it.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "FDT_ERR_BADLAYOUT")]
     BadLayout,
     /// A bus address cannot be translated to the root's address space: a node between it and the
@@ -201,6 +240,8 @@ pub enum ErrorKind {
     /// are; or the node is the root, which sits on no bus. [`Node::translate_to_root`] reports it,
     /// and so does [`Node::pci_host_bridge_ranges`] for a bridge that is the root, which has no
     /// parent bus whose address count could read its `ranges`.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     Untranslatable,
     /// A node declares no `#address-cells` or no `#size-cells`, and either the readings of that in
     /// use differ on what its children's addresses or sizes take, or no node on the path declares
@@ -215,6 +256,8 @@ pub enum ErrorKind {
     /// size count of 1 where no node on the path declares one. It refuses an address count where
     /// no node on the path declares one, the root's children included. The table on
     /// [`MissingCellCounts`](crate::MissingCellCounts) lists the other readers.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     AmbiguousCellCounts,
     /// A reference that is well formed names no node: an `interrupt-parent`, an
     /// `interrupts-extended` entry or an `interrupt-map` entry whose handle is the `phandle` of no
@@ -224,6 +267,8 @@ pub enum ErrorKind {
     ///
     /// A reference that is not well formed, such as an `interrupt-parent` value that is not one
     /// cell, is [`ErrorKind::BadValue`] instead.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     NotFound,
 }
 

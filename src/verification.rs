@@ -309,7 +309,7 @@ fn a_token_step_is_total_and_moves_forward() {
 #[kani::proof]
 fn the_pci_high_cell_fields_partition_it() {
     let bits: u32 = kani::any();
-    let cell = PciBusAddressHighCell::from_bits(bits);
+    let cell = PciAddressHighCell::from_bits(bits);
     let space = match cell.space() {
         PciAddressSpace::Configuration => 0,
         PciAddressSpace::Io => 1,

@@ -9,9 +9,10 @@ Expected to fail: the harness's own `assert!(at > previous)`, for a value of two
 whose first yields a region (8 bytes and up under one-cell addresses and sizes).
 
 diff --git a/src/regions.rs b/src/regions.rs
+index 2068ba0..da6868d 100644
 --- a/src/regions.rs
 +++ b/src/regions.rs
-@@ -70,8 +70,6 @@ impl<'a, R: FromPair> RegionIterator<R> for RegionPairs<'a, R> {
+@@ -70,8 +70,6 @@ impl<'a, R: FromPair> RegionPairs<'a, R> {
              let (pair, rest) = self.rest.split_at(self.pair_size_bytes);
              let (start, size) = pair.split_at(self.start_size_bytes);
              self.rest = rest;

@@ -137,6 +137,10 @@ fn a_pci_range_prints_no_decimal() {
     let printed = format!("{:?}", ranges[1]);
     assert!(printed.starts_with("PciRange {"), "{printed}");
     assert!(
+        printed.contains("pci_address_high_cell: PciAddressHighCell {"),
+        "{printed}"
+    );
+    assert!(
         printed.ends_with(
             "pci_bus_address: 0x40000000, parent_bus_address: BusAddress(0x40000000), size_bytes: 0x40000000 }"
         ),

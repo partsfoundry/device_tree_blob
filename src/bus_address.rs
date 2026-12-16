@@ -26,6 +26,8 @@ use crate::{
 /// let uart = BusAddress::new(0x1000_0000);
 /// assert_eq!(uart.untranslated(), 0x1000_0000);
 /// ```
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "child-bus-address")]
 #[doc(alias = "bus_addr_t")]
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -65,6 +67,8 @@ impl BusAddress {
     ///
     /// assert_eq!(BusAddress::new(0x3f8).untranslated(), 0x3f8);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn new(bus_address: u64) -> Self {
         BusAddress(bus_address)
@@ -83,6 +87,8 @@ impl BusAddress {
     ///
     /// assert_eq!(BusAddress::new(0x1000).untranslated(), 0x1000);
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn untranslated(self) -> u64 {
         self.0
     }
@@ -95,6 +101,8 @@ impl BusAddress {
 ///
 /// The fields are private and read through [`start`](Self::start) and
 /// [`size_bytes`](Self::size_bytes). Build one with [`BusRegion::new`] or [`BusRegion::default`].
+///
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BusRegion {
     start: BusAddress,
@@ -126,17 +134,23 @@ impl BusRegion {
     /// let mut out = [BusRegion::default(); 8];
     /// out[0] = uart;
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn new(start: BusAddress, size_bytes: u64) -> Self {
         BusRegion { start, size_bytes }
     }
 
     /// The bus address of the first byte.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn start(&self) -> BusAddress {
         self.start
     }
 
     /// Length in bytes.
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn size_bytes(&self) -> u64 {
         self.size_bytes
     }
@@ -151,6 +165,8 @@ impl BusRegion {
     /// assert_eq!(BusRegion::new(BusAddress::new(0x1000), 0x100).end(), BusAddress::new(0x1100));
     /// assert_eq!(BusRegion::new(BusAddress::new(u64::MAX), 2).end(), BusAddress::new(u64::MAX));
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn end(&self) -> BusAddress {
         BusAddress(self.start.0.saturating_add(self.size_bytes))
     }
@@ -260,6 +276,8 @@ impl<'a> Node<'a> {
     /// }
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "reg")]
     #[doc(alias = "of_get_address")]
     #[doc(alias = "fdt_get_reg")]
@@ -270,8 +288,7 @@ impl<'a> Node<'a> {
     /// `region`, a span on the bus this node sits on (from its `reg`, say), translated through
     /// every `ranges` above it to the root's address space, the processor's physical one.
     ///
-    /// Each ancestor below the root maps its children's addresses to its parent's: an empty
-    /// `ranges` one to one, a `ranges` with entries through the first window that holds the whole
+    /// Each ancestor below the root maps its children's addresses to its parent's: an empty `ranges` one to one, a `ranges` with entries through the first window that holds the whole
     /// region, as OpenBSD's `fdt_translate_reg` does (a zero-size region at a window's one-past-end
     /// is not held). An ancestor with no `ranges` is a barrier, as the specification and Linux's
     /// `of_translate_address` read it. A child of the root gets its region back unchanged; the root
@@ -306,6 +323,8 @@ impl<'a> Node<'a> {
     /// assert_eq!(serial.translate_to_root(uart)?, Region::new(0x1000_0000, 0x100));
     /// # Ok::<(), device_tree_blob::Error>(())
     /// ```
+    ///
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "of_translate_address")]
     #[doc(alias = "of_address_to_resource")]
     #[doc(alias = "fdt_translate_reg")]
