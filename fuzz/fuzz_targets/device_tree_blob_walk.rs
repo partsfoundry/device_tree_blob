@@ -58,7 +58,8 @@ fuzz_target!(|data: &[u8]| {
 
     // Every node's interrupts, from `interrupts` or `interrupts-extended`. The walk ends after its
     // last specifier or first refusal, the hint holds before each item, each refusal is `BadValue`
-    // inside the blob, and every accepted specifier is as wide as its interrupt parent declares.
+    // or `NotFound` inside the blob, and every accepted specifier is as wide as its interrupt
+    // parent declares.
     for node in dtb.nodes() {
         let Ok(Some(mut found)) = node.interrupts() else {
             continue;
@@ -82,7 +83,10 @@ fuzz_target!(|data: &[u8]| {
                     assert_eq!(declared, Some(interrupt.specifier().len() as u32));
                 }
                 Err(error) => {
-                    assert_eq!(error.kind(), ErrorKind::BadValue);
+                    assert!(matches!(
+                        error.kind(),
+                        ErrorKind::BadValue | ErrorKind::NotFound
+                    ));
                     assert!(error.offset() < data.len());
                     refused = Some(error);
                 }
@@ -267,15 +271,18 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    // Every node read as an interrupt nexus. A refused map is `BadValue` inside the blob; an
-    // accepted one hands out exactly as many entries as its hint says, and a lookup of an entry's
-    // own child pair runs the mask over the same entries and answers.
+    // Every node read as an interrupt nexus. A refused map is `BadValue` or `NotFound` inside the
+    // blob; an accepted one hands out exactly as many entries as its hint says, and a lookup of an
+    // entry's own child pair runs the mask over the same entries and answers.
     for node in dtb.nodes() {
         let mut map = match node.interrupt_map() {
             Ok(Some(map)) => map,
             Ok(None) => continue,
             Err(error) => {
-                assert_eq!(error.kind(), ErrorKind::BadValue);
+                assert!(matches!(
+                    error.kind(),
+                    ErrorKind::BadValue | ErrorKind::NotFound
+                ));
                 assert!(error.offset() < data.len());
                 continue;
             }

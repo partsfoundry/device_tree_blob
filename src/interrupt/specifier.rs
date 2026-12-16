@@ -309,4 +309,27 @@ mod tests {
             );
         }
     }
+
+    /// **An `interrupts-extended` item whose handle names no node refuses with `NotFound`.** Each
+    /// item names its own interrupt parent, so a handle that is the `phandle` of no node is a
+    /// reference leading nowhere rather than a malformed specifier.
+    #[test]
+    fn a_specifier_whose_parent_names_no_node_refuses_with_not_found() {
+        let blob = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/interrupts-extended-parent-names-no-node.dtb"
+        ));
+        let tree = DeviceTreeBlob::from_bytes(blob).expect("the blob is well formed");
+        let mut interrupts = tree
+            .root()
+            .interrupts()
+            .expect("the value is whole cells")
+            .expect("the root declares interrupts-extended");
+        let error = interrupts
+            .next()
+            .expect("one item")
+            .expect_err("the item's handle names no node");
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert!(error.offset() < blob.len(), "the item lies inside the blob");
+    }
 }
