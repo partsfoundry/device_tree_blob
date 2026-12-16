@@ -8,10 +8,10 @@ Expected to fail: the harness's `assert!(whole)` on the `Ok` arm, for a value of
 two counts in range; the harness's `assert!(ranges.next().is_some())` fails there too.
 
 diff --git a/src/pci.rs b/src/pci.rs
-index 0f0b971..7c1cc58 100644
+index 539bfc7..9e0d671 100644
 --- a/src/pci.rs
 +++ b/src/pci.rs
-@@ -446,7 +446,7 @@ impl<'a> PciRanges<'a> {
+@@ -449,7 +449,7 @@ impl<'a> PciRanges<'a> {
          // At most 3 + 4 + 4 cells, so neither the sum nor the product can overflow.
          let entry_size_bytes =
              (PCI_BUS_ADDRESS_CELLS + parent_bus_address_cells + size_cells) as usize * 4;
