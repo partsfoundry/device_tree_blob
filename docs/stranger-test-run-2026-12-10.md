@@ -12,8 +12,8 @@ say as a result.
 - Its working directory was a checkout of `v0.1.0-pre.7`, with a scratch crate outside it.
 - Its guides were the README and the rustdoc from `cargo doc --no-deps`, which it read as text. The
   tag has no `examples/` directory, so the README's `EXAMPLES` section is the example.
-- Task: get the crate building with its tests and proofs passing from the README; run the
-  falsification patches, the fuzz target and the minimum Rust version check; then write programs
+- Task: get the crate building with its tests and proofs passing from the README, and run the
+  falsification patches, the fuzz target and the minimum Rust version check. Then write programs
   against the documented interface and compare what they print with what the documentation says.
 - Cargo and Kani ran on a machine with 80 cores and 125 GiB, with no memory cap. The falsification
   patches ran in a copy of the tree, one at a time, beside the full `cargo kani` run.

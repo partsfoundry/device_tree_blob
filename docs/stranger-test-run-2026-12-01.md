@@ -13,9 +13,9 @@ it found, and what the README, the rustdoc and the crate now say as a result.
   deletion in the clone.
 - Its guides were the README and the rustdoc (from `cargo doc`), and it had to report as a finding
   every other file it read. It opened no source file.
-- Task text, in short: get the crate building and its tests and proofs passing from the README;
-  then, in a separate crate with a path dependency on the clone, write a program that exercises
-  what the docs claim; then write up what the crate is. It was also told to say whenever it
+- Task text, in short: get the crate building and its tests and proofs passing from the README.
+  Then, in a separate crate with a path dependency on the clone, write a program that exercises
+  what the docs claim. Then write up what the crate is. It was also told to say whenever it
   guessed and to write down every question it would have asked a person.
 - Every cargo and Kani command ran under a 12 GiB memory cap, one at a time.
 
