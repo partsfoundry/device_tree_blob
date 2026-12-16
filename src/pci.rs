@@ -380,10 +380,8 @@ impl PciRange {
     /// ```
     /// use device_tree_blob::{BusAddress, DeviceTreeBlob, PciAddressSpace};
     ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
+    /// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let bridge = tree.find_node("/soc/pci").expect("QEMU's PCI host bridge");
     /// let input_output = bridge
@@ -531,9 +529,11 @@ impl PciRanges<'_> {
 impl<'a> Node<'a> {
     /// The entries of this node's `ranges`, read as a PCI host bridge's; `Ok(None)` without one.
     ///
-    /// The node must say `device_type = "pci"`; a `simple-bus` with a `ranges` is not a bridge. An empty `ranges;` is refused: it means an identity mapping, which a PCI child address of three
+    /// The node must say `device_type = "pci"`; a `simple-bus` with a `ranges` is not a bridge. An
+    /// empty `ranges;` is refused: it means an identity mapping, which a PCI child address of three
     /// cells cannot have, and OpenBSD's `pciecam` driver fails to attach on it. The bridge must
-    /// declare its own `#address-cells`, which must be 3, and its own `#size-cells`, because nothing above it describes its children's PCI addresses; a parent bus address takes the count its own
+    /// declare its own `#address-cells`, which must be 3, and its own `#size-cells`, because nothing
+    /// above it describes its children's PCI addresses; a parent bus address takes the count its own
     /// `reg` does. Each entry's first cell keeps every bit, in a [`PciAddressHighCell`].
     ///
     /// # Errors
@@ -553,10 +553,8 @@ impl<'a> Node<'a> {
     /// ```
     /// use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, PciAddressSpace, Region};
     ///
-    /// let blob = include_bytes!(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"
-    /// ));
+    /// let blob = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+    ///     "/tests/fixtures/qemu-riscv64-virt.dtb"));
     /// let tree = DeviceTreeBlob::from_bytes(blob)?;
     /// let bridge = tree.find_node("/soc/pci").expect("a host bridge");
     /// let window = bridge.pci_host_bridge_ranges()?.expect("a `ranges`").nth(1).unwrap()?;
