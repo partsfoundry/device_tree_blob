@@ -1,0 +1,86 @@
+# A one-off. `v0.2.0` points at dfc5e4ca, a tag-only release run whose publish was skipped; crates.io
+# never had 0.2.0 and nothing pins the tag, so `main` can release 0.2.0 only after it is gone. Ruled
+# 2026-12-16 (UTC) on partsfoundry/device_tree_blob#103. The tags ruleset lets only the smelter app
+# touch a tag, so this is the one workflow that can delete one. It exists for that one run; the pull
+# request after the run deletes this file again, and nothing else may dispatch it.
+#
+# Name: provisional, for calef's naming pass. Considered: `tag-delete`, `release-tag-delete`,
+# `delete-release-tag`; this one says the object first.
+
+name: delete-tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to delete, as `v<version>` and without `refs/tags/`.
+        required: true
+        type: string
+      commit:
+        description: The full commit the tag must still point at; any other commit is refused.
+        required: true
+        type: string
+      reason:
+        description: Why the tag is dead; recorded in the job log. An empty reason is refused.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  delete:
+    name: delete (an unpublished, unmoved tag)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Two guards make the wrong deletion unrepresentable: the tag still points at the commit the
+      # ruling names, and crates.io has never published the version. A moved tag or a published one
+      # stops the run before the app's token is minted.
+      - name: the tag is this commit and crates.io lacks the version, or stop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
+          REASON: ${{ inputs.reason }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          test -n "$REASON" || { echo "delete-tag: no reason given"; exit 1; }
+          echo "delete-tag: $REASON"
+          case "$TAG" in v[0-9]*) ;; *) echo "delete-tag: $TAG is not v<version>"; exit 1;; esac
+          version="${TAG#v}"
+          crate=$(sed -n 's/^name = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          test -n "$crate" || { echo "delete-tag: no package name in Cargo.toml"; exit 1; }
+          # The release workflow creates a lightweight ref, so the ref's object is the commit.
+          sha=$(gh api "repos/$REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+          test "$sha" = "$COMMIT" || {
+            echo "delete-tag: $TAG points at $sha, not $COMMIT; refusing"
+            exit 1
+          }
+          curl -fsS "https://crates.io/api/v1/crates/$crate/versions" |
+            VERSION="$version" python3 -c 'import json, os, sys; nums = {v["num"] for v in json.load(sys.stdin)["versions"]}; sys.exit(1 if os.environ["VERSION"] in nums else 0)' || {
+              echo "delete-tag: crates.io has $crate $version; refusing"
+              exit 1
+            }
+      - name: mint the release app's installation token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.SMELTER_APP_ID }}
+          private-key: ${{ secrets.SMELTER_PRIVATE_KEY }}
+          permission-contents: write
+      - name: delete the tag
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ inputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          gh api -X DELETE "repos/$REPOSITORY/git/refs/tags/$TAG"
+          if gh api "repos/$REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "delete-tag: $TAG still exists after the delete"
+            exit 1
+          fi
+          echo "deleted refs/tags/$TAG"
