@@ -311,7 +311,7 @@ fn a_wrapping_pair_is_refused_at_its_pair() {
     blob.end_node();
     blob.end_node();
     let blob = blob.finish();
-    let second_at = offset_of(&blob, &pairs[16..]);
+    let later_region_offset = offset_of(&blob, &pairs[16..]);
     let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
 
     let mut regions = tree.memory_regions();
@@ -319,7 +319,7 @@ fn a_wrapping_pair_is_refused_at_its_pair() {
     assert!(matches!(
         regions.next(),
         Some(Err(error))
-            if error.kind() == ErrorKind::RegionOverflow && error.offset() == second_at
+            if error.kind() == ErrorKind::RegionOverflow && error.offset() == later_region_offset
     ));
     assert_eq!(regions.next(), None, "a refusal ends the walk");
 }

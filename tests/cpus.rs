@@ -147,11 +147,11 @@ fn a_cpu_nodes_frequency_wins_over_the_cpus_nodes() {
     let first = cpus.next().expect("cpu@0");
     assert_eq!(first.timebase_frequency_hertz().unwrap(), Some(1_000_000));
     assert_eq!(first.clock_frequency_hertz().unwrap(), Some(2_000_000));
-    let second = cpus.next().expect("cpu@1");
-    assert_eq!(second.timebase_frequency_hertz().unwrap(), Some(10_000_000));
-    assert_eq!(second.clock_frequency_hertz().unwrap(), Some(20_000_000));
+    let cpu_1 = cpus.next().expect("cpu@1");
+    assert_eq!(cpu_1.timebase_frequency_hertz().unwrap(), Some(10_000_000));
+    assert_eq!(cpu_1.clock_frequency_hertz().unwrap(), Some(20_000_000));
 
-    let mut methods = second.enable_method().unwrap().expect("two methods");
+    let mut methods = cpu_1.enable_method().unwrap().expect("two methods");
     assert_eq!(methods.size_hint(), (0, Some(16)));
     assert_eq!(methods.next(), Some("psci"));
     assert_eq!(methods.size_hint(), (0, Some(11)));
