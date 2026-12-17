@@ -13,13 +13,13 @@ const RISCV: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
 fn a_tree_copies_and_both_copies_answer_alike() {
     let tree = DeviceTreeBlob::from_bytes(RISCV).unwrap();
     let copy = tree;
-    let mut first = [Region::default(); 4];
-    let mut second = [Region::default(); 4];
+    let mut tree_regions = [Region::default(); 4];
+    let mut copy_regions = [Region::default(); 4];
     assert_eq!(
-        fill(tree.memory_regions(), &mut first),
-        fill(copy.memory_regions(), &mut second)
+        fill(tree.memory_regions(), &mut tree_regions),
+        fill(copy.memory_regions(), &mut copy_regions)
     );
-    assert_eq!(first, second);
+    assert_eq!(tree_regions, copy_regions);
 }
 
 /// **`Debug` prints the sizes and the block offsets, never the blob's bytes.**
@@ -173,13 +173,13 @@ fn an_error_prints_its_offset_and_raw_words_in_hexadecimal() {
     );
 
     let word = |at: usize| u32::from_be_bytes(RISCV[at..at + 4].try_into().unwrap()) as usize;
-    let last_word = word(8) + word(36) - 4;
+    let end_offset = word(8) + word(36) - 4;
     let mut blob = RISCV.to_vec();
-    blob[last_word..last_word + 4].copy_from_slice(&0x2a_u32.to_be_bytes());
+    blob[end_offset..end_offset + 4].copy_from_slice(&0x2a_u32.to_be_bytes());
     let error = DeviceTreeBlob::from_bytes(&blob).unwrap_err();
-    assert_eq!(error.offset(), last_word);
+    assert_eq!(error.offset(), end_offset);
     assert_eq!(
         format!("{error:?}"),
-        format!("Error {{ kind: BadToken {{ token: 0x2a }}, offset: {last_word:#x} }}")
+        format!("Error {{ kind: BadToken {{ token: 0x2a }}, offset: {end_offset:#x} }}")
     );
 }
