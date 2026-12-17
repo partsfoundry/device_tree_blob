@@ -5,14 +5,13 @@ sentence beside it.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-16
+
 - **Breaking:** `PciBusAddressHighCell` becomes `PciAddressHighCell` because the cell holds the
   address space and three attribute bits as well as the bus, device, function and register
   numbers. `PciRange::pci_bus_address_high_cell` becomes `pci_address_high_cell` because it
   follows the type it returns. A caller renames the type and the method, and `PciRange`'s `Debug`
   output names the field `pci_address_high_cell`.
-
-## 0.2.0 - 2026-12-13
-
 - **Breaking:** the five region lookups return iterators instead of filling a caller's slice.
   `memory_reservations`, `memory_regions`, `reserved_memory_regions`, `node_register_regions` and
   `Node::register_regions` keep their names and take no output slice. Each hands out a `Region`,
