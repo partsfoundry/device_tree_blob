@@ -29,7 +29,14 @@ const ALIASES: [(&str, &str); 9] = [
 #[test]
 fn every_alias_of_the_visionfive_names_its_node() {
     let tree = DeviceTreeBlob::from_bytes(VISIONFIVE_2).unwrap();
-    for (alias, path) in ALIASES {
+    // Under Miri each resolved alias walks the whole fixture, so a run reads the first two; a
+    // native run reads all nine.
+    let aliases = if cfg!(miri) {
+        &ALIASES[..2]
+    } else {
+        &ALIASES[..]
+    };
+    for &(alias, path) in aliases {
         assert_eq!(
             tree.alias_path(alias).unwrap(),
             Some(path.as_bytes()),

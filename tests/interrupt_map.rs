@@ -39,6 +39,10 @@ fn value_offset(blob: &[u8], node: Node<'_>, name: &[u8]) -> usize {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "decodes every entry of the fixture's map and walks the fixture's nodes for each"
+)]
 fn qemu_riscv64_virt_maps_each_device_and_pin_to_the_plic() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     let bridge = tree.find_node(b"/soc/pci").expect("QEMU's PCI bridge");
@@ -79,6 +83,10 @@ fn qemu_riscv64_virt_maps_each_device_and_pin_to_the_plic() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "decodes every entry of the fixture's map and walks the fixture's nodes for each"
+)]
 fn qemu_aarch64_virt_maps_each_pin_to_the_gic_three_cell_specifier() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_AARCH64_VIRT).unwrap();
     let bridge = tree.find_node(b"/pcie").expect("QEMU's PCI bridge");
@@ -118,6 +126,10 @@ fn qemu_aarch64_virt_maps_each_pin_to_the_gic_three_cell_specifier() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "the JH7110 fixture's 181-node tree is walked for every entry; the native run and the hand-built tests cover it"
+)]
 fn the_jh7110_map_routes_every_pin_and_its_mask_ignores_the_unit() {
     let tree = DeviceTreeBlob::from_bytes(VISIONFIVE_2).unwrap();
     let bridge = tree
@@ -173,6 +185,10 @@ fn the_jh7110_map_routes_every_pin_and_its_mask_ignores_the_unit() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "each lookup decodes every entry of the fixture's map and walks the fixture's nodes for each"
+)]
 fn the_riscv64_lookup_applies_the_device_and_pin_mask() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     let bridge = tree.find_node(b"/soc/pci").unwrap();
@@ -723,6 +739,10 @@ fn the_full_eight_child_cells_are_compared() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "decodes every entry of the fixture's map and walks the fixture's nodes for each"
+)]
 fn an_entry_prints_its_cells_and_parent_name() {
     let tree = DeviceTreeBlob::from_bytes(QEMU_RISCV64_VIRT).unwrap();
     let bridge = tree.find_node(b"/soc/pci").unwrap();

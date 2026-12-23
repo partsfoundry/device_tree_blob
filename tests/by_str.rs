@@ -13,11 +13,17 @@ use std::collections::BTreeSet;
 mod common;
 use common::fill;
 
-const FIXTURES: [&[u8]; 3] = [
-    include_bytes!("fixtures/qemu-riscv64-virt.dtb"),
-    include_bytes!("fixtures/qemu-aarch64-virt.dtb"),
-    include_bytes!("fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb"),
-];
+const RISCV: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
+const AARCH64: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt.dtb");
+const JH7110: &[u8] = include_bytes!("fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb");
+
+/// The fixtures the equivalence tests walk. Under Miri walking every node and property of every
+/// fixture costs minutes, so a run keeps the smallest fixture; a native run walks all three.
+const FIXTURES: &[&[u8]] = if cfg!(miri) {
+    &[RISCV]
+} else {
+    &[RISCV, AARCH64, JH7110]
+};
 
 /// The property names each name lookup is asked for: a few common ones, so some nodes have one and
 /// some do not, and a name no fixture declares, so a lookup is also asked a question that misses.
@@ -104,7 +110,11 @@ fn compatible_entries(tree: &DeviceTreeBlob<'_>) -> Vec<String> {
 fn nodes_and_properties_answer_a_str_as_their_bytes() {
     for blob in FIXTURES {
         let tree = DeviceTreeBlob::from_bytes(blob).unwrap();
-        for node in nodes_as_text(&tree) {
+        let nodes = nodes_as_text(&tree);
+        // Under Miri each lookup walks the tree's nodes, so a run checks the first two nodes; a
+        // native run checks every node.
+        let checked = if cfg!(miri) { 2 } else { nodes.len() };
+        for node in &nodes[..checked] {
             let by_bytes = tree
                 .find_node(node.path.as_bytes())
                 .map(|found| found.name().to_vec());
@@ -145,8 +155,11 @@ fn nodes_and_properties_answer_a_str_as_their_bytes() {
 fn compatible_lookups_answer_a_str_as_their_bytes() {
     for blob in FIXTURES {
         let tree = DeviceTreeBlob::from_bytes(blob).unwrap();
-
-        for entry in compatible_entries(&tree) {
+        let entries = compatible_entries(&tree);
+        // Under Miri each lookup walks the tree, so a run checks the first two compatible
+        // entries; a native run checks every entry.
+        let checked = if cfg!(miri) { 2 } else { entries.len() };
+        for entry in &entries[..checked] {
             let by_bytes = tree
                 .find_compatible(entry.as_bytes())
                 .map(|node| node.name().to_vec());
@@ -190,8 +203,11 @@ fn compatible_lookups_answer_a_str_as_their_bytes() {
 fn name_lookups_answer_a_str_as_their_bytes() {
     for blob in FIXTURES {
         let tree = DeviceTreeBlob::from_bytes(blob).unwrap();
-
-        for node in nodes_as_text(&tree) {
+        let nodes = nodes_as_text(&tree);
+        // Under Miri each lookup walks the tree's nodes, so a run checks the first two nodes; a
+        // native run checks every node.
+        let checked = if cfg!(miri) { 2 } else { nodes.len() };
+        for node in &nodes[..checked] {
             for name in NAMES {
                 assert_eq!(
                     tree.node_property(node.name.as_str(), name),
@@ -248,7 +264,11 @@ fn pointer_handle_lookups_answer_a_str_as_their_bytes() {
     for blob in FIXTURES {
         let tree = DeviceTreeBlob::from_bytes(blob).unwrap();
         let mut handles = BTreeSet::from([0, u32::MAX]);
-        for node in nodes_as_text(&tree) {
+        let nodes = nodes_as_text(&tree);
+        // Under Miri each lookup walks the tree's nodes, so a run reads handles from the first
+        // two nodes; a native run reads every node.
+        let checked = if cfg!(miri) { 2 } else { nodes.len() };
+        for node in &nodes[..checked] {
             let found = tree.find_node(node.path.as_str()).unwrap();
             for name in ["phandle", "linux,phandle"] {
                 if let Some(value) = found.property(name)

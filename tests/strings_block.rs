@@ -150,8 +150,10 @@ fn a_property_name_offset_past_the_strings_block_is_refused() {
 /// property. The header must also place the whole strings block inside the blob.
 #[test]
 fn the_property_name_search_stops_at_the_end_of_the_strings_block() {
-    const PROPERTIES: usize = 100;
-    const RUN_BYTES: usize = 10_000;
+    // Under Miri a hundred properties over a ten-thousand-byte run cost minutes; a shorter run
+    // and fewer properties reach the same end-of-block check.
+    const PROPERTIES: usize = if cfg!(miri) { 4 } else { 100 };
+    const RUN_BYTES: usize = if cfg!(miri) { 64 } else { 10_000 };
     let mut strings = vec![b'x'];
     strings.extend_from_slice(&[b'y'; RUN_BYTES]);
     strings.push(0);
