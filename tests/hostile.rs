@@ -1073,6 +1073,7 @@ fn an_inherited_property_comes_from_the_named_node_not_the_first_one() {
 /// the slice `from_pointer` would build is real memory, so the test is sound whichever way it goes,
 /// and the maximum is what decides it.
 #[test]
+#[cfg_attr(miri, ignore = "builds a 2 MiB buffer, which Miri interprets slowly")]
 fn a_totalsize_past_the_ceiling_is_refused_before_a_slice_is_built() {
     use device_tree_blob::MAXIMUM_TOTAL_SIZE_BYTES;
     let claimed = MAXIMUM_TOTAL_SIZE_BYTES + 1;
@@ -1100,11 +1101,10 @@ fn a_totalsize_past_the_ceiling_is_refused_before_a_slice_is_built() {
 }
 
 /// The pointer read's ceiling is the caller's: `ReadOptions::maximum_total_size_bytes` admits a
-/// blob one byte under it and refuses one one byte over. A caller whose tree outgrows the 2 MiB
-/// default raises the ceiling instead of copying the blob into a slice.
+/// blob one byte under it and refuses one one byte over.
 #[test]
 fn a_caller_sets_the_pointer_reads_ceiling() {
-    use device_tree_blob::{MAXIMUM_TOTAL_SIZE_BYTES, ReadOptions};
+    use device_tree_blob::ReadOptions;
 
     // A ceiling above a real tree, and two buffers that declare one byte under it and one over.
     let maximum = minimal_tree().len() + 64;
@@ -1127,8 +1127,15 @@ fn a_caller_sets_the_pointer_reads_ceiling() {
         refused.map_err(|error| (error.kind(), error.offset())),
         Err((ErrorKind::TooLarge { total_size_bytes, .. }, 4)) if total_size_bytes == maximum + 1
     ));
+}
 
-    // A tree above the default ceiling reads once the caller raises it, rather than needing a copy.
+/// A caller whose tree outgrows the 2 MiB default raises the ceiling instead of copying the blob
+/// into a slice, so a tree above the default ceiling reads once the caller raises it.
+#[test]
+#[cfg_attr(miri, ignore = "builds a 2 MiB buffer, which Miri interprets slowly")]
+fn a_tree_above_the_default_ceiling_reads_once_the_caller_raises_it() {
+    use device_tree_blob::{MAXIMUM_TOTAL_SIZE_BYTES, ReadOptions};
+
     let claimed = MAXIMUM_TOTAL_SIZE_BYTES + 1;
     let mut buffer = minimal_tree();
     buffer[4..8].copy_from_slice(&(claimed as u32).to_be_bytes());
@@ -1178,7 +1185,9 @@ fn from_ptr_reads_eight_bytes_before_it_trusts_the_size() {
 /// great many nodes) is not turned away as too large: it fails, if at all, as a parse.
 #[test]
 fn a_tree_of_one_and_a_half_mebibytes_is_not_too_large() {
-    let claimed = 3 * 512 * 1024;
+    // Under Miri a 1.5 MiB buffer costs minutes to interpret, so a run builds a smaller tree;
+    // it still lies well under the ceiling and reaches the same not-too-large check.
+    let claimed = if cfg!(miri) { 3 * 512 } else { 3 * 512 * 1024 };
     let mut buffer = minimal_tree();
     buffer[4..8].copy_from_slice(&(claimed as u32).to_be_bytes());
     buffer.resize(claimed + 64, 0);

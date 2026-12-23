@@ -341,9 +341,16 @@ mod tests {
         blob
     }
 
-    /// Every blob the tests walk: the fixtures and the deep tree.
+    /// Every blob the tests walk: the fixtures and the deep tree. Under Miri each walk from the
+    /// root over every fixture's nodes takes minutes, so a run walks the smallest fixture and the
+    /// deep tree; a native run walks them all.
     fn blobs() -> Vec<Vec<u8>> {
-        let mut blobs: Vec<Vec<u8>> = FIXTURES.iter().map(|bytes| bytes.to_vec()).collect();
+        let fixtures: &[&[u8]] = if cfg!(miri) {
+            &[fixture!("qemu-riscv64-virt.dtb")]
+        } else {
+            &FIXTURES
+        };
+        let mut blobs: Vec<Vec<u8>> = fixtures.iter().map(|bytes| bytes.to_vec()).collect();
         blobs.push(deep_tree());
         blobs
     }

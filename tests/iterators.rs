@@ -8,14 +8,27 @@
 
 use device_tree_blob::{BusAddress, BusRegion, DeviceTreeBlob, Error, ErrorKind, Node, Region};
 
-const FIXTURES: [&[u8]; 6] = [
-    include_bytes!("fixtures/qemu-riscv64-virt.dtb"),
-    include_bytes!("fixtures/qemu-aarch64-virt.dtb"),
-    include_bytes!("fixtures/qemu-aarch64-virt-smc.dtb"),
-    include_bytes!("fixtures/qemu-aarch64-virt-smp4.dtb"),
-    include_bytes!("fixtures/qemu-aarch64-virt-initial-ramdisk.dtb"),
-    include_bytes!("fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb"),
-];
+const RISCV: &[u8] = include_bytes!("fixtures/qemu-riscv64-virt.dtb");
+const AARCH64: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt.dtb");
+const AARCH64_SMC: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt-smc.dtb");
+const AARCH64_SMP4: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt-smp4.dtb");
+const AARCH64_RAMDISK: &[u8] = include_bytes!("fixtures/qemu-aarch64-virt-initial-ramdisk.dtb");
+const JH7110: &[u8] = include_bytes!("fixtures/jh7110-starfive-visionfive-2-v1.3b.dtb");
+
+/// The fixtures the lookups walk. Under Miri walking every node of every fixture costs minutes,
+/// so a run keeps the smallest fixture; a native run walks all six.
+const FIXTURES: &[&[u8]] = if cfg!(miri) {
+    &[RISCV]
+} else {
+    &[
+        RISCV,
+        AARCH64,
+        AARCH64_SMC,
+        AARCH64_SMP4,
+        AARCH64_RAMDISK,
+        JH7110,
+    ]
+};
 
 /// Every region an iterator yields, or the first refusal it yields.
 fn iterated<T>(items: impl Iterator<Item = Result<T, Error>>) -> Result<Vec<T>, Error> {
