@@ -45,10 +45,7 @@ pub fn frame_reserved_memory_regions(tree: &DeviceTreeBlob<'_>) -> usize {
 
 #[unsafe(no_mangle)]
 #[inline(never)]
-pub fn frame_node_register_regions(
-    tree: &DeviceTreeBlob<'_>,
-    name: &[u8],
-) -> usize {
+pub fn frame_node_register_regions(tree: &DeviceTreeBlob<'_>, name: &[u8]) -> usize {
     tree.node_register_regions(name).count()
 }
 
