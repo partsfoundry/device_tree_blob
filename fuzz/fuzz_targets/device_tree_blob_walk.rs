@@ -133,32 +133,44 @@ fuzz_target!(|data: &[u8]| {
     // The `/aliases` node: every alias it declares read as a path, the path walked as a node
     // lookup, and the alias read as a device path alone and with a child below it. A value an alias
     // may not hold is a `BadValue` inside the blob, never a path, and the device-path lookup reports
-    // the same refusal.
+    // the same refusal when the alias's name holds no `/`.
     let refused_inside_the_blob = |error: Error| {
         assert_eq!(error.kind(), ErrorKind::BadValue);
         assert!(error.offset() < data.len());
     };
     if let Some(aliases) = dtb.find_node(b"/aliases") {
         for property in aliases.properties() {
-            match dtb.alias_path(property.name()) {
+            let name = property.name();
+            let found = dtb
+                .find_device_path(name)
+                .map(|node| node.map(|node| node.name()));
+            // Only `alias_path` reads an alias whose name holds a `/`: a device path ends the alias
+            // name at its first `/`, and one that starts with `/` is a path from the root.
+            let is_device_path = !name.contains(&b'/');
+            if name.starts_with(b"/") {
+                assert_eq!(found, Ok(dtb.find_node(name).map(|node| node.name())));
+            }
+            if let Err(error) = found {
+                refused_inside_the_blob(error);
+            }
+            match dtb.alias_path(name) {
                 Ok(Some(path)) => {
                     assert!(path.starts_with(b"/"));
                     assert!(path.iter().all(|&byte| byte != 0));
                     // The path may name no node, if the firmware's alias is stale.
-                    let by_path = dtb.find_node(path).map(|node| node.name());
-                    let by_alias = dtb.find_device_path(property.name());
-                    assert_eq!(
-                        by_alias.map(|found| found.map(|node| node.name())),
-                        Ok(by_path)
-                    );
+                    if is_device_path {
+                        assert_eq!(found, Ok(dtb.find_node(path).map(|node| node.name())));
+                    }
                 }
                 Ok(None) => {}
                 Err(error) => {
                     refused_inside_the_blob(error);
-                    assert_eq!(dtb.find_device_path(property.name()).err(), Some(error));
+                    if is_device_path {
+                        assert_eq!(found, Err(error));
+                    }
                 }
             }
-            let mut below = property.name().to_vec();
+            let mut below = name.to_vec();
             below.extend_from_slice(b"/a");
             if let Err(error) = dtb.find_device_path(&below) {
                 refused_inside_the_blob(error);
