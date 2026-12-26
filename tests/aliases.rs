@@ -152,6 +152,44 @@ fn a_relative_path_without_an_alias_names_no_node() {
     assert!(tree.find_device_path("console0").unwrap().is_none());
 }
 
+/// **A device path ends the alias name at its first `/`, so an alias whose name holds one is listed
+/// and `alias_path` reads it, but no device path reaches it.**
+#[test]
+fn no_device_path_reaches_an_alias_whose_name_holds_a_slash() {
+    let blob = tree_with_aliases(&[
+        (b"/console", b"/soc/serial@1000\0"),
+        (b"bus", b"/soc\0"),
+        (b"bus/serial", b"/\0"),
+        (b"other/serial", b"/soc\0"),
+        (b"bad/serial", b"soc\0"),
+    ]);
+    let tree = DeviceTreeBlob::from_bytes(&blob).unwrap();
+    assert_eq!(tree.aliases().count(), 5);
+
+    // A leading `/` makes the name a path from the root, where no node called `console` is.
+    assert_eq!(
+        tree.alias_path("/console").unwrap(),
+        Some(&b"/soc/serial@1000"[..])
+    );
+    assert!(tree.find_device_path("/console").unwrap().is_none());
+
+    // The alias `bus` and the node below it, not the alias `bus/serial`, which names the root.
+    assert_eq!(tree.alias_path("bus/serial").unwrap(), Some(&b"/"[..]));
+    assert_eq!(
+        tree.find_device_path("bus/serial").unwrap().unwrap().name(),
+        b"serial@1000"
+    );
+
+    // The tree declares no alias `other` or `bad`, so a refused value goes unread.
+    assert_eq!(tree.alias_path("other/serial").unwrap(), Some(&b"/soc"[..]));
+    assert!(tree.find_device_path("other/serial").unwrap().is_none());
+    assert_eq!(
+        tree.alias_path("bad/serial").unwrap_err().kind(),
+        ErrorKind::BadValue
+    );
+    assert!(tree.find_device_path("bad/serial").unwrap().is_none());
+}
+
 /// **A tree with no `/aliases` node has no alias paths and no nodes by alias, wherever it keeps a
 /// node called `aliases`.**
 #[test]
