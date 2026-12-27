@@ -146,9 +146,21 @@ fuzz_target!(|data: &[u8]| {
                 .map(|node| node.map(|node| node.name()));
             // Only `alias_path` reads an alias whose name holds a `/`: a device path ends the alias
             // name at its first `/`, and one that starts with `/` is a path from the root.
-            let is_device_path = !name.contains(&b'/');
+            let name_holds_no_slash = !name.contains(&b'/');
             if name.starts_with(b"/") {
                 assert_eq!(found, Ok(dtb.find_node(name).map(|node| node.name())));
+            }
+            if let Some(slash) = name.iter().position(|&byte| byte == b'/')
+                && !name.starts_with(b"/")
+            {
+                // The device path reads the alias named by the part before the first `/`: when that
+                // alias names no path or is refused, the device path finds nothing or the same
+                // refusal.
+                match dtb.alias_path(&name[..slash]) {
+                    Ok(None) => assert_eq!(found, Ok(None)),
+                    Err(error) => assert_eq!(found, Err(error)),
+                    Ok(Some(_)) => {}
+                }
             }
             if let Err(error) = found {
                 refused_inside_the_blob(error);
@@ -158,14 +170,14 @@ fuzz_target!(|data: &[u8]| {
                     assert!(path.starts_with(b"/"));
                     assert!(path.iter().all(|&byte| byte != 0));
                     // The path may name no node, if the firmware's alias is stale.
-                    if is_device_path {
+                    if name_holds_no_slash {
                         assert_eq!(found, Ok(dtb.find_node(path).map(|node| node.name())));
                     }
                 }
                 Ok(None) => {}
                 Err(error) => {
                     refused_inside_the_blob(error);
-                    if is_device_path {
+                    if name_holds_no_slash {
                         assert_eq!(found, Err(error));
                     }
                 }
